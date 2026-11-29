@@ -20,11 +20,19 @@ export function copy(text: string, toast: (m: string) => void, label = 'Copié')
   try { navigator.clipboard.writeText(text).then(() => toast(label), () => toast('Copie impossible.')); } catch { toast('Copie impossible.'); }
 }
 
+// Date complète : « sam. 28 nov. 2026 · 13:52 » (aujourd'hui / hier en clair).
+export const fullDate = (t: string | Date, withDay = true) => {
+  const d = new Date(t); if (isNaN(+d)) return '';
+  const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString('fr-FR', withDay ? { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + hm;
+};
 export const when = (t: string) => {
   const d = new Date(t), hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const sod = (x: Date) => { const c = new Date(x); c.setHours(0, 0, 0, 0); return c.getTime(); };
   const diff = Math.round((sod(new Date()) - sod(d)) / 86400000);
-  return diff <= 0 ? 'Auj. ' + hm : diff === 1 ? 'Hier ' + hm : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  if (diff === 0) return 'Aujourd’hui · ' + hm;
+  if (diff === 1) return 'Hier · ' + hm;
+  return fullDate(d);
 };
 
 // Envoi d'un fichier dans le dossier de la boutique (photos, GIF, vidéos courtes).

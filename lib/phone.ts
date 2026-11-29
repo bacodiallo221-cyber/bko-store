@@ -18,3 +18,10 @@ export function waLink(phone: string | null | undefined, text: string) {
   if (!ph.ok) return null;
   return 'https://wa.me/223' + ph.digits + '?text=' + encodeURIComponent(text);
 }
+
+// SMS pré-rempli (clients sans WhatsApp). « ?&body= » marche sur Android et iPhone.
+export function smsLink(phone: string | null | undefined, text: string) {
+  const ph = mlPhone(phone || '');
+  if (!ph.ok) return null;
+  return 'sms:+223' + ph.digits + '?&body=' + encodeURIComponent(text);
+}

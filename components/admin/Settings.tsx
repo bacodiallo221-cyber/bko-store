@@ -9,7 +9,7 @@ const PHONES = ['whatsapp', 'phone2', 'phone3', 'owner_phone'];
 const FIELDS: [string, string, string][] = [
   ['name', 'Nom de la boutique', 'BKO-STORE'], ['whatsapp', 'Numéro principal (WhatsApp)', '71 89 56 70'],
   ['phone2', 'Numéro secondaire', '71 88 84 09'], ['phone3', 'Autre numéro (facultatif)', ''],
-  ['owner_phone', 'Votre numéro perso (jamais affiché)', '66 24 76 71'],
+  ['owner_phone', 'Votre numéro perso (jamais affiché sur le site)', '66 24 76 71'],
   ['legal_name', 'Responsable ou société', 'Souleymane Diallo'], ['rccm', 'N° RCCM (facultatif)', ''], ['nif', 'NIF (facultatif)', ''],
   ['address', 'Adresse', 'Hamdallaye ACI, Bamako'], ['email', 'E-mail', 'contact@boutique.ml'],
   ['announcement', 'Bandeau d’annonce (haut de la boutique)', 'Livraison rapide partout au Mali · Payez à la réception'], ['delivery_promise', 'Délai de livraison affiché', 'moins de 24 h'],
@@ -36,6 +36,8 @@ export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (
   return (
     <>
       <Identity shop={shop} toast={toast} onSaved={onSaved} />
+      <PayNumbers shop={shop} toast={toast} onSaved={onSaved} />
+      <Modules shop={shop} toast={toast} onSaved={onSaved} />
       <MetaAds shop={shop} toast={toast} />
       <h2 style={{ fontSize: 16, marginTop: 22 }}>Sons des nouvelles commandes</h2>
       <div className="panel" style={{ marginTop: 10, display: 'grid', gap: 10 }}>
@@ -159,4 +161,52 @@ function MetaAds({ shop, toast }: { shop: any; toast: (m: string) => void }) {
       </div>
     </>
   );
+}
+
+// Numéros de paiement officiels (dépôt) et numéros du responsable : affichés au client dans les consignes de paiement,
+// dans les messages des livreurs et reconnus par la page « Vérifier un numéro ».
+function PayNumbers({ shop, toast, onSaved }: { shop: any; toast: (m: string) => void; onSaved: () => void }) {
+  const fmt = (a: any) => (a || []).map((x: string) => x.replace(/(\d{2})(?=\d)/g, '$1 ')).join(', ');
+  const [f, setF] = useState({ pay_orange: fmt(shop.pay_orange), pay_wave: fmt(shop.pay_wave), boss_phones: fmt(shop.boss_phones) }); const [err, setErr] = useState('');
+  async function save() {
+    setErr(''); const row: any = {};
+    for (const [k, l] of [['pay_orange', 'Orange Money'], ['pay_wave', 'Wave'], ['boss_phones', 'Responsable']] as const) {
+      const parts = (f as any)[k].split(/[,;\n]+/).map((x: string) => x.trim()).filter(Boolean);
+      const bad = parts.find((x: string) => !mlPhone(x).ok); if (bad) return setErr('« ' + bad + ' » (' + l + ') n’est pas un numéro malien à 8 chiffres.');
+      row[k] = parts.map((x: string) => mlPhone(x).digits);
+    }
+    const { error } = await sb().from('shops').update(row).eq('id', shop.id); if (error) return setErr(errText(error)); toast('Numéros de paiement enregistrés'); onSaved();
+  }
+  return (<>
+    <h2 style={{ fontSize: 16, marginTop: 22 }}>Paiement par dépôt et numéros de confiance</h2>
+    <p className="muted">Montrés au client dans une petite notice sur la page de remerciement, une fois sa commande terminée, et reconnus par « Vérifier un numéro ». Séparez plusieurs numéros par une virgule.</p>
+    <div className="panel" style={{ marginTop: 10, display: 'grid', gap: 10 }}>
+      <div className="field"><label htmlFor="pn-o">Numéros Orange Money</label><input id="pn-o" value={f.pay_orange} onChange={(e) => setF({ ...f, pay_orange: e.target.value })} placeholder="71 89 56 70" /></div>
+      <div className="field"><label htmlFor="pn-w">Numéros Wave</label><input id="pn-w" value={f.pay_wave} onChange={(e) => setF({ ...f, pay_wave: e.target.value })} placeholder="74 06 34 99" /></div>
+      <div className="field"><label htmlFor="pn-b">Responsable à appeler en cas de problème</label><input id="pn-b" value={f.boss_phones} onChange={(e) => setF({ ...f, boss_phones: e.target.value })} placeholder="71 88 84 09, 66 24 76 71" /></div>
+      {err && <p className="err">{err}</p>}
+      <button type="button" className="btn primary wide" onClick={save}>Enregistrer les numéros</button>
+    </div>
+  </>);
+}
+
+// Modules optionnels : la boutique choisit ce qu'elle ajoute, pour garder les écrans simples.
+function Modules({ shop, toast, onSaved }: { shop: any; toast: (m: string) => void; onSaved: () => void }) {
+  const [on, setOn] = useState(!!shop.errands_on);
+  async function flip(v: boolean) {
+    setOn(v); const { error } = await sb().from('shops').update({ errands_on: v }).eq('id', shop.id);
+    if (error) { setOn(!v); return toast(errText(error)); }
+    toast(v ? 'Courses d’approvisionnement activées' : 'Courses d’approvisionnement retirées'); onSaved();
+  }
+  return (<>
+    <h2 style={{ fontSize: 16, marginTop: 22 }}>Modules optionnels</h2>
+    <p className="muted">Ajoutez seulement ce dont vous avez besoin. Un module désactivé disparaît de votre interface et de l’application des livreurs.</p>
+    <div className="panel md-list" style={{ marginTop: 10 }}>
+      <label className="md-row">
+        <span className="md-ic" aria-hidden="true">🛒</span>
+        <span className="md-tx"><b>Courses d’approvisionnement</b><small>Envoyer un livreur chercher des produits au Grand marché ou chez un fournisseur, avec avance, prime et reçu. Comptées dans ses paiements.</small></span>
+        <span className={'md-sw' + (on ? ' on' : '')}><input type="checkbox" checked={on} onChange={(e) => flip(e.target.checked)} aria-label="Activer les courses d’approvisionnement" /><i /></span>
+      </label>
+    </div>
+  </>);
 }

@@ -1,10 +1,10 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sb } from '@/lib/supabase';
-import { fmt, zoneName, errText } from '@/lib/format';
-import { fmtPhone, waLink } from '@/lib/phone';
+import { sb, SHOP_SLUG } from '@/lib/supabase';
+import { fmt, num, zoneName, errText } from '@/lib/format';
+import { fmtPhone, waLink, mlPhone } from '@/lib/phone';
 import { playSound, getPref } from '@/lib/sounds';
-import { Sheet, copy, when } from './ui';
+import { Sheet, copy, when, fullDate } from './ui';
 
 const CALL = ['a_appeler', 'pas_reponse', 'a_rappeler'];
 const LABEL: Record<string, string> = { a_appeler: 'À appeler', pas_reponse: 'Pas de réponse', a_rappeler: 'À rappeler', confirmee: 'Confirmée', en_route: 'Chez le livreur', livree: 'Livrée', refusee: 'Refusée', annulee: 'Annulée' };
@@ -12,9 +12,12 @@ const TONE: Record<string, string> = { a_appeler: 'warn', pas_reponse: 'warn', a
 const total = (o: any) => (o.order_items || []).reduce((a: number, i: any) => a + i.amount, 0) + o.shipping_fee - (o.discount || 0);
 const itemsText = (o: any) => (o.order_items || []).map((i: any) => i.product_name + ' × ' + i.quantity).join(', ');
 const stLabel = (o: any) => o.status === 'en_route' && o.depot_id ? (o.handed_at ? 'Dans le car' : o.at_depot_at ? 'À la gare' : 'Vers la gare') : o.status === 'livree' && o.depot_id ? 'Récupérée' : LABEL[o.status];
+const WHY: [string, string][] = [['trop_cher', 'Trop cher'], ['change_avis', 'A changé d’avis'], ['pas_dispo', 'Pas disponible'], ['faux_numero', 'Faux numéro'], ['doublon', 'Doublon'], ['autre', 'Autre raison']];
+const localDT = (h = 24) => { const d = new Date(Date.now() + h * 3600000); d.setMinutes(0, 0, 0); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const hm = (t: string) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
 export default function Orders({ shop, toast }: { shop: any; toast: (m: string) => void }) {
+  const [phoneOrder, setPhoneOrder] = useState(false);
   const [orders, setOrders] = useState<any[]>([]); const [loaded, setLoaded] = useState(false);
   const [show, setShow] = useState<'todo' | 'done'>('todo');
   const [sheet, setSheet] = useState<any>(null);
@@ -92,10 +95,15 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       <div className="oc-top"><span className={'pill t-' + TONE[o.status]}>{stLabel(o)}</span><span className="amt">{fmt(total(o))}</span></div>
       <div><strong>{o.customer_name}</strong><span className="muted">{zoneName(o.delivery_zones)} · <span className="mono">n° {o.number}</span> · {when(o.created_at)}</span></div>
       <div style={{ fontSize: 14 }}>{itemsText(o)}
-        {o.driver && <span className="muted">Livreur : {o.driver.display_name}</span>}
+        {o.scheduled_for && <span className="sched-tag">📅 {o.status === 'confirmee' ? 'Livraison programmée' : 'À rappeler'} : {fullDate(o.scheduled_for)}</span>}
+        {o.channel === 'appel' && <span className="muted">📞 Commande reçue par appel{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
+        {o.channel === 'whatsapp' && <span className="muted">💬 Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
+        {o.driver && <span className="muted">Livreur : {o.driver.display_name}{o.delegate_name ? ' · délégué à ' + o.delegate_name : ''}</span>}
         {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket ? ' · ticket ' + o.bus_ticket : ''}</span>}</div>
       {badges(o)}{action(o)}
-      {!CALL.includes(o.status) && o.status !== 'annulee' && <button className="btn sm" onClick={() => invoice(o)}>{o.status === 'livree' ? 'Facture' : 'Proforma'}</button>}
+      {!CALL.includes(o.status) && o.status !== 'annulee' && <div className="oc-2"><button className="btn sm" onClick={() => invoice(o)}>{o.status === 'livree' ? 'Facture' : 'Proforma'}</button>
+        {['confirmee', 'en_route'].includes(o.status) && <button className="btn sm" onClick={() => setSheet({ k: 'remise', o })}>Remise{o.discount ? ' · −' + num(o.discount) + ' F' : ''}</button>}
+        {(o.status === 'livree' || o.status === 'refusee') && o.driver && waLink(o.customer_phone, '') && <a className="btn sm" href={waLink(o.customer_phone, 'Bonjour ' + o.customer_name.split(' ')[0] + ', ici ' + shop.name + '. ' + (o.status === 'livree' ? 'Votre commande n° ' + o.number + ' a été livrée par ' + o.driver.display_name.split(' ')[0] + '. Tout est en ordre ? Vous avez bien payé ' + num(total(o)) + ' F et rien de plus ?' : 'Notre livreur ' + o.driver.display_name.split(' ')[0] + ' nous dit que vous avez refusé la commande n° ' + o.number + '. Est-ce bien le cas ? Pouvez-vous nous dire pourquoi ?') + ' Merci !') || '#'} target="_blank" rel="noopener" title="Contrôle qualité : vérifier auprès du client">Vérifier auprès du client</a>}</div>}
     </li>
   );
   const group = (title: string, list: any[], why = '') => (
@@ -121,8 +129,9 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
           <button className={'btn sm' + (show === 'todo' ? ' primary' : '')} onClick={() => setShow('todo')}>À faire</button>
           <button className={'btn sm' + (show === 'done' ? ' primary' : '')} onClick={() => setShow('done')}>Terminées</button>
         </div>
-        <NotifButton toast={toast} />
+        <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => setPhoneOrder(true)}>📞 Commande reçue par appel</button><NotifButton toast={toast} /></span>
       </div>
+      {phoneOrder && <PhoneOrder shop={shop} toast={toast} onClose={() => setPhoneOrder(false)} onDone={() => { setPhoneOrder(false); load(); }} />}
       {!loaded ? <p className="muted">Chargement…</p> : show === 'done' ? group('Terminées', done) : <>
         {calls.length > 0 && <div className="hand-bar"><div><b>Pas le temps d’appeler ?</b><span className="muted">Envoyez les {calls.length} client{calls.length > 1 ? 's' : ''} à appeler à un livreur sur WhatsApp : nom, numéro, quartier, produit et montant. Il appelle, confirme et livre.</span></div>
           <button className="btn primary" onClick={() => setSheet({ k: 'hand', list: calls })}>📲 Confier les {calls.length} appels à un livreur</button></div>}
@@ -134,12 +143,14 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       {banner && <div className="notif" role="status"><span style={{ flex: 1 }}><strong>Tching ! Nouvelle commande n° {banner.n}</strong>{banner.name}</span><button className="btn sm cta" onClick={() => setBanner(null)}>OK</button></div>}
       {sheet?.k === 'call' && <CallSheet o={sheet.o} shop={shop} onClose={() => setSheet(null)} toast={toast}
         confirm={() => update(sheet.o, { status: 'confirmee' }, 'n° ' + sheet.o.number + ' confirmée')}
-        later={() => update(sheet.o, { status: 'a_rappeler' }, 'n° ' + sheet.o.number + ' à rappeler')}
-        cancel={() => update(sheet.o, { status: 'annulee' }, 'n° ' + sheet.o.number + ' annulée, stock remis')}
+        later={(at: string | null) => update(sheet.o, { status: 'a_rappeler', scheduled_for: at }, 'n° ' + sheet.o.number + (at ? ' à rappeler le ' + fullDate(at) : ' à rappeler'))}
+        plan={(at: string) => update(sheet.o, { status: 'confirmee', scheduled_for: at }, 'n° ' + sheet.o.number + ' programmée le ' + fullDate(at))}
+        cancel={(why: string, note: string) => update(sheet.o, { status: 'annulee', outcome: why, outcome_note: note || null }, 'n° ' + sheet.o.number + ' annulée (' + (WHY.find((w) => w[0] === why)?.[1] || 'autre') + '), stock remis')}
         noAnswer={() => noAnswer(sheet.o)} badges={badges(sheet.o)} />}
       {sheet?.k === 'ship' && <ShipSheet o={sheet.o} shop={shop} onClose={() => setSheet(null)}
         assign={(id: string, name: string) => update(sheet.o, { driver_id: id, status: 'en_route' }, 'Colis confié à ' + name)} />}
       {sheet?.k === 'hand' && <HandSheet list={sheet.list} shop={shop} toast={toast} onClose={() => setSheet(null)} onDone={() => { setSheet(null); load(); }} />}
+      {sheet?.k === 'remise' && <RemiseSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'result' && <ResultSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'pickup' && <PickupSheet o={sheet.o} onClose={() => setSheet(null)} update={update} toast={toast} />}
     </>
@@ -192,8 +203,10 @@ function NotifButton({ toast }: { toast: (m: string) => void }) {
   return <button className="btn sm" onClick={async () => { try { const p = await Notification.requestPermission(); setPerm(p); toast(p === 'granted' ? 'Notifications activées' : 'Notifications refusées'); playSound(getPref('snd', 'tching'), 1); } catch {} }}>Activer les notifications</button>;
 }
 
-function CallSheet({ o, shop, onClose, toast, confirm, later, cancel, noAnswer, badges }: any) {
+function CallSheet({ o, shop, onClose, toast, confirm, later, plan, cancel, noAnswer, badges }: any) {
+  const [mode, setMode] = useState<'' | 'plan' | 'later' | 'cancel'>(''); const [at, setAt] = useState(localDT(24)); const [why, setWhy] = useState(''); const [note, setNote] = useState('');
   const text = 'Bonjour ' + o.customer_name.split(' ')[0] + ', ici ' + shop.name + '. Vous avez commandé ' + itemsText(o) + ' pour ' + fmt(total(o)) + ', livraison à ' + zoneName(o.delivery_zones) + '.\nSerez-vous disponible pour recevoir le colis ? Répondez OUI pour confirmer.';
+  const iso = (v: string) => new Date(v).toISOString();
   return (
     <Sheet title={o.customer_name} onClose={onClose}>
       <p style={{ font: '600 20px var(--font-display)', margin: '0 0 8px' }}>+223 {fmtPhone(o.customer_phone)}</p>
@@ -202,14 +215,29 @@ function CallSheet({ o, shop, onClose, toast, confirm, later, cancel, noAnswer, 
         {o.whatsapp !== 'non' && <a className="btn wa" href={'https://wa.me/223' + o.customer_phone + '?text=' + encodeURIComponent(text)} target="_blank" rel="noopener">WhatsApp</a>}
         <button className="btn" onClick={() => copy('+223' + o.customer_phone, toast, 'Numéro copié')}>Copier</button>
       </div>
-      <dl className="sum"><div><dt>Commande</dt><dd>{itemsText(o)}</dd></div><div><dt>Adresse</dt><dd>{zoneName(o.delivery_zones)}, {o.landmark}</dd></div><div className="tot"><dt>À encaisser</dt><dd>{fmt(total(o))}</dd></div></dl>
+      <dl className="sum"><div><dt>Commande</dt><dd>{itemsText(o)}</dd></div><div><dt>Passée le</dt><dd>{fullDate(o.created_at)}</dd></div><div><dt>Adresse</dt><dd>{zoneName(o.delivery_zones)}, {o.landmark}</dd></div><div className="tot"><dt>À encaisser</dt><dd>{fmt(total(o))}</dd></div></dl>
       {badges}
-      <div className="stack" style={{ marginTop: 14 }}>
-        <button className="btn primary wide" onClick={confirm}>Le client confirme</button>
-        <button className="btn wide" onClick={noAnswer}>Pas de réponse ({o.call_attempts + 1}/3)</button>
-        <button className="btn wide" onClick={later}>Rappeler plus tard</button>
-        <button className="btn danger wide" onClick={cancel}>Le client annule</button>
-      </div>
+      {mode === '' && <div className="stack" style={{ marginTop: 14 }}>
+        <button className="btn primary wide" onClick={confirm}>✅ Le client confirme</button>
+        <button className="btn wide" onClick={() => setMode('plan')}>📅 Programmer la livraison à une date</button>
+        <button className="btn wide" onClick={noAnswer}>📵 Pas de réponse ({o.call_attempts + 1}/3)</button>
+        <button className="btn wide" onClick={() => setMode('later')}>⏰ Rappeler plus tard</button>
+        <button className="btn danger wide" onClick={() => setMode('cancel')}>❌ Le client annule</button>
+      </div>}
+      {(mode === 'plan' || mode === 'later') && <div className="stack" style={{ marginTop: 14 }}>
+        <label className="field" style={{ marginTop: 0 }}><span>{mode === 'plan' ? 'Livrer le' : 'Rappeler le'}</span><input type="datetime-local" value={at} min={localDT(0)} onChange={(e) => setAt(e.target.value)} /></label>
+        <div className="chips2">{[['Ce soir', 4], ['Demain', 24], ['Après-demain', 48], ['Dans 1 semaine', 168]].map(([l, h]: any) => <button key={l} type="button" className="btn sm" onClick={() => setAt(localDT(h))}>{l}</button>)}</div>
+        <button className="btn primary wide" disabled={!at} onClick={() => (mode === 'plan' ? plan(iso(at)) : later(iso(at)))}>{mode === 'plan' ? 'Programmer · ' : 'Rappeler · '}{at ? fullDate(at) : ''}</button>
+        {mode === 'later' && <button className="btn wide" onClick={() => later(null)}>Sans date précise</button>}
+        <button className="btn sm" onClick={() => setMode('')}>← Retour</button>
+      </div>}
+      {mode === 'cancel' && <div className="stack" style={{ marginTop: 14 }}>
+        <p className="muted" style={{ margin: 0 }}>Pourquoi le client annule ? (pour vos statistiques et le fichier clients)</p>
+        <div className="chips2">{WHY.map(([k, l]) => <button key={k} type="button" className={'btn sm' + (why === k ? ' primary' : '')} onClick={() => setWhy(k)}>{l}</button>)}</div>
+        <input className="input" placeholder="Note (facultatif) : ex. a trouvé moins cher au marché" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+        <button className="btn danger wide" disabled={!why} onClick={() => cancel(why, note.trim())}>Annuler la commande</button>
+        <button className="btn sm" onClick={() => setMode('')}>← Retour</button>
+      </div>}
     </Sheet>
   );
 }
@@ -274,6 +302,85 @@ function PickupSheet({ o, onClose, update, toast }: any) {
         <button className="btn primary wide" onClick={() => update(o, { status: 'livree' }, 'n° ' + o.number + ' récupérée')}>Récupéré et payé</button>
         <button className="btn danger wide" onClick={() => update(o, { status: 'refusee' }, 'Retour du colis enregistré')}>Non récupéré, retour du colis</button>
       </div>
+    </Sheet>
+  );
+}
+
+// Un client appelle (ou écrit) directement depuis une pub sans passer par le site : on enregistre sa commande ici,
+// elle suit ensuite le même parcours (numéro, livreur, fichier clients, contacts). S'il hésite, on le garde pour le relancer.
+const SRC: [string, string, string][] = [['facebook', 'appel', 'Appel depuis une pub Facebook / Instagram'], ['facebook', 'whatsapp', 'WhatsApp depuis une pub Facebook / Instagram'], ['tiktok', 'appel', 'Appel depuis TikTok'], ['whatsapp', 'whatsapp', 'WhatsApp de la boutique'], ['direct', 'appel', 'Appel direct (bouche-à-oreille, ancien client)']];
+function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: string) => void; onClose: () => void; onDone: () => void }) {
+  const [products, setProducts] = useState<any[]>([]); const [zones, setZones] = useState<any[]>([]);
+  const [mode, setMode] = useState<'order' | 'lead'>('order'); const [src, setSrc] = useState(0);
+  const [pid, setPid] = useState(''); const [opt, setOpt] = useState(''); const [qty, setQty] = useState(1);
+  const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [zid, setZid] = useState(''); const [where, setWhere] = useState('');
+  const [confirmed, setConfirmed] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  useEffect(() => {
+    Promise.all([
+      sb().from('products').select('id,name,price,options').eq('shop_id', shop.id).eq('active', true).order('name'),
+      sb().from('delivery_zones').select('id,city,label,fee,mode').eq('shop_id', shop.id).eq('active', true).order('city').order('label'),
+    ]).then(([p, z]: any) => { setProducts(p.data || []); setZones(z.data || []); });
+  }, [shop.id]);
+  const prod = products.find((p) => p.id === pid);
+  useEffect(() => { setOpt(prod?.options?.[0] || ''); }, [pid]); // eslint-disable-line
+  async function save() {
+    setErr('');
+    const ph = mlPhone(phone); if (!ph.ok) return setErr('Numéro malien à 8 chiffres.');
+    if (name.trim().length < 3) return setErr('Nom du client (3 lettres minimum).');
+    if (!pid) return setErr('Choisissez le produit.');
+    setBusy(true);
+    if (mode === 'lead') {
+      const { error } = await sb().rpc('save_lead', { p_slug: SHOP_SLUG, p_product: pid, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: where.trim() || null });
+      setBusy(false); if (error) return setErr(errText(error));
+      toast('Prospect gardé : il apparaît dans « Paniers abandonnés » du fichier clients pour la relance'); return onDone();
+    }
+    if (!zid) { setBusy(false); return setErr('Choisissez le quartier ou la ville.'); }
+    if (where.trim().length < 2) { setBusy(false); return setErr('Ajoutez un repère (ex. derrière la pharmacie).'); }
+    const z = zones.find((x) => x.id === zid);
+    const { data, error } = await sb().rpc('place_order', { p_slug: SHOP_SLUG, p_product: pid, p_quantity: qty, p_option: opt || 'Standard', p_name: name.trim(), p_phone: ph.digits, p_zone: zid, p_landmark: where.trim(), p_optin: true, p_ready: true, p_source: SRC[src][0], p_city: z?.mode === 'bus' ? z.city : null });
+    if (error) { setBusy(false); return setErr(errText(error)); }
+    const { data: row } = await sb().from('orders').select('id').eq('shop_id', shop.id).eq('number', data.number).maybeSingle();
+    if (row) await sb().from('orders').update({ channel: SRC[src][1], ...(confirmed ? { status: 'confirmee' } : {}) }).eq('id', row.id);
+    setBusy(false); toast('Commande n° ' + data.number + ' enregistrée · ' + num(data.total) + ' F'); onDone();
+  }
+  return (
+    <Sheet title="Client qui appelle sans passer par le site" onClose={onClose}>
+      <div className="chips2" style={{ marginBottom: 10 }}><button type="button" className={'btn sm' + (mode === 'order' ? ' primary' : '')} onClick={() => setMode('order')}>Il commande</button><button type="button" className={'btn sm' + (mode === 'lead' ? ' primary' : '')} onClick={() => setMode('lead')}>Il hésite : à relancer</button></div>
+      <div className="field"><label htmlFor="po-src">D’où vient l’appel ?</label><select id="po-src" value={src} onChange={(e) => setSrc(Number(e.target.value))}>{SRC.map((x, i) => <option key={i} value={i}>{x[2]}</option>)}</select></div>
+      <div className="two"><div className="field"><label htmlFor="po-n">Nom du client</label><input id="po-n" value={name} onChange={(e) => setName(e.target.value)} placeholder="Aminata Cissé" /></div>
+        <div className="field"><label htmlFor="po-p">Téléphone</label><input id="po-p" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="76 11 22 33" /></div></div>
+      <div className="two"><div className="field"><label htmlFor="po-pr">Produit</label><select id="po-pr" value={pid} onChange={(e) => setPid(e.target.value)}><option value="">Choisir…</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {num(p.price)} F</option>)}</select></div>
+        <div className="field"><label htmlFor="po-q">Quantité</label><input id="po-q" type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} /></div></div>
+      {prod?.options?.length > 1 && <div className="field"><label htmlFor="po-o">Option</label><select id="po-o" value={opt} onChange={(e) => setOpt(e.target.value)}>{prod.options.map((o: string) => <option key={o}>{o}</option>)}</select></div>}
+      {mode === 'order' && <div className="field"><label htmlFor="po-z">Quartier ou ville</label><select id="po-z" value={zid} onChange={(e) => setZid(e.target.value)}><option value="">Choisir…</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.city === 'Bamako' ? 'Bamako · ' + z.label : z.city + (z.mode === 'bus' ? ' (par car)' : '')} · {num(z.fee)} F</option>)}</select></div>}
+      <div className="field"><label htmlFor="po-w">{mode === 'order' ? 'Repère pour le livreur' : 'Quartier (facultatif)'}</label><input id="po-w" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="Derrière la pharmacie Badialan III" /></div>
+      {mode === 'order' && <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> Déjà confirmée au téléphone (pas besoin de rappeler)</label>}
+      {err && <p className="err" role="alert">{err}</p>}
+      <button type="button" className="btn primary wide" disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : mode === 'order' ? 'Enregistrer la commande' : 'Garder pour la relance'}</button>
+      <p className="muted" style={{ fontSize: 12.5 }}>La commande prend le numéro suivant, compte dans les statistiques de la pub, arrive dans le fichier clients et dans vos contacts Google.</p>
+    </Sheet>
+  );
+}
+
+// Remise accordée par le responsable quand un client insiste : le livreur voit tout de suite le nouveau montant à encaisser.
+function RemiseSheet({ o, onClose, update }: any) {
+  const items = (o.order_items || []).reduce((a: number, i: any) => a + i.amount, 0);
+  const max = Math.floor(items * 0.3 / 500) * 500; const [v, setV] = useState(''); const [err, setErr] = useState('');
+  const n = Number(String(v).replace(/\D/g, '')) || 0;
+  function ok() {
+    if (n < 100) return setErr('Indiquez le montant de la remise.');
+    if (n > max) return setErr('Au-delà de ' + num(max) + ' F (30 % des produits), mieux vaut refuser.');
+    update(o, { discount: (o.discount || 0) + n }, 'Remise de ' + num(n) + ' F accordée · le livreur voit le nouveau montant');
+  }
+  return (
+    <Sheet title={'Remise · commande n° ' + o.number} onClose={onClose}>
+      <p className="muted">À utiliser seulement si le client insiste et que vous acceptez. Le livreur n’a pas le droit de baisser le prix lui-même.</p>
+      <div className="rm-now"><span>Montant actuel</span><b>{fmt(total(o))}</b></div>
+      <div className="rm-chips">{[500, 1000, 1500, 2000].filter((x) => x <= max).map((x) => <button key={x} type="button" className={'btn sm' + (n === x ? ' primary' : '')} onClick={() => { setV(String(x)); setErr(''); }}>−{num(x)} F</button>)}</div>
+      <div className="field"><label htmlFor="rm-v">Autre montant (F)</label><input id="rm-v" inputMode="numeric" value={v} onChange={(e) => { setV(e.target.value); setErr(''); }} placeholder="Ex. 1000" /></div>
+      {n > 0 && <div className="rm-now new"><span>Nouveau montant à encaisser</span><b>{fmt(total(o) - n)}</b></div>}
+      {err && <p className="err">{err}</p>}
+      <div style={{ marginTop: 14 }}><button className="btn primary wide" onClick={ok}>Accorder la remise</button></div>
     </Sheet>
   );
 }

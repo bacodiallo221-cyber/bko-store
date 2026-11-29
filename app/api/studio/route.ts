@@ -1,0 +1,82 @@
+// Studio IA : textes (fiche produit, idée de vidéo, mots-clés) et images (affiches, mises en scène) avec Google Gemini,
+// photos et vidéos libres de droits avec Pexels. Les clés restent côté serveur et ne sont lues qu'avec la session du vendeur.
+import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
+const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
+const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
+const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+const G = 'https://generativelanguage.googleapis.com/v1beta/models/';
+
+const clean = (s: any, n = 300) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(0, n);
+const err = (code: string, status = 400, detail = '') => NextResponse.json({ error: code, detail }, { status });
+
+function productText(p: any) {
+  return `Produit : ${clean(p.name, 120)}\nPrix de vente : ${clean(p.price, 30)} FCFA${p.old ? `\nPrix barré : ${clean(p.old, 30)} FCFA` : ''}${p.notes ? `\nInfos du vendeur : ${clean(p.notes, 600)}` : ''}\nBoutique : ${clean(p.shop, 60)} à Bamako (Mali). Paiement à la livraison. Livraison en moins de 24 h à Bamako, envoi par car dans les régions.`;
+}
+const TONES: Record<string, string> = { classique: 'clair, rassurant et chaleureux', prestige: 'haut de gamme, élégant, valorisant', urgence: 'promo, rareté et urgence (stock limité, prix du jour), sans mentir' };
+const STYLES: Record<string, (p: any) => string> = {
+  promo: (p) => `Professional e-commerce advertising poster for the product in the photo. Keep the product EXACTLY as in the photo (shape, colors, logo, details). Bold modern design: near-black background, neon lime green (#C8F031) accents, dramatic studio light. Large French headline "${clean(p.title, 60)}", big price "${clean(p.price, 20)} F"${p.old ? `, small crossed-out old price "${clean(p.old, 20)} F"` : ''}${p.badge ? `, a lime sticker "${clean(p.badge, 12)}"` : ''}, small line "Paiement à la livraison". Perfect French spelling, no other text, no watermark, Instagram ad quality.`,
+  prestige: (p) => `Luxury advertising poster for the product in the photo. Keep the product EXACTLY as in the photo. Warm beige and cream studio set, soft shadows, marble or silk details, elegant serif typography. French headline "${clean(p.title, 60)}", price "${clean(p.price, 20)} FCFA". Minimal, premium, magazine quality. Perfect French spelling, no other text, no watermark.`,
+  lifestyle: (p) => `Photorealistic lifestyle advertising photo: a stylish young West African person in a modern Bamako setting naturally using the product from the photo. Keep the product EXACTLY as in the photo. Natural warm light, shallow depth of field, authentic and aspirational. Add a short French headline "${clean(p.title, 50)}" and price "${clean(p.price, 20)} F" in clean modern typography at the bottom. Perfect French spelling, no watermark.`,
+  story: (p) => `Vertical 9:16 TikTok/Instagram story ad for the product in the photo. Keep the product EXACTLY as in the photo. Energetic, colorful (green ${clean(p.accent, 10) || '#169B45'} and lime), bold French hook at the top "${clean(p.title, 50)}", product big in the middle, price "${clean(p.price, 20)} F", call to action button "Commander · paiement à la livraison". Perfect French spelling, no watermark.`,
+  scene: (p) => `Photorealistic product photography of the product in the photo, placed in an attractive real-life setting that fits it (${clean(p.notes, 120) || 'modern African home'}). Keep the product EXACTLY as in the photo. Professional lighting, high detail, 4K look. Absolutely no text, no logo added, no watermark.`,
+  packshot: (p) => `Clean e-commerce packshot of the product in the photo: remove the background, product centered on a pure white background with a soft natural shadow, sharp details, high resolution. Keep the product EXACTLY as in the photo. No text, no watermark.`,
+};
+
+async function gemini(model: string, key: string, parts: any[], cfg: any) {
+  const r = await fetch(G + model + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: cfg }), cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message || 'Erreur Gemini ' + r.status);
+  return j;
+}
+function imgPart(dataUrl: string) {
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m || m[2].length > 4_000_000) return null; return { inline_data: { mime_type: m[1], data: m[2] } };
+}
+
+export async function POST(req: Request) {
+  const auth = req.headers.get('authorization') || '';
+  if (!auth.startsWith('Bearer ')) return err('AUTH_REQUIRED', 401);
+  const b = await req.json().catch(() => ({}));
+  const db = createClient(URL_, KEY, { auth: { persistSession: false }, global: { headers: { Authorization: auth } } });
+  const { data: integ } = await db.from('shop_integrations').select('gemini_key,pexels_key').eq('shop_id', String(b.shop || '')).maybeSingle();
+  if (!integ) return err('NOT_CONNECTED');
+  const p = b.product || {};
+  try {
+    if (b.action === 'pexels') {
+      if (!integ.pexels_key) return err('NO_PEXELS_KEY');
+      const q = encodeURIComponent(clean(b.q, 80)); const H = { headers: { Authorization: integ.pexels_key }, cache: 'no-store' as const };
+      const [ph, vi] = await Promise.all([fetch(`https://api.pexels.com/v1/search?query=${q}&per_page=12`, H).then((r) => r.json()), fetch(`https://api.pexels.com/videos/search?query=${q}&per_page=8`, H).then((r) => r.json())]);
+      return NextResponse.json({
+        photos: (ph.photos || []).map((x: any) => ({ thumb: x.src?.medium, full: x.src?.original, w: x.width, h: x.height, by: x.photographer, page: x.url })),
+        videos: (vi.videos || []).map((v: any) => { const f = (v.video_files || []).filter((z: any) => z.link).sort((a: any, c: any) => (c.height || 0) - (a.height || 0)); const hd = f.find((z: any) => (z.height || 0) <= 1920) || f[0];
+          return { thumb: v.image, url: hd?.link, w: hd?.width, h: hd?.height, dur: v.duration, by: v.user?.name, page: v.url }; }),
+      });
+    }
+    if (!integ.gemini_key) return err('NO_GEMINI_KEY');
+    if (b.action === 'image') {
+      const ip = imgPart(b.image); if (!ip) return err('BAD_IMAGE');
+      const style = STYLES[b.style] ? b.style : 'promo';
+      const ratio = ['1:1', '4:5', '9:16', '3:4', '16:9'].includes(b.ratio) ? b.ratio : style === 'story' ? '9:16' : '4:5';
+      const j = await gemini(IMAGE_MODEL, integ.gemini_key, [ip, { text: STYLES[style](p) }], { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: ratio } });
+      const part = (j.candidates?.[0]?.content?.parts || []).find((x: any) => x.inlineData || x.inline_data);
+      const d = part?.inlineData || part?.inline_data; if (!d) return err('NO_IMAGE', 502, j.candidates?.[0]?.finishReason || '');
+      return NextResponse.json({ image: 'data:' + (d.mimeType || d.mime_type || 'image/png') + ';base64,' + d.data });
+    }
+    const ip = imgPart(b.image);
+    let prompt = '';
+    if (b.action === 'fiche') prompt = `Tu es un copywriter e-commerce expert du Mali. Écris la fiche produit en français simple, avec un ton ${TONES[b.tone] || TONES.classique}. Phrases courtes, compréhensibles par tous, aucune promesse fausse ni médicale.\n${productText(p)}\nRéponds en JSON : {"name": nom vendeur (≤ 60 caractères), "tagline": accroche (≤ 90), "description": 2 courts paragraphes séparés par une ligne vide, "benefits": 5 avantages concrets (≤ 70 caractères chacun), "faq": 4 objets {"q","a"} (paiement à la livraison, délai, utilisation, garantie ou retour), "hooks": 3 accroches de pub Facebook/TikTok (≤ 60), "badge": court texte promo (≤ 12, ex. "−44 %")}`;
+    else if (b.action === 'video') prompt = `Tu es un réalisateur de pubs TikTok et Facebook qui vendent au Mali. Imagine une vidéo de 20 à 30 secondes, tournable avec un téléphone, pour ce produit.\n${productText(p)}\nRéponds en JSON : {"concept": idée en 1 phrase, "duration": "25 s", "hook": ce qu'on voit et entend les 3 premières secondes, "shots": 6 objets {"t": "0-3 s", "plan": ce qu'on filme et comment, "texte": texte à l'écran (court), "voix": voix off en français simple}, "cta": appel à l'action final, "music": style de musique, "tips": 3 conseils de tournage, "hooks": 3 autres accroches à tester}`;
+    else if (b.action === 'keywords') prompt = `Donne des mots-clés pour trouver ce produit chez les fournisseurs et des pubs d'inspiration.\n${productText(p)}\nRéponds en JSON : {"fr": mots-clés en français (≤ 5 mots), "en": en anglais (≤ 5 mots), "zh": en chinois simplifié pour 1688, "pexels": 2 à 3 mots anglais génériques pour des photos d'ambiance libres de droits}`;
+    else return err('BAD_ACTION');
+    const j = await gemini(TEXT_MODEL, integ.gemini_key, ip ? [ip, { text: prompt }] : [{ text: prompt }], { responseMimeType: 'application/json', temperature: 0.8 });
+    const txt = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || '').join('');
+    return NextResponse.json({ data: JSON.parse(txt) });
+  } catch (e: any) {
+    return err('AI_ERROR', 502, clean(e?.message, 200));
+  }
+}

@@ -12,6 +12,10 @@ import Invoices from './Invoices';
 import DashboardView from './Dashboard';
 import Clients from './Clients';
 import Cockpit from './Cockpit';
+import ClientFile from './ClientFile';
+import Studio from './Studio';
+import Veille from './Veille';
+import Ads from './Ads';
 import { playSound, getPref } from '@/lib/sounds';
 import { ZelvoLogo, ThemeButton } from '../Brand';
 
@@ -67,12 +71,12 @@ const ICONS: Record<string, string> = {
   stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', invoices: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h6"/>',
   zones: '<path d="M2 6h12v10H2zM14 10h4l4 3v3h-8"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/>', team: '<circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
-  shop: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', more: '<path d="M4 6h16M4 12h16M4 18h16"/>', out: '<path d="M9 21H4V3h5M16 17l5-5-5-5M21 12H9"/>',
+  shop: '<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/>', veille: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/>', studio: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>', file: '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M3 15h18M9 3v18"/>', more: '<path d="M4 6h16M4 12h16M4 18h16"/>', out: '<path d="M9 21H4V3h5M16 17l5-5-5-5M21 12H9"/>',
 };
 const Ico = ({ k }: { k: string }) => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[k] }} />;
 const NAV: [string | null, [string, string][]][] = [
-  [null, [['home', 'Accueil'], ['orders', 'Commandes'], ['products', 'Produits'], ['clients', 'Clients et relances']]],
-  ['Ventes', [['stats', 'Statistiques et pub'], ['invoices', 'Factures et proformas']]],
+  [null, [['home', 'Accueil'], ['orders', 'Commandes'], ['file', 'Fichier clients'], ['products', 'Produits'], ['clients', 'Clients et relances']]],
+  ['Ventes', [['veille', 'Veille produits'], ['studio', 'Studio IA'], ['stats', 'Pub Meta et TikTok'], ['invoices', 'Factures et proformas']]],
   ['Logistique', [['zones', 'Zones et gares'], ['team', 'Équipe et livreurs']]],
   ['Boutique', [['settings', 'Réglages']]],
 ];
@@ -140,7 +144,10 @@ function Dashboard({ session }: { session: any }) {
         {tab !== 'home' && <h1 className="zs-title">{TITLES[tab]}</h1>}
         {tab === 'home' && <Cockpit shop={shop} toast={toast} onGo={setTab} pulse={pulse} />}
         {tab === 'orders' && <Orders shop={shop} toast={toast} />}
-        {tab === 'stats' && <DashboardView shop={shop} toast={toast} />}
+        {tab === 'file' && <ClientFile shop={shop} toast={toast} />}
+        {tab === 'veille' && <Veille shop={shop} toast={toast} onGo={setTab} />}
+        {tab === 'studio' && <Studio shop={shop} toast={toast} />}
+        {tab === 'stats' && <><Ads shop={shop} toast={toast} onStudio={() => setTab('studio')} /><h2 className="ad-h" style={{ marginTop: 30 }}>Détails par produit</h2><DashboardView shop={shop} toast={toast} /></>}
         {tab === 'clients' && <Clients shop={shop} toast={toast} onSaved={loadShop} />}
         {tab === 'invoices' && <Invoices shop={shop} toast={toast} />}
         {tab === 'products' && <Products shop={shop} toast={toast} />}

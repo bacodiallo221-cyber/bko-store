@@ -46,7 +46,7 @@ export function Footer({ shop }: { shop: any }) {
         <p>Commandez en ligne, payez à la livraison. Satisfait ou remboursé sous {shop?.refund_days || 2} jours.</p>
       </div>
       <div className="fcol"><b>Boutique</b><Link href="/produits">Tous les produits</Link><Link href="/catalogue">Catalogue</Link><Link href="/suivi">Suivre ma commande</Link><Link href="/aide#livraison">Tarifs de livraison</Link></div>
-      <div className="fcol"><b>Aide</b><Link href="/aide">Questions fréquentes</Link><Link href="/aide#retours">Retours et remboursement</Link><Link href="/contact">Nous contacter</Link></div>
+      <div className="fcol"><b>Aide</b><Link href="/aide">Questions fréquentes</Link><Link href="/aide#retours">Retours et remboursement</Link><Link href="/contact">Nous contacter</Link><Link href="/verifier">Vérifier un numéro</Link></div>
       <div className="fcol"><b>Contact</b>{ps.map((p, i) => <span key={p} className="mono">+223 {fmtPhone(p)}{i === 0 ? ' · WhatsApp' : ''}</span>)}{shop?.address && <span>{shop.address}</span>}</div>
       <div className="fbottom">
         <span>© {new Date().getFullYear()} {shop?.name}</span>

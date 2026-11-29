@@ -1,4 +1,5 @@
 'use client';
+import PayNotice from './PayNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { sb, SHOP_SLUG } from '@/lib/supabase';
@@ -28,7 +29,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const [mode, setMode] = useState<'bko' | 'bus'>(distZone || legacyBko.length ? 'bko' : 'bus');
   const [quart, setQuart] = useState(''); const [hit, setHit] = useState<Pt | null>(null); const [sug, setSug] = useState<any[]>([]);
   const [legacyId, setLegacyId] = useState(legacyBko[0]?.id || '');
-  const [gps, setGps] = useState<[number, number] | null>(null); const [gpsMsg, setGpsMsg] = useState('');
+  const [gps, setGps] = useState<[number, number] | null>(null); const [gpsMsg, setGpsMsg] = useState(''); const [gpsSt, setGpsSt] = useState<'idle' | 'wait' | 'ok' | 'no'>('idle'); const [gpsAcc, setGpsAcc] = useState<number | null>(null);
   const [city, setCity] = useState(''); const [town, setTown] = useState<{ name: string; hub: string; region: string } | null>(null); const [csug, setCsug] = useState<any[]>([]);
   const [co, setCo] = useState(0);
   const [slot, setSlot] = useState('indifferent'); const [ready, setReady] = useState(false);
@@ -83,12 +84,14 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const tap = (fn: () => void) => ({ onPointerDown: (e: any) => { e.preventDefault(); fn(); }, onClick: (e: any) => { e.preventDefault(); fn(); } });
 
   function askGps() {
-    setGpsMsg('⏳ Recherche de votre position…');
-    if (!navigator.geolocation) { setGpsMsg('Position indisponible sur cet appareil.'); return; }
+    setGpsSt('wait'); setGpsMsg('');
+    if (!navigator.geolocation) { setGpsSt('no'); setGpsMsg('La position n’est pas disponible sur cet appareil.'); return; }
     navigator.geolocation.getCurrentPosition(
-      (p) => { setGps([p.coords.latitude, p.coords.longitude]); setGpsMsg('✅ Position partagée : le livreur vient directement chez vous.'); },
-      () => setGpsMsg('Position refusée ou indisponible. Ce n’est pas obligatoire.'), { timeout: 9000, enableHighAccuracy: true });
+      (p) => { setGps([p.coords.latitude, p.coords.longitude]); setGpsAcc(Math.round(p.coords.accuracy || 0)); setGpsSt('ok'); setGpsMsg('Position partagée : le livreur vient directement chez vous.'); },
+      (e) => { setGpsSt('no'); setGpsMsg(e.code === 1 ? 'Vous avez refusé l’accès à la position.' : 'Position introuvable pour le moment (réseau ou GPS).'); },
+      { timeout: 12000, enableHighAccuracy: true, maximumAge: 60000 });
   }
+  const clearGps = () => { setGps(null); setGpsAcc(null); setGpsSt('idle'); setGpsMsg(''); };
 
   // ---------- Étapes ----------
   function check2(show = true) {
@@ -101,6 +104,19 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     if (show) { setErrs(er); if (er.phone) setFails((f) => f + 1); }
     return !Object.keys(er).length;
   }
+
+  // Panier commencé : nom + numéro valides → enregistré pour pouvoir relancer si la commande n'est pas envoyée.
+  const leadKey = useRef('');
+  useEffect(() => {
+    const ph = mlPhone(phone); if (!ph.ok || name.trim().length < 2) return;
+    const t = setTimeout(() => {
+      const k = ph.digits + '|' + name.trim() + '|' + (qty);
+      if (k === leadKey.current) return; leadKey.current = k;
+      sb().rpc('save_lead', { p_slug: SHOP_SLUG, p_product: product.id, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: (typeof quart === 'string' && quart.trim()) || (typeof city === 'string' && city.trim()) || null }).then(() => {}, () => {});
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [phone, name]);
+
   function go(n: number) {
     if (n > step && n === 2 && !check2()) { setStep(1); return; }
     setStep(n); setTimeout(() => top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
@@ -143,21 +159,29 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   if (done) {
     return (
       <div className="ck ck-done" role="status" ref={top}>
-        <div className="ck-ok">✓</div>
-        <h2>Merci, commande reçue !</h2>
-        <span className="ck-num">COMMANDE N° {done.number}</span>
-        {done.discount > 0 && <p className="ck-loyal">🎁 Client fidèle : −{fmt(done.discount)} appliqués</p>}
+        <div className="ty-head">
+          <div className="ck-ok" aria-hidden="true">✓</div>
+          <h2>Merci{name.trim() ? ' ' + name.trim().split(/\s+/)[0] : ''}, commande reçue !</h2>
+          <span className="ck-num">Commande n° {done.number}</span>
+          {done.discount > 0 && <p className="ck-loyal">🎁 Client fidèle : −{fmt(done.discount)} appliqués</p>}
+        </div>
         {done.upsell && upsellState === 'offer' && (
           <div className="offer">
             <strong>Ajoutez {done.upsell.name} dans le même colis</strong>
             <p className="muted">{fmt(done.upsell.price)} au lieu de {fmt(done.upsell.regular_price)}, sans frais de livraison en plus.</p>
             <div className="stack"><button className="btn cta" onClick={addUpsell}>Oui, ajouter</button><button className="btn" onClick={() => setUpsellState('no')}>Non merci</button></div>
           </div>)}
-        <div className="ck-recap" style={{ textAlign: 'left', width: '100%' }}>
+        <div className="ck-recap ty-recap">
           {done.items.map((t: string) => <div className="ln" key={t}><span>{t}</span></div>)}
           <div className="tot"><span>À payer à la livraison</span><b>{fmt(done.total)}</b></div>
         </div>
-        <p className="ck-call">📲 Décrochez quand le <b>+223 {fmtPhone(shopPhone || '')}</b> vous appelle pour confirmer.</p>
+        <ol className="ty-steps" aria-label="La suite">
+          <li><i>1</i><span><b>On vous appelle pour confirmer</b><em>{shopPhone ? <>Depuis le <b className="mono">+223 {fmtPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
+          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? 'Nous vous envoyons le ticket et le reçu du car.' : 'En ' + (shop.delivery_promise || 'moins de 24 h') + ', au lieu indiqué.'}</em></span></li>
+          <li><i>3</i><span><b>Vous payez à la réception</b><em>Après avoir vu le colis.</em></span></li>
+        </ol>
+        {shopPhone && <SaveContact shop={shop} phone={shopPhone} />}
+        <PayNotice p={{ orange: shop.pay_orange, wave: shop.pay_wave, boss: shop.boss_phones }} compact />
         <Link className="btn primary wide" href={'/suivi?n=' + done.number}>Suivre ma commande</Link>
       </div>
     );
@@ -221,13 +245,24 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                 <div className={'ck-box' + (errs.lm ? ' bad' : hit ? ' ok' : '')}><span className="ic">📍</span><input id="ck-q" autoComplete="off" value={quart} onChange={(e) => onQuart(e.target.value)} onFocus={() => quart && !hit && onQuart(quart)} onBlur={() => setTimeout(() => setSug([]), 350)} placeholder="Ex. Médina Coura, Kati Coco…" /></div>
                 {sug.length > 0 && <div className="ck-sug">{sug.map(([sc, x]: any) => { const d = km(base, { lat: x[1], lng: x[2] }); return <button type="button" key={x[0]} {...tap(() => pickQuart(x[0]))}>{x[0]}{sc < 60 && <em> vouliez-vous dire ?</em>}<small>{Math.round(d)} km · {num(tier(tiers, d))} F</small></button>; })}</div>}
                 {errs.lm && <p className="err">{errs.lm}</p>}</div>
+              <div className={'ck-loc ' + gpsSt}>
+                {gpsSt === 'ok' ? <>
+                  <span className="ck-loc-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg></span>
+                  <span className="ck-loc-t"><b>Position partagée</b><small>{gpsAcc ? 'Précision ± ' + (gpsAcc > 999 ? Math.round(gpsAcc / 100) / 10 + ' km' : gpsAcc + ' m') + ' · ' : ''}le livreur vient directement chez vous</small></span>
+                  <button type="button" className="ck-loc-x" onClick={clearGps}>Retirer</button>
+                </> : <button type="button" className="ck-loc-btn" onClick={askGps} disabled={gpsSt === 'wait'}>
+                  <span className="ck-loc-ic" aria-hidden="true">{gpsSt === 'wait' ? <i className="ck-spin" /> : <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle cx="12" cy="12" r="8" /></svg>}</span>
+                  <span className="ck-loc-t"><b>{gpsSt === 'wait' ? 'Recherche de votre position…' : 'Partager ma position'}</b><small>{gpsSt === 'wait' ? 'Acceptez la demande de votre téléphone' : 'Prix de livraison exact et livreur directement chez vous · facultatif'}</small></span>
+                  {gpsSt !== 'wait' && <span className="ck-loc-go" aria-hidden="true">›</span>}
+                </button>}
+                {gpsSt === 'no' && <p className="ck-loc-help">{gpsMsg} Ce n’est pas obligatoire : votre quartier et votre repère suffisent. Pour l’activer : touchez le cadenas à côté de l’adresse du site, puis Autorisations → Position.</p>}
+              </div>
               {dest ? (
                 <div className="ck-route"><div className="rt-top"><div><div className="rt-l">Trajet du livreur</div><div className="rt-d">≈ {dist!.toFixed(1).replace('.', ',')} km{gps ? ' · position exacte' : ''}</div></div>
                   <div className="rt-p"><b>{free ? 'Offerte' : num(zoneFee || 0) + ' F'}</b><small>{free ? 'grâce à votre pack 🎁' : 'frais de livraison'}</small></div></div>
-                  <svg className="rt-svg" viewBox="0 0 300 58" preserveAspectRatio="none" aria-hidden="true"><path d="M12 44 C 80 6, 150 58, 210 22 S 280 18, 288 14" fill="none" stroke="#C8F031" strokeWidth="3" /><rect x="5" y="37" width="14" height="14" fill="#fff" /><circle cx="288" cy="14" r="8" fill="#C8F031" /><circle cx="288" cy="14" r="3" fill="#0C0C0E" /></svg>
+                  <svg className="rt-svg" viewBox="0 0 300 58" preserveAspectRatio="none" aria-hidden="true"><path d="M12 44 C 80 6, 150 58, 210 22 S 280 18, 288 14" fill="none" stroke="var(--ok)" strokeWidth="3" /><rect x="5" y="37" width="14" height="14" fill="var(--fg)" /><circle cx="288" cy="14" r="8" fill="var(--ok)" /><circle cx="288" cy="14" r="3" fill="var(--surface)" /></svg>
                   <div className="rt-ends"><span><em>Départ</em><b>{base.name}</b></span><span style={{ textAlign: 'right' }}><em>Arrivée</em><b>{dest.name}</b></span></div></div>
               ) : quart.trim().length >= 3 && <div className="ck-unk"><b>Quartier non reconnu</b> Choisissez-le dans la liste ou partagez votre position. Sinon, le prix de livraison ({num(distZone.fee)} F de base) vous est confirmé par appel.</div>}
-              <p className={'ck-geo' + (gps ? ' ok' : '')}>{gps ? gpsMsg : <>Pour un prix exact et une livraison plus rapide, <button type="button" className="mark" onClick={askGps}>partagez votre position 📍</button> (facultatif).{gpsMsg && <><br />{gpsMsg}</>}</>}</p>
             </>
           ) : (
             <div className="ck-fld"><label className="ck-lbl" htmlFor="ck-z">🏘️ Commune / quartier</label>
@@ -249,7 +284,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                     <span className="p">{num(z.fee)} F<small>⏱ {z.delay_days <= 1 ? '24 h' : z.delay_days + ' jours'}</small></span></button>))}</div>
                   : city.trim().length >= 3 ? <div className="ck-unk"><b>{town ? 'Pas encore de compagnie enregistrée pour ' + town.name : 'Ville hors de notre liste'}</b> Pas de souci : nous vous appelons pour choisir la compagnie qui dessert votre ville et vous donner le prix d’envoi.</div>
                   : <p className="ck-hint">Tapez votre ville pour voir les compagnies et le prix d’envoi.</p>}
-                <p className="ck-hint">{shop.region_payment === 'avance' ? 'Paiement avant l’envoi (Orange Money, Moov, Wave) : nous vous expliquons au téléphone.' : 'Vous récupérez et payez votre colis à la gare de votre ville ; nous vous appelons à son arrivée.'}</p></div>
+                <p className="ck-hint">{shop.region_payment === 'avance' ? 'Paiement avant l’envoi (Orange Money, Moov, Wave) : nous vous expliquons au téléphone.' : 'Prix du car indicatif. Le montant exact payé à la compagnie vous est envoyé sur WhatsApp avec la photo du reçu, et reste visible dans « Suivre ma commande ». Vous récupérez votre colis à la gare de votre ville ; nous vous appelons à son arrivée.'}</p></div>
             </>)}
 
           <div className="ck-fld"><span className="ck-lbl">🕐 Quand pouvons-nous vous appeler ?</span>
@@ -283,7 +318,31 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           {step < 2 ? <button type="button" className="go" onClick={() => go(step + 1)}>{step === 0 ? 'Continuer →' : 'Vérifier ma commande →'}</button>
             : <button type="button" className="go final" disabled={busy} onClick={submit}>{busy ? 'Envoi…' : 'Confirmer ma commande'}</button>}
         </div>
-        {shopPhone && step === 2 && <p className="ck-call">📲 Nous vous appelons depuis le <b>+223 {fmtPhone(shopPhone)}</b> pour confirmer.</p>}
+      </div>
+    </div>
+  );
+}
+
+// Fiche contact (.vcf) : le client enregistre le numéro de la boutique sous son nom, et reconnaît notre appel.
+function SaveContact({ shop, phone }: { shop: any; phone: string }) {
+  const [msg, setMsg] = useState('');
+  const label = String(shop.name || 'BKO-STORE');
+  const nums = [phone, mlPhone(shop.phone2 || '').digits].filter((x, i, a) => x && a.indexOf(x) === i);
+  function save() {
+    const v = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:' + label, 'N:' + label + ';;;;', 'ORG:' + label, ...nums.map((n) => 'TEL;TYPE=CELL:+223' + n), typeof location !== 'undefined' ? 'URL:' + location.origin : '', 'END:VCARD'].filter(Boolean).join('\r\n');
+    const url = URL.createObjectURL(new Blob([v], { type: 'text/vcard' }));
+    const a = document.createElement('a'); a.href = url; a.download = label.replace(/[^\w-]+/g, '-') + '.vcf'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000); setMsg('Ouvrez le fichier pour ajouter le contact.');
+  }
+  function copy() { navigator.clipboard?.writeText('+223' + phone).then(() => setMsg('Numéro copié'), () => setMsg('+223 ' + fmtPhone(phone))); }
+  return (
+    <div className="ty-save">
+      <span className="ty-av" aria-hidden="true">{shop.logo_url ? <img src={shop.logo_url} alt="" /> : label.slice(0, 1)}</span>
+      <div className="ty-sv">
+        <b>Enregistrez notre numéro sous « {label} »</b>
+        <span>Vous reconnaîtrez notre appel et recevrez nos nouveautés sur WhatsApp.</span>
+        <div className="ty-sb"><button type="button" className="btn primary sm" onClick={save}>Enregistrer le contact</button><button type="button" className="btn sm" onClick={copy}>Copier {fmtPhone(phone)}</button></div>
+        {msg && <small>{msg}</small>}
       </div>
     </div>
   );
