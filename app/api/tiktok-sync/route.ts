@@ -42,9 +42,14 @@ export async function POST(req: Request) {
     const info = await tt('/advertiser/info/', tok, { advertiser_ids: [adv], fields: ['currency', 'name'] });
     const cur = info.list?.[0]?.currency || 'USD';
     const fx = cur === 'XOF' ? 1 : cur === 'EUR' ? 655.957 : Number(integ.fx_rate) || 600;
-    const ads = await all('/ad/get/', tok, { advertiser_id: adv, fields: ['ad_id', 'ad_name', 'landing_page_url', 'landing_page_urls'] });
+    const ads = await all('/ad/get/', tok, { advertiser_id: adv, fields: ['ad_id', 'ad_name', 'landing_page_url', 'landing_page_urls', 'operation_status', 'secondary_status'] });
     const adProduct = new Map<string, string | null>();
     for (const a of ads) { const m = JSON.stringify(a).replace(/\\\//g, '/').match(UUID); adProduct.set(String(a.ad_id), m && mine.has(m[1].toLowerCase()) ? m[1].toLowerCase() : null); }
+    // Produits en pub en ce moment (diffusion en cours chez TikTok) : visible par les closeurs.
+    const st = new Map<string, { a: number; n: number }>(); for (const id of mine) st.set(id as string, { a: 0, n: 0 });
+    for (const a of ads) { const pid = adProduct.get(String(a.ad_id)); if (!pid) continue; const x = st.get(pid)!; x.n++; if (a.secondary_status === 'AD_STATUS_DELIVERY_OK' || (!a.secondary_status && a.operation_status === 'ENABLE')) x.a++; }
+    const now = new Date().toISOString();
+    if (st.size) await db.from('product_ad_status').upsert([...st].map(([pid, x]) => ({ shop_id: shopId, product_id: pid, source: 'tiktok', active_ads: x.a, ads: x.n, checked_at: now })), { onConflict: 'product_id,source' });
     const rows = await all('/report/integrated/get/', tok, { advertiser_id: adv, report_type: 'BASIC', data_level: 'AUCTION_AD', dimensions: ['ad_id', 'stat_time_day'], metrics: ['spend', 'impressions', 'clicks', 'ad_name'], start_date: since, end_date: until });
     const up = rows.filter((r: any) => Number(r.metrics?.spend || 0) > 0 || Number(r.metrics?.clicks || 0) > 0).map((r: any) => ({
       shop_id: shopId, product_id: adProduct.get(String(r.dimensions.ad_id)) ?? null, day: String(r.dimensions.stat_time_day).slice(0, 10), source: 'tiktok', ref: 'ad:' + r.dimensions.ad_id,

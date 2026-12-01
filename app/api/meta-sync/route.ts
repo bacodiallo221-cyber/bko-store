@@ -47,9 +47,14 @@ export async function POST(req: Request) {
     if (acc.error) throw new Error(acc.error.message);
     const fx = acc.currency === 'XOF' ? 1 : acc.currency === 'EUR' ? 655.957 : Number(integ.fx_rate) || 1;
 
-    const ads = await graphAll(`${GRAPH}/${act}/ads?fields=id,creative{link_url,object_url,object_story_spec{link_data{link},video_data{call_to_action{value{link}}},template_data{link}},asset_feed_spec{link_urls{website_url}}}&access_token=${tok}`, 25);
+    const ads = await graphAll(`${GRAPH}/${act}/ads?fields=id,effective_status,creative{link_url,object_url,object_story_spec{link_data{link},video_data{call_to_action{value{link}}},template_data{link}},asset_feed_spec{link_urls{website_url}}}&access_token=${tok}`, 25);
     const adProduct = new Map<string, string | null>();
     for (const a of ads) { const m = JSON.stringify(a.creative || {}).replace(/\\\//g, '/').match(UUID); adProduct.set(a.id, m && mine.has(m[1].toLowerCase()) ? m[1].toLowerCase() : null); }
+    // Produits en pub en ce moment (statut ACTIVE chez Meta) : visible par les closeurs.
+    const st = new Map<string, { a: number; n: number }>(); for (const id of mine) st.set(id as string, { a: 0, n: 0 });
+    for (const a of ads) { const pid = adProduct.get(a.id); if (!pid) continue; const x = st.get(pid)!; x.n++; if (a.effective_status === 'ACTIVE') x.a++; }
+    const now = new Date().toISOString();
+    if (st.size) await db.from('product_ad_status').upsert([...st].map(([pid, x]) => ({ shop_id: shopId, product_id: pid, source: 'meta', active_ads: x.a, ads: x.n, checked_at: now })), { onConflict: 'product_id,source' });
 
     const tr = encodeURIComponent(JSON.stringify({ since, until }));
     const rows = await graphAll(`${GRAPH}/${act}/insights?level=ad&fields=ad_id,ad_name,spend,impressions,clicks&time_increment=1&time_range=${tr}&access_token=${tok}`, 100);
