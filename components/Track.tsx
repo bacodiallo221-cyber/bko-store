@@ -32,7 +32,7 @@ function Track() {
       </form>
       {res && (
         <div className="panel" style={{ marginTop: 12 }}>
-          <strong>Commande n° {res.number}</strong> · {fmt(res.total)}
+          <strong>Commande n° {res.number}</strong> · {fmt(res.total)}{res.bus_fee_after && res.bus_fee == null ? ' + frais du car' : ''}
           <span className="muted">{(res.items || []).map((i: any) => i.quantity + ' × ' + i.name).join(', ')}</span>
           {res.status === 'refusee' || res.status === 'annulee'
             ? <p className="info-line t-bad">Commande {res.status === 'refusee' ? 'refusée' : 'annulée'}.</p>
@@ -41,9 +41,9 @@ function Track() {
           {res.by_bus && res.handed_at && <div className="tk-bus">
             <b>🚌 Votre colis est dans le car</b>
             <span>{res.company || 'Compagnie de transport'}{res.ticket ? ' · ticket n° ' + res.ticket : ''}</span>
-            {res.bus_fee != null && <span>Frais du car payés par notre livreur : <b>{fmt(res.bus_fee)}</b></span>}
+            {res.bus_fee != null && <span>Frais du car payés par notre livreur : <b>{fmt(res.bus_fee)}</b>{res.bus_fee_after ? ', ajoutés au total à payer au retrait' : ''}</span>}{res.bus_fee_after && res.bus_fee == null && <span>Les frais du car seront ajoutés au total après l’envoi, avec la photo du reçu.</span>}
             {res.receipt && <a href={res.receipt} target="_blank" rel="noopener"><img src={res.receipt} alt="Reçu de la compagnie" /><small>Voir le reçu</small></a>}
-            <span className="muted">Nous vous appelons à son arrivée à la gare.</span>
+            <span className="muted">Passez à la gare {res.company || 'de la compagnie'} de votre ville avec ce numéro de ticket pour récupérer votre colis.</span>
           </div>}
         </div>
       )}

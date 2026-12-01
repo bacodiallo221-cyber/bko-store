@@ -89,6 +89,7 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     option_label: p.option_label || 'Couleur', options: (p.options || ['Standard']).join(', '), description: p.description || '', images: p.images || [],
     pack2: offer(2), pack3: offer(3), upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
     promo: toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
+    brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'),
   });
   const [newCat, setNewCat] = useState<string | null>(null);
   async function createCat(preset?: string) {
@@ -98,7 +99,22 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     setF((x: any) => ({ ...x, category_id: data.id })); setNewCat(null); onCats();
   }
   const [blocks, setBlocks] = useState<Block[]>(p.blocks || []);
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [up, setUp] = useState('');
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [up, setUp] = useState(''); const [aiPitch, setAiPitch] = useState(false);
+  async function writePitch() {
+    if (!f.name.trim()) return setErr('Indiquez d’abord le nom du produit.');
+    setAiPitch(true); setErr('');
+    try {
+      const { data: ss } = await sb().auth.getSession();
+      const r = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + ss.session?.access_token },
+        body: JSON.stringify({ shop: shop.id, action: 'pitch', product: { name: f.name, price: f.price, old: f.compare, notes: [f.tagline, f.description, f.pack2 ? 'Pack 2 : ' + f.pack2 + ' F' : '', f.pack3 ? 'Pack 3 : ' + f.pack3 + ' F' : ''].filter(Boolean).join('\n') } }) });
+      const j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.error === 'NO_GEMINI_KEY' || j.error === 'NOT_CONNECTED' ? 'Ajoutez la clé Gemini dans Studio IA pour utiliser l’IA.' : 'L’IA n’a pas répondu. Réessayez.');
+      const d = j.data || {};
+      const obj = (d.objections || []).map((o: any) => o.q + ' → « ' + o.a + ' »').join('\n');
+      setF((x: any) => ({ ...x, brief: x.brief || d.brief || '', pitch: [...(d.pitch || []).map((l: string) => '« ' + l + ' »'), obj ? '\nSi le client dit :\n' + obj : ''].join('\n').trim() }));
+    } catch (e: any) { setErr(e.message); }
+    setAiPitch(false);
+  }
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
 
   async function upload(e: any) {
@@ -136,7 +152,9 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     const row = { shop_id: shop.id, name: f.name.trim(), tagline: f.tagline.trim() || null, price, compare_price: compare, cost, stock,
       option_label: f.option_label || 'Variante', options: options.length ? options : ['Standard'], description: f.description, images: f.images,
       upsell_product_id: f.upsell || null, upsell_discount: Number(f.discount) || 0, active: !!f.active,
-      promo_ends_at: f.promo ? new Date(f.promo).toISOString() : null, category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean };
+      promo_ends_at: f.promo ? new Date(f.promo).toISOString() : null, category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean,
+      closer_brief: f.brief.trim() || null, closer_pitch: f.pitch.trim() || null,
+      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8) };
     setBusy(true);
     const res = p.id ? await sb().from('products').update(row).eq('id', p.id).select().single() : await sb().from('products').insert(row).select().single();
     if (res.error) { setBusy(false); return setErr(errText(res.error)); }
@@ -217,6 +235,12 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
           <div className="field"><label htmlFor="p3">Prix pack 3 pièces (facultatif)</label><input id="p3" inputMode="numeric" value={f.pack3} onChange={set('pack3')} /></div></div>
         <div className="two"><div className="field"><label htmlFor="pu">Offre après la commande</label><select id="pu" value={f.upsell} onChange={set('upsell')}><option value="">Aucune</option>{all.filter((x: any) => x.id !== p.id).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
           <div className="field"><label htmlFor="pr">Réduction de l’offre (%)</label><input id="pr" inputMode="numeric" value={f.discount} onChange={set('discount')} /></div></div>
+        <p className="kicker" style={{ marginTop: 22 }}>5 · Pour les closeurs</p>
+        <p className="muted" style={{ marginTop: 4 }}>Visible seulement dans l’espace closeur : ce qu’il faut savoir et dire au client au téléphone.</p>
+        <div className="field"><label htmlFor="cb">Explication du produit</label><textarea id="cb" rows={4} maxLength={2000} value={f.brief} onChange={set('brief')} placeholder="À quoi il sert, comment il marche, ce qu’il y a dans le carton, la garantie…" /></div>
+        <div className="field"><label htmlFor="cpi">Ce que le closeur peut dire pour convaincre</label><textarea id="cpi" rows={6} maxLength={4000} value={f.pitch} onChange={set('pitch')} placeholder={'Phrases simples, une par ligne. Ex. :\n« Vous l’essayez devant le livreur, vous payez seulement s’il vous plaît. »\nC’est trop cher ? → « Le pack de 2 revient à … »'} />
+          {(shop.has_ai ?? true) && <button type="button" className="link" disabled={aiPitch} onClick={writePitch}>{aiPitch ? 'Rédaction en cours…' : '✨ Rédiger avec l’IA (explication, arguments et réponses aux objections)'}</button>}</div>
+        <div className="field"><label htmlFor="cv">Vidéos du produit (un lien par ligne)</label><textarea id="cv" rows={3} value={f.videos} onChange={set('videos')} placeholder={'https://www.tiktok.com/@…/video/…\nhttps://youtu.be/…\nhttps://www.facebook.com/…/videos/…'} /></div>
         <label className="check"><input type="checkbox" checked={f.active} onChange={set('active')} /><span>Visible dans la boutique</span></label>
         {err && <p className="err" role="alert">{err}</p>}
         <div style={{ marginTop: 14, position: 'sticky', bottom: 0, background: 'var(--surface)', paddingBlock: 8 }}><button className="btn primary wide" disabled={busy || !!up}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>

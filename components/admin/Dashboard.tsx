@@ -52,7 +52,7 @@ export default function Dashboard({ shop, toast }: { shop: any; toast: (m: strin
 
   const k = useMemo(() => {
     if (!d) return null;
-    const net = d.revenue - d.goods - d.delivery - d.ads;
+    const net = d.revenue - d.goods - d.delivery - d.ads - (d.closers || 0) - (d.expenses || 0);
     return { net, cpa: d.confirmed ? Math.round(d.ads / d.confirmed) : 0, roas: d.ads ? d.revenue / d.ads : 0, conf: pct(d.confirmed, d.orders), deliv: pct(d.delivered, d.confirmed), basket: d.delivered ? Math.round(d.revenue / d.delivered) : 0 };
   }, [d]);
   const delta = (cur: number, old?: number, invert = false) => {
@@ -62,7 +62,7 @@ export default function Dashboard({ shop, toast }: { shop: any; toast: (m: strin
     const good = invert ? v < 0 : v > 0;
     return <span className={'dl ' + (good ? 'up' : 'down')}>{v > 0 ? '+' : ''}{v} %</span>;
   };
-  const prevNet = prev ? prev.revenue - prev.goods - prev.delivery - prev.ads : undefined;
+  const prevNet = prev ? prev.revenue - prev.goods - prev.delivery - prev.ads - (prev.closers || 0) - (prev.expenses || 0) : undefined;
 
   return (
     <>

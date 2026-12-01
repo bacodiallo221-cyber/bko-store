@@ -6,10 +6,11 @@ import { mlPhone, fmtPhone } from '@/lib/phone';
 import { num } from '@/lib/format';
 import { Sheet, copy, fullDate } from './ui';
 import { periodRange } from '@/lib/period';
+import { addWorkdays, accountText, frDate, methodLabel } from '@/lib/payout';
 
 export default function Team({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [list, setList] = useState<any[] | null>(null); const [products, setProducts] = useState<any[]>([]);
-  const [invite, setInvite] = useState(false); const [msg, setMsg] = useState<any>(null); const [perm, setPerm] = useState<any>(null);
+  const [invite, setInvite] = useState<false | 'livreur' | 'closeur'>(false); const [msg, setMsg] = useState<any>(null); const [perm, setPerm] = useState<any>(null);
   const load = useCallback(async () => {
     const [m, p] = await Promise.all([
       sb().from('shop_members').select('*, driver_products(product_id)').eq('shop_id', shop.id).eq('role', 'driver').neq('status', 'removed').order('created_at'),
@@ -22,7 +23,8 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
   async function newCode(d: any) {
     const { data: code, error } = await sb().rpc('driver_new_code', { p_member: d.id });
     if (error) return toast(errText(error));
-    const text = 'Bonjour ' + d.display_name.split(' ')[0] + ', voici ton nouveau code pour l’application livreur de ' + shop.name + '.\n1. Ouvre : ' + location.origin + '/livreur\n2. Connecte-toi avec ton numéro +223 ' + fmtPhone(d.phone) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.\nL’ancien téléphone est déconnecté.';
+    const cl = d.kind === 'closeur';
+    const text = 'Bonjour ' + d.display_name.split(' ')[0] + ', voici ton nouveau code pour l’espace ' + (cl ? 'closeur' : 'livreur') + ' de ' + shop.name + '.\n1. Ouvre : ' + location.origin + (cl ? '/equipe' : '/livreur') + '\n2. Choisis « ' + (cl ? 'Closeur' : 'Livreur') + ' » dans la liste « Je suis », puis connecte-toi avec ton numéro +223 ' + fmtPhone(d.phone) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.\nL’ancien téléphone est déconnecté.';
     setMsg({ name: d.display_name, phone: d.phone, text }); load();
   }
   useEffect(() => { load(); }, [load]);
@@ -31,24 +33,43 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
     const { error } = await sb().rpc('remove_driver', { p_member: d.id });
     if (error) return toast(errText(error)); toast('Accès de ' + d.display_name + ' retiré'); load();
   }
+  const drivers = (list || []).filter((d) => d.kind !== 'closeur'); const closers = (list || []).filter((d) => d.kind === 'closeur');
   const names = (d: any) => d.all_products ? 'Tous les produits' : d.driver_products.map((x: any) => products.find((p) => p.id === x.product_id)?.name).filter(Boolean).join(', ');
 
   return (
     <>
       <div className="toolbar"><p className="muted" style={{ margin: 0 }}>Chaque livreur se connecte avec son numéro et son code. Il ne voit que les colis que vous lui confiez.</p>
-        <button className="btn primary" onClick={() => setInvite(true)}>+ Ajouter un livreur</button></div>
-      {!list ? <p className="muted">Chargement…</p> : !list.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun livreur pour l’instant.</p> :
-        <ul className="rows">{list.map((d) => (
+        <button className="btn primary" onClick={() => setInvite('livreur')}>+ Ajouter un livreur</button></div>
+      {!list ? <p className="muted">Chargement…</p> : !drivers.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun livreur pour l’instant.</p> :
+        <ul className="rows">{drivers.map((d) => (
           <li key={d.id}><div className="grow"><strong>{d.display_name}</strong> <span className={'pill t-' + (d.status === 'active' ? 'ok' : 'warn')}>{d.status === 'active' ? 'Connecté' : 'Invitation envoyée'}</span>
             <span className="muted">+223 {fmtPhone(d.phone)} · {d.area || '—'} · {names(d)}</span>
+            <Seen d={d} />
             {stats[d.id] && <Reliab s={stats[d.id]} />}</div>
             <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
             <button className="btn sm" onClick={() => setPerm(d)}>Produits</button>
             <RemoveBtn onConfirm={() => remove(d)} />
           </li>))}</ul>}
-      {shop.errands_on && list && list.length > 0 && <Errands shop={shop} toast={toast} drivers={list.filter((d) => d.status === 'active')} />}
-      {list && list.length > 0 && <Payments shop={shop} toast={toast} />}
-      {invite && <InviteForm shop={shop} onClose={() => setInvite(false)} onDone={(m: any) => { setInvite(false); setMsg(m); load(); }} />}
+
+      {(shop.closers_on || closers.length > 0) && <section className="tm-cl">
+        <div className="toolbar"><div><h2 style={{ fontSize: 16, margin: 0 }}>Closeurs</h2>
+          <p className="muted" style={{ margin: '2px 0 0' }}>{shop.closers_on ? (closers.some((c) => c.status === 'active') ? 'Les nouvelles commandes vont d’abord aux closeurs. Ils confirment puis choisissent le livreur : les livreurs ne voient une commande qu’une fois envoyée.' : 'Module activé. Dès qu’un closeur se connecte, les nouvelles commandes passent par lui.') : 'Module désactivé dans Réglages : vos closeurs ne reçoivent rien pour l’instant.'}</p></div>
+          <button className="btn primary" onClick={() => setInvite('closeur')}>+ Ajouter un closeur</button></div>
+        {!closers.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun closeur pour l’instant.</p> :
+          <ul className="rows">{closers.map((d) => (
+            <li key={d.id}><div className="grow"><strong>{d.display_name}</strong> <span className="pill t-info">Closeur</span> <span className={'pill t-' + (d.status === 'active' ? 'ok' : 'warn')}>{d.status === 'active' ? 'Connecté' : 'Invitation envoyée'}</span>
+              <span className="muted">+223 {fmtPhone(d.phone)}{d.area ? ' · ' + d.area : ''}</span>
+              <Seen d={d} />
+              {stats[d.id] && <CloserStat s={stats[d.id]} />}</div>
+              <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
+              <RemoveBtn onConfirm={() => remove(d)} />
+            </li>))}</ul>}
+        <CloserRate shop={shop} toast={toast} />
+        {closers.length > 0 && <CloserPayments shop={shop} toast={toast} />}
+      </section>}
+      {shop.errands_on && drivers.length > 0 && <Errands shop={shop} toast={toast} drivers={drivers.filter((d) => d.status === 'active')} />}
+      {drivers.length > 0 && <Payments shop={shop} toast={toast} />}
+      {invite && <InviteForm shop={shop} kind={invite} onClose={() => setInvite(false)} onDone={(m: any) => { setInvite(false); setMsg(m); load(); }} />}
       {msg && (
         <Sheet title={'Invitation de ' + msg.name.split(' ')[0]} onClose={() => setMsg(null)}>
           <p className="muted">Envoyez-lui ce message sur WhatsApp. Le code est valable 7 jours, une seule fois. La connexion des livreurs doit être activée une fois dans Supabase : Authentication → Sign In / Providers → « Allow anonymous sign-ins ».</p>
@@ -82,29 +103,43 @@ function Reliab({ s }: { s: any }) {
   );
 }
 
+// Closeur sur 30 jours : appels, confirmations, annulations, taux de confirmation.
+function CloserStat({ s }: { s: any }) {
+  const tot = s.confirmed + s.cancelled + s.no_answer; const rate = tot ? Math.round((s.confirmed / tot) * 100) : null;
+  return (
+    <div className="tm-rel">
+      <span className={'pill t-' + (rate == null ? 'mute' : rate >= 60 ? 'ok' : rate >= 40 ? 'warn' : 'bad')}>{rate == null ? 'Pas encore d’activité' : 'Confirmation ' + rate + ' %'}</span>
+      <span>Appels <b>{s.calls}</b></span><span>Confirmés <b>{s.confirmed}</b></span><span>Annulés <b>{s.cancelled}</b></span><span>Sans réponse <b>{s.no_answer}</b></span>
+    </div>
+  );
+}
+
 function RemoveBtn({ onConfirm }: { onConfirm: () => void }) {
   const [armed, setArmed] = useState(false);
   return armed ? <button className="btn sm" style={{ background: 'var(--bad)', color: '#fff' }} onClick={onConfirm} onBlur={() => setArmed(false)}>Confirmer le retrait</button>
     : <button className="btn sm danger" onClick={() => setArmed(true)}>Retirer l’accès</button>;
 }
 
-function InviteForm({ shop, onClose, onDone }: any) {
+function InviteForm({ shop, kind = 'livreur', onClose, onDone }: any) {
+  const cl = kind === 'closeur';
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [area, setArea] = useState(''); const [err, setErr] = useState('');
   async function send(e: React.FormEvent) {
     e.preventDefault(); const ph = mlPhone(phone);
-    if (name.trim().length < 2) return setErr('Entrez le nom du livreur.');
+    if (name.trim().length < 2) return setErr('Entrez le nom ' + (cl ? 'du closeur.' : 'du livreur.'));
     if (!ph.ok) return setErr('Entrez un numéro malien valide (8 chiffres ou +223).');
-    const { data: code, error } = await sb().rpc('invite_driver', { p_shop: shop.id, p_name: name.trim(), p_phone: ph.digits, p_area: area.trim() || null, p_products: null });
+    const { data: code, error } = await sb().rpc('invite_driver', { p_shop: shop.id, p_name: name.trim(), p_phone: ph.digits, p_area: area.trim() || null, p_products: null, p_kind: kind });
     if (error) return setErr(String(error.message).includes('duplicate') ? 'Ce numéro est déjà dans votre équipe.' : errText(error));
-    const text = 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme livreur de ' + shop.name + '.\n1. Ouvre ce lien : ' + location.origin + '/livreur\n2. Ajoute-le à ton écran d’accueil (iPhone : Safari, Partager, Sur l’écran d’accueil. Android : Chrome, Installer l’application).\n3. Connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.';
+    const text = cl
+      ? 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme closeur de ' + shop.name + '.\n1. Ouvre ce lien : ' + location.origin + '/equipe\n2. Ajoute-le à ton écran d’accueil (iPhone : Safari, Partager, Sur l’écran d’accueil. Android : Chrome, Installer l’application).\n3. Dans « Je suis », choisis « Closeur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\nTu appelles les nouveaux clients, tu confirmes, puis tu envoies la commande au livreur.'
+      : 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme livreur de ' + shop.name + '.\n1. Ouvre ce lien : ' + location.origin + '/livreur\n2. Ajoute-le à ton écran d’accueil (iPhone : Safari, Partager, Sur l’écran d’accueil. Android : Chrome, Installer l’application).\n3. Dans « Je suis », choisis « Livreur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.';
     onDone({ name: name.trim(), phone: ph.digits, text });
   }
   return (
-    <Sheet title="Ajouter un livreur" onClose={onClose}>
+    <Sheet title={cl ? 'Ajouter un closeur' : 'Ajouter un livreur'} onClose={onClose}>
       <form onSubmit={send}>
         <div className="field" style={{ marginTop: 0 }}><label htmlFor="iv-n">Nom et prénom</label><input id="iv-n" value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="field"><label htmlFor="iv-p">Téléphone</label><div className="phone"><span>+223</span><input id="iv-p" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="70 00 00 00" /></div></div>
-        <div className="field"><label htmlFor="iv-a">Zone</label><input id="iv-a" value={area} onChange={(e) => setArea(e.target.value)} placeholder="Ex. Communes V et VI" /></div>
+        <div className="field"><label htmlFor="iv-a">{cl ? 'Note (facultatif)' : 'Zone'}</label><input id="iv-a" value={area} onChange={(e) => setArea(e.target.value)} placeholder={cl ? 'Ex. Matin, bureau' : 'Ex. Communes V et VI'} /></div>
         {err && <p className="err">{err}</p>}
         <div style={{ marginTop: 14 }}><button className="btn primary wide">Créer l’invitation</button></div>
       </form>
@@ -241,4 +276,140 @@ function ErrandForm({ shop, drivers, toast, onClose, onDone }: any) {
       <button type="button" className="btn primary wide" onClick={save}>Envoyer la course</button>
     </Sheet>
   );
+}
+
+// Tarif du closeur : 100 à 1 000 F par commande, payé à la livraison (recommandé) ou dès la confirmation.
+function CloserRate({ shop, toast }: { shop: any; toast: (m: string) => void }) {
+  const [rate, setRate] = useState<number>(shop.closer_rate || 300); const [on, setOn] = useState<string>(shop.closer_pay_on || 'livree'); const [dirty, setDirty] = useState(false);
+  async function save() {
+    const { error } = await sb().from('shops').update({ closer_rate: rate, closer_pay_on: on }).eq('id', shop.id);
+    if (error) return toast(errText(error)); shop.closer_rate = rate; shop.closer_pay_on = on; setDirty(false); toast('Tarif des closeurs enregistré');
+  }
+  return (
+    <div className="panel cr-box">
+      <div className="cr-h"><b>💰 Tarif du closeur</b><span className="muted">Par commande traitée. Le montant est figé au moment où il confirme : changer le tarif ne modifie pas l’ancien.</span></div>
+      <div className="cr-rates">{[100, 200, 300, 500, 750, 1000].map((v) => <button key={v} type="button" className={'btn sm' + (rate === v ? ' primary' : '')} onClick={() => { setRate(v); setDirty(true); }}>{num(v)} F</button>)}
+        <label className="cr-own"><span>Autre</span><input type="number" min={100} max={1000} step={50} value={rate} onChange={(e) => { setRate(Math.max(100, Math.min(1000, Number(e.target.value) || 100))); setDirty(true); }} aria-label="Tarif par commande (F)" /><em>F</em></label></div>
+      <div className="cr-on">
+        <label className={'cr-opt' + (on === 'livree' ? ' on' : '')}><input type="radio" name="cr-on" checked={on === 'livree'} onChange={() => { setOn('livree'); setDirty(true); }} /><span><b>Payé quand la commande est livrée</b><small>Recommandé : il est payé pour les vraies ventes, pas pour les « oui » qui refusent ensuite.</small></span></label>
+        <label className={'cr-opt' + (on === 'confirmee' ? ' on' : '')}><input type="radio" name="cr-on" checked={on === 'confirmee'} onChange={() => { setOn('confirmee'); setDirty(true); }} /><span><b>Payé dès qu’il confirme</b><small>Plus motivant, mais vous payez aussi les commandes refusées ensuite.</small></span></label>
+      </div>
+      {dirty && <button type="button" className="btn primary" onClick={save}>Enregistrer le tarif</button>}
+    </div>
+  );
+}
+
+// Paiements des closeurs : demandes « Se faire payer », paiement de fin de mois (le compteur repart de zéro),
+// reçu numéroté envoyé par e-mail, historique consultable.
+function CloserPayments({ shop, toast }: { shop: any; toast: (m: string) => void }) {
+  const [per, setPer] = useState('month'); const [rows, setRows] = useState<any[] | null>(null); const [pay, setPay] = useState<any>(null); const [hist, setHist] = useState(0);
+  const [a, b] = periodRange(per);
+  const load = useCallback(async () => { const { data, error } = await sb().rpc('closer_pay', { p_shop: shop.id, p_from: a, p_to: b }); if (error) return toast(errText(error)); setRows(data || []); }, [shop.id, a, b, toast]);
+  useEffect(() => { load(); }, [load]);
+  const tot = (rows || []).reduce((x, r) => x + r.due, 0);
+  const reqs = (rows || []).filter((r) => r.req_id);
+  return (
+    <section className="tp" style={{ marginTop: 14 }}>
+      <div className="tp-h"><div><h3>Paiements des closeurs</h3><p className="muted">Payez à la demande (2 fois par mois au maximum) ou en fin de mois. « J’ai payé » envoie le reçu par e-mail et remet son compteur à zéro.</p></div>
+        <div className="tp-per">{PP.map(([k, l]) => <button key={k} type="button" className={per === k ? 'on' : ''} onClick={() => setPer(k)}>{l}</button>)}</div></div>
+      {reqs.map((r) => { const lim = addWorkdays(r.req_at, 3); const late = lim < new Date(); return (
+        <div key={r.req_id} className={'cp-req' + (late ? ' late' : '')}>
+          <span className="ic" aria-hidden="true">📩</span>
+          <div><b>{r.name} demande son paiement : {num(r.due)} F</b>
+            <span>Demandé le {frDate(r.req_at)} · {accountText(r.req_method, r.req_account, r.req_account_name)} · reçu à {r.req_email}</span>
+            <small>{late ? '⚠ Délai dépassé : à payer avant le ' + frDate(lim, true) : 'À payer avant le ' + frDate(lim, true) + ' (2 à 3 jours ouvrables)'}</small></div>
+          <button type="button" className="btn primary" onClick={() => setPay(r)}>Payer</button>
+        </div>); })}
+      {!rows ? <p className="muted">Chargement…</p> : !rows.length ? <p className="empty">Aucun closeur.</p> :
+        <div className="tp-tw"><table className="tp-t">
+          <thead><tr><th>Closeur</th><th className="n">Confirmées</th><th className="n">Livrées</th><th className="n">Réductions</th><th className="n">Gagné (période)</th><th className="n">À payer maintenant</th><th /></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.member_id}>
+              <td><b>{r.name}</b>{r.req_id && <span className="pill t-warn" style={{ marginLeft: 6 }}>Demande</span>}<small>{r.pay_method ? accountText(r.pay_method, r.pay_account, null) : 'Infos de paiement pas encore remplies'}</small></td>
+              <td className="n">{r.confirmed}</td><td className="n">{r.delivered}</td>
+              <td className="n">{r.discounts ? '−' + num(r.discounts) + ' F' : '—'}</td>
+              <td className="n"><b>{num(r.earned)} F</b><small>total {num(r.lifetime)} F</small></td>
+              <td className="n"><b className={r.due ? 't-warn' : 't-ok'}>{r.due ? num(r.due) + ' F' : 'À jour'}</b><small>{r.due ? r.due_orders + ' cmd' : r.last_paid_at ? 'payé le ' + frDate(r.last_paid_at) : ''}</small></td>
+              <td className="n">{r.due > 0 && <button type="button" className="btn sm" onClick={() => setPay(r)}>J’ai payé</button>}</td>
+            </tr>))}</tbody>
+          <tfoot><tr><td colSpan={5}>Total à payer aux closeurs</td><td className="n"><b>{num(tot)} F</b></td><td /></tr></tfoot>
+        </table></div>}
+      <PayoutHistory shop={shop} toast={toast} key={hist} />
+      {pay && <PayoutSheet r={pay} toast={toast} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); setHist((h) => h + 1); }} />}
+    </section>
+  );
+}
+
+async function sendReceipt(id: string) {
+  const { data: { session } } = await sb().auth.getSession();
+  const r = await fetch('/api/recu', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (session?.access_token || '') }, body: JSON.stringify({ payout: id }) }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : { error: 'NETWORK' };
+  if (r && r.ok) return { ok: true, msg: 'Reçu envoyé à ' + j.to };
+  const M: Record<string, string> = { NO_MAIL_KEY: 'Reçu non envoyé : ajoutez la clé Brevo dans Réglages → E-mails des reçus.', NO_EMAIL: 'Reçu non envoyé : le closeur n’a pas encore donné son e-mail.', SEND_FAILED: 'Brevo a refusé l’envoi : vérifiez la clé et l’expéditeur dans Réglages.' };
+  return { ok: false, msg: M[j.error] || 'Reçu non envoyé. Réessayez depuis l’historique.' };
+}
+
+function PayoutSheet({ r, toast, onClose, onDone }: any) {
+  const [ref, setRef] = useState(''); const [mail, setMail] = useState(true); const [busy, setBusy] = useState(false); const [done, setDone] = useState<any>(null);
+  const method = r.req_method || r.pay_method; const email = r.req_email || r.pay_email;
+  async function go() {
+    setBusy(true);
+    const { data, error } = await sb().rpc('closer_payout', { p_member: r.member_id, p_reference: ref.trim() || null });
+    if (error) { setBusy(false); return toast(errText(error)); }
+    let m = 'Paiement enregistré'; if (mail && data.email) { const s = await sendReceipt(data.id); m = s.msg; }
+    setBusy(false); setDone({ ...data, msg: m });
+  }
+  if (done) return (
+    <Sheet title="Paiement enregistré" onClose={onDone}>
+      <div className="cp-ok"><b>✅ {num(done.amount)} F payés à {r.name.split(' ')[0]}</b><span>Reçu {done.number} · {done.orders} commande{done.orders > 1 ? 's' : ''}. Son compteur repart de zéro et il est notifié dans son application.</span><small>{done.msg}</small></div>
+      <div className="stack"><a className="btn wide" href={'/livreur/recu/' + done.id} target="_blank" rel="noopener">Voir le reçu</a><button type="button" className="btn primary wide" onClick={onDone}>Terminé</button></div>
+    </Sheet>);
+  return (
+    <Sheet title={'Payer ' + r.name} onClose={onClose}>
+      <div className="cp-amt"><span>Montant à payer</span><b>{num(r.due)} F</b><small>{r.due_orders} commande{r.due_orders > 1 ? 's' : ''} depuis le dernier paiement</small></div>
+      <dl className="sum"><div><dt>Payer par</dt><dd>{method ? accountText(method, r.req_account || r.pay_account, r.req_account_name || r.pay_account_name) : 'Pas encore indiqué : demandez-lui de remplir « Se faire payer »'}</dd></div>
+        <div><dt>Reçu envoyé à</dt><dd>{email || '—'}</dd></div></dl>
+      <div className="field"><label htmlFor="cp-ref">Référence de la transaction (facultatif)</label><input id="cp-ref" value={ref} maxLength={60} onChange={(e) => setRef(e.target.value)} placeholder="Ex. ID Orange Money PP2611.1230.A12345" /></div>
+      {email && <label className="check"><input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} /><span>Envoyer le reçu par e-mail à {email}</span></label>}
+      <p className="muted" style={{ fontSize: 13 }}>Faites d’abord le transfert, puis confirmez ici. Cette action remet son compteur à zéro.</p>
+      <button type="button" className="btn primary wide" disabled={busy} onClick={go}>{busy ? 'Enregistrement…' : 'J’ai payé ' + num(r.due) + ' F'}</button>
+    </Sheet>
+  );
+}
+
+// Historique des paiements des closeurs : recherche par nom, n° de reçu, référence ou mois.
+function PayoutHistory({ shop, toast }: { shop: any; toast: (m: string) => void }) {
+  const [list, setList] = useState<any[] | null>(null); const [q, setQ] = useState(''); const [busy, setBusy] = useState('');
+  const load = useCallback(async () => {
+    const { data, error } = await sb().from('closer_payouts').select('*, m:shop_members(display_name)').eq('shop_id', shop.id).order('paid_at', { ascending: false }).limit(300);
+    if (error) return toast(errText(error)); setList(data || []);
+  }, [shop.id, toast]);
+  useEffect(() => { load(); }, [load]);
+  const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const f = (list || []).filter((x) => !q.trim() || norm([x.m?.display_name, x.number, x.reference, x.email, frDate(x.paid_at, true), methodLabel(x.method)].join(' ')).includes(norm(q.trim())));
+  async function resend(x: any) { setBusy(x.id); const s = await sendReceipt(x.id); setBusy(''); toast(s.msg); if (s.ok) load(); }
+  if (list && !list.length) return null;
+  return (
+    <div className="cp-hist">
+      <div className="cp-hh"><h4>Historique des paiements</h4><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher : nom, RC-2026-…, référence, mois" aria-label="Rechercher un paiement" /></div>
+      {!list ? <p className="muted">Chargement…</p> : !f.length ? <p className="muted">Aucun paiement trouvé.</p> :
+        <ul className="rows">{f.map((x) => (
+          <li key={x.id}><div className="grow"><strong>{x.number || 'Paiement'} · {num(x.amount)} F</strong>
+            <span className="muted">{x.m?.display_name} · {frDate(x.paid_at)} · {x.orders} cmd · {methodLabel(x.method)}{x.reference ? ' · réf. ' + x.reference : ''}</span>
+            <span className={'pill t-' + (x.emailed_at ? 'ok' : 'warn')} style={{ alignSelf: 'flex-start' }}>{x.emailed_at ? 'Reçu envoyé à ' + x.email : x.email ? 'Reçu pas encore envoyé' : 'Pas d’e-mail'}</span></div>
+            <a className="btn sm" href={'/livreur/recu/' + x.id} target="_blank" rel="noopener">Reçu</a>
+            {x.email && <button type="button" className="btn sm" disabled={busy === x.id} onClick={() => resend(x)}>{x.emailed_at ? 'Renvoyer' : 'Envoyer'}</button>}
+          </li>))}</ul>}
+    </div>
+  );
+}
+
+// Dernière position partagée (obligatoire dans l'application de l'équipe, envoyée toutes les 2 minutes).
+function Seen({ d }: { d: any }) {
+  if (d.status !== 'active') return null;
+  if (!d.last_seen_at) return <span className="tm-seen off">📍 Position pas encore partagée</span>;
+  const min = Math.round((Date.now() - +new Date(d.last_seen_at)) / 60000);
+  const live = min <= 5;
+  return <span className={'tm-seen' + (live ? ' on' : '')}>📍 {live ? 'En ligne · position il y a ' + Math.max(min, 1) + ' min' : 'Position vue ' + (min < 60 ? 'il y a ' + min + ' min' : min < 1440 ? 'il y a ' + Math.round(min / 60) + ' h' : 'le ' + new Date(d.last_seen_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}
+    {d.last_lat != null && <> · <a href={'https://www.google.com/maps/search/?api=1&query=' + d.last_lat + ',' + d.last_lng} target="_blank" rel="noopener">voir sur la carte</a></>}</span>;
 }

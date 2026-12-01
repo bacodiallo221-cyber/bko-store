@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { sb, SHOP_SLUG } from '@/lib/supabase';
-import { errText } from '@/lib/format';
+import { errText, num } from '@/lib/format';
 import Orders from './Orders';
 import Products from './Products';
 import Zones from './Zones';
@@ -15,6 +15,7 @@ import Cockpit from './Cockpit';
 import ClientFile from './ClientFile';
 import Studio from './Studio';
 import Veille from './Veille';
+import Finance from './Finance';
 import Ads from './Ads';
 import { playSound, getPref } from '@/lib/sounds';
 import { ZelvoLogo, ThemeButton } from '../Brand';
@@ -66,6 +67,7 @@ function Login() {
 }
 
 const ICONS: Record<string, string> = {
+  finance: '<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><circle cx="17" cy="7" r="1.5"/>',
   home: '<path d="M3 11 12 4l9 7v9H3z"/><path d="M9 20v-6h6v6"/>', orders: '<path d="M4 4h2l2 12h11l2-8H7"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>',
   products: '<path d="M3 7 12 3l9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>', clients: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M17 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-6"/>',
   stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', invoices: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h8M9 17h6"/>',
@@ -76,7 +78,7 @@ const ICONS: Record<string, string> = {
 const Ico = ({ k }: { k: string }) => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[k] }} />;
 const NAV: [string | null, [string, string][]][] = [
   [null, [['home', 'Accueil'], ['orders', 'Commandes'], ['file', 'Fichier clients'], ['products', 'Produits'], ['clients', 'Clients et relances']]],
-  ['Ventes', [['veille', 'Veille produits'], ['studio', 'Studio IA'], ['stats', 'Pub Meta et TikTok'], ['invoices', 'Factures et proformas']]],
+  ['Ventes', [['finance', 'Bénéfices et dépenses'], ['veille', 'Veille produits'], ['studio', 'Studio IA'], ['stats', 'Pub Meta et TikTok'], ['invoices', 'Factures et proformas']]],
   ['Logistique', [['zones', 'Zones et gares'], ['team', 'Équipe et livreurs']]],
   ['Boutique', [['settings', 'Réglages']]],
 ];
@@ -88,6 +90,7 @@ function Dashboard({ session }: { session: any }) {
   const [sheet, setSheet] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const [pulse, setPulse] = useState(0); const [toCall, setToCall] = useState(0); const [ring, setRing] = useState<any>(null);
+  const [reqs, setReqs] = useState<any[]>([]); const [reqSeen, setReqSeen] = useState('');
   const toast = useCallback((m: string) => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2800); }, []);
   const setTab = useCallback((t: string) => { setTabRaw(t); setSheet(false); try { history.replaceState(null, '', '#' + t); } catch {} window.scrollTo({ top: 0 }); }, []);
   useEffect(() => { const h = location.hash.slice(1); if (h && (TITLES[h] || h === 'home')) setTabRaw(h); }, []);
@@ -106,6 +109,37 @@ function Dashboard({ session }: { session: any }) {
     if (!shop) return;
     sb().from('orders').select('id', { count: 'exact', head: true }).eq('shop_id', shop.id).in('status', ['a_appeler', 'pas_reponse', 'a_rappeler'])
       .then(({ count }: any) => setToCall(count || 0));
+  }, [shop, pulse]);
+  // Pubs en ligne : quand l'espace closeur est actif, synchronisation discrète Meta et TikTok (2 derniers jours)
+  // dès l'ouverture de l'espace vendeur, puis toutes les 2 heures, pour que les closeurs sachent quels produits sont en pub.
+  useEffect(() => {
+    if (!shop?.closers_on) return;
+    const run = async () => {
+      const { data: i } = await sb().from('shop_integrations').select('meta_token,tiktok_token,last_sync_at,tiktok_last_sync_at').eq('shop_id', shop.id).maybeSingle();
+      if (!i) return; const old = (t?: string | null) => !t || Date.now() - +new Date(t) > 2 * 3600e3;
+      const { data: { session: s } } = await sb().auth.getSession(); const d = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+      const call = (u: string) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s?.access_token || '') }, body: JSON.stringify({ shop: shop.id, from: d(1), to: d(0) }) }).catch(() => null);
+      if (i.meta_token && old(i.last_sync_at)) await call('/api/meta-sync');
+      if (i.tiktok_token && old(i.tiktok_last_sync_at)) await call('/api/tiktok-sync');
+    };
+    run(); const t = setInterval(run, 2 * 3600e3); return () => clearInterval(t);
+  }, [shop]);
+  // Demandes de paiement des closeurs : pastille sur « Équipe », bandeau, son et notification du navigateur.
+  useEffect(() => {
+    if (!shop) return;
+    let first = true; let known = new Set<string>();
+    const load = async () => {
+      const { data } = await sb().from('closer_payout_requests').select('id, amount, created_at, m:shop_members(display_name)').eq('shop_id', shop.id).eq('status', 'en_attente').order('created_at', { ascending: false });
+      const list = data || []; const fresh = list.filter((r: any) => !known.has(r.id));
+      if (!first && fresh.length) {
+        if (getPref('sndOn', true)) playSound(getPref('snd', 'tching'), 1);
+        try { if (Notification.permission === 'granted') new Notification('Demande de paiement', { body: (fresh[0].m?.display_name || 'Un closeur') + ' demande ' + fresh[0].amount + ' F' }); } catch {}
+      }
+      known = new Set(list.map((r: any) => r.id)); first = false; setReqs(list);
+    };
+    load(); const t = setInterval(load, 60000);
+    const ch = sb().channel('reqs-' + shop.id).on('postgres_changes', { event: '*', schema: 'public', table: 'closer_payout_requests', filter: 'shop_id=eq.' + shop.id }, () => load()).subscribe();
+    return () => { clearInterval(t); sb().removeChannel(ch); };
   }, [shop, pulse]);
   // Temps réel pour tout l'espace vendeur : « Tching ! » à chaque nouvelle commande, quel que soit l'onglet ouvert.
   useEffect(() => {
@@ -126,7 +160,7 @@ function Dashboard({ session }: { session: any }) {
   if (shop === undefined) return <main className="wrap"><p className="muted" style={{ marginTop: 40 }}>Chargement…</p></main>;
   if (shop === null) return <CreateShop onDone={loadShop} email={session.user?.email} />;
 
-  const badge = (k: string) => (k === 'orders' && toCall > 0 ? <span className="zs-k r">{toCall}</span> : null);
+  const badge = (k: string) => (k === 'orders' && toCall > 0 ? <span className="zs-k r">{toCall}</span> : k === 'team' && reqs.length > 0 ? <span className="zs-k r" title="Demandes de paiement">{reqs.length}</span> : null);
   const item = ([k, l]: [string, string]) => <button key={k} type="button" className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}><Ico k={k} />{l}{badge(k)}</button>;
   return (
     <div className="zs">
@@ -141,11 +175,13 @@ function Dashboard({ session }: { session: any }) {
       <main className="zs-main">
         <header className="zs-top"><ZelvoLogo size={24} /><div className="zs-sp" /><Link href="/" target="_blank" className="btn sm">Boutique ↗</Link><ThemeButton /></header>
         {shop.slug !== SHOP_SLUG && <p className="info-line t-warn">Ce site affiche la boutique « {SHOP_SLUG} ». Votre boutique a l’identifiant « {shop.slug} » : mettez NEXT_PUBLIC_SHOP_SLUG={shop.slug} dans Vercel.</p>}
+        {reqs.length > 0 && tab !== 'team' && reqSeen !== reqs[0].id && <div className="zs-req"><button type="button" onClick={() => setTab('team')}>💰 {reqs[0].m?.display_name || 'Un closeur'} demande son paiement : {num(reqs[0].amount)} F{reqs.length > 1 ? ' (+' + (reqs.length - 1) + ' autre' + (reqs.length > 2 ? 's' : '') + ')' : ''} <b>Payer →</b></button><button type="button" className="x" aria-label="Masquer" onClick={() => setReqSeen(reqs[0].id)}>✕</button></div>}
         {tab !== 'home' && <h1 className="zs-title">{TITLES[tab]}</h1>}
         {tab === 'home' && <Cockpit shop={shop} toast={toast} onGo={setTab} pulse={pulse} />}
         {tab === 'orders' && <Orders shop={shop} toast={toast} />}
         {tab === 'file' && <ClientFile shop={shop} toast={toast} />}
         {tab === 'veille' && <Veille shop={shop} toast={toast} onGo={setTab} />}
+        {tab === 'finance' && <Finance shop={shop} toast={toast} />}
         {tab === 'studio' && <Studio shop={shop} toast={toast} />}
         {tab === 'stats' && <><Ads shop={shop} toast={toast} onStudio={() => setTab('studio')} /><h2 className="ad-h" style={{ marginTop: 30 }}>Détails par produit</h2><DashboardView shop={shop} toast={toast} /></>}
         {tab === 'clients' && <Clients shop={shop} toast={toast} onSaved={loadShop} />}

@@ -56,10 +56,13 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const busZone = hubCompanies[co] || hubCompanies[0] || null;
   const dest: Pt | null = gps ? { name: hit?.name || 'Votre position', lat: gps[0], lng: gps[1] } : hit;
   const dist = mode === 'bko' && distZone && dest ? km(base, dest) : null;
-  const zoneFee: number | null = mode === 'bus' ? (busZone ? busZone.fee : null)
+  // Car : la plupart des compagnies ne publient pas leurs tarifs colis. Sans tarif officiel vérifié, aucun montant n'est affiché.
+  const zoneFee: number | null = mode === 'bus' ? (busZone && busZone.fee_official && busZone.fee != null ? busZone.fee : null)
     : distZone ? (dist != null ? tier(tiers, dist) : null) : (legacyBko.find((z) => z.id === legacyId)?.fee ?? null);
   const free = !!offer?.free_shipping && (mode === 'bko' || !!shop.free_shipping_bus);
   const fee = free ? 0 : zoneFee || 0;
+  const busAfter = mode === 'bus' && !free && zoneFee == null;
+  const plusCar = busAfter ? ' + frais du car' : '';
   const total = itemsPrice + fee;
   const shopPhone = mlPhone(shop.whatsapp || '').digits;
   const loyalty = Number(shop.loyalty_percent) || 0;
@@ -145,7 +148,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
       if (m.includes('BLOCKED')) return setServerErr('Ce numéro ne peut plus commander en ligne. Contactez-nous sur WhatsApp' + (shopPhone ? ' au +223 ' + fmtPhone(shopPhone) : '') + '.');
       return setServerErr(errText(error));
     }
-    setDone({ ...data, phone: ph.digits, items: [qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : '')] });
+    setDone({ ...data, at: Date.now(), phone: ph.digits, items: [qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : '')] });
     try { (window as any).fbq?.('track', 'Purchase', { value: data.total, currency: 'XOF' }); (window as any).ttq?.track?.('CompletePayment', { value: data.total, currency: 'XOF' }); } catch {}
   }
 
@@ -157,6 +160,8 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
 
   // ---------- Succès ----------
   if (done) {
+    // Heure de Bamako (GMT) : après 18 h, l'appel et la livraison se font le lendemain.
+    const late = new Date(done.at || Date.now()).getUTCHours() >= 18;
     return (
       <div className="ck ck-done" role="status" ref={top}>
         <div className="ty-head">
@@ -173,13 +178,14 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           </div>)}
         <div className="ck-recap ty-recap">
           {done.items.map((t: string) => <div className="ln" key={t}><span>{t}</span></div>)}
-          <div className="tot"><span>À payer à la livraison</span><b>{fmt(done.total)}</b></div>
+          <div className="tot"><span>{done.bus_fee_after ? 'Produits · + frais du car après l’envoi' : 'À payer à la livraison'}</span><b>{fmt(done.total)}</b></div>
         </div>
         <ol className="ty-steps" aria-label="La suite">
-          <li><i>1</i><span><b>On vous appelle pour confirmer</b><em>{shopPhone ? <>Depuis le <b className="mono">+223 {fmtPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
-          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? 'Nous vous envoyons le ticket et le reçu du car.' : 'En ' + (shop.delivery_promise || 'moins de 24 h') + ', au lieu indiqué.'}</em></span></li>
+          <li><i>1</i><span><b>{late ? 'On vous appelle demain matin pour confirmer' : 'On vous appelle aujourd’hui pour confirmer'}</b><em>{shopPhone ? <>Depuis le <b className="mono">+223 {fmtPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
+          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part demain, après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + (done.bus_fee_after ? 'Nous vous envoyons le ticket et la photo du reçu : les frais du car s’ajoutent au prix, à payer au retrait.' : 'Nous vous envoyons le ticket et le reçu du car.') : late ? 'Demain, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
           <li><i>3</i><span><b>Vous payez à la réception</b><em>Après avoir vu le colis.</em></span></li>
         </ol>
+        <p className="ty-hours">🕕 Commandes passées entre 18 h et minuit : appel et livraison le lendemain. Les autres commandes : appel et livraison le jour même.</p>
         {shopPhone && <SaveContact shop={shop} phone={shopPhone} />}
         <PayNotice p={{ orange: shop.pay_orange, wave: shop.pay_wave, boss: shop.boss_phones }} compact />
         <Link className="btn primary wide" href={'/suivi?n=' + done.number}>Suivre ma commande</Link>
@@ -281,10 +287,11 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                   <button type="button" key={z.id} className={'ck-co' + (i === co ? ' on' : '')} onClick={() => setCo(i)}>
                     <span className="lg" style={{ background: COLORS[i % COLORS.length] }}>{initials(z.carrier || z.label)}</span>
                     <span><b>{z.carrier || z.label}</b><small>📦 Colis pour {town.name}{norm(town.name) !== norm(z.city) ? ' (via ' + z.city + ')' : ''}</small></span>
-                    <span className="p">{num(z.fee)} F<small>⏱ {z.delay_days <= 1 ? '24 h' : z.delay_days + ' jours'}</small></span></button>))}</div>
+                    <span className="p">{z.fee_official && z.fee != null ? num(z.fee) + ' F' : <em className="ck-after">Frais après l’envoi</em>}<small>⏱ {z.delay_days <= 1 ? '24 h' : z.delay_days + ' jours'}</small></span></button>))}</div>
                   : city.trim().length >= 3 ? <div className="ck-unk"><b>{town ? 'Pas encore de compagnie enregistrée pour ' + town.name : 'Ville hors de notre liste'}</b> Pas de souci : nous vous appelons pour choisir la compagnie qui dessert votre ville et vous donner le prix d’envoi.</div>
-                  : <p className="ck-hint">Tapez votre ville pour voir les compagnies et le prix d’envoi.</p>}
-                <p className="ck-hint">{shop.region_payment === 'avance' ? 'Paiement avant l’envoi (Orange Money, Moov, Wave) : nous vous expliquons au téléphone.' : 'Prix du car indicatif. Le montant exact payé à la compagnie vous est envoyé sur WhatsApp avec la photo du reçu, et reste visible dans « Suivre ma commande ». Vous récupérez votre colis à la gare de votre ville ; nous vous appelons à son arrivée.'}</p></div>
+                  : <p className="ck-hint">Tapez votre ville pour voir les compagnies qui la desservent.</p>}
+                {busAfter ? <div className="ck-busnote" role="note"><b>📦 Frais d’envoi du colis</b><span>Les frais de la compagnie de car seront ajoutés au prix du produit. Vous les payez après l’envoi, au retrait de votre colis. Nous vous envoyons la photo du reçu comme preuve du montant.</span></div>
+                  : <p className="ck-hint">Vous récupérez votre colis à la gare de votre ville ; nous vous envoyons le ticket et la photo du reçu du car.</p>}</div>
             </>)}
 
           <div className="ck-fld"><span className="ck-lbl">🕐 Quand pouvons-nous vous appeler ?</span>
@@ -297,22 +304,22 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <p className="ck-sub">Dernière étape. Vous ne payez qu’à la réception.</p>
           <div className="ck-recap">
             <div className="ln"><span>{qty} × {product.name}{product.options?.length > 1 ? ' (' + opt + ')' : ''}</span><b>{fmt(itemsPrice)}</b></div>
-            <div className="ln"><span>Livraison · {whereTxt}</span><b>{free ? 'Offerte 🎁' : zoneFee != null ? fmt(zoneFee) : 'Confirmée par appel'}</b></div>
+            <div className="ln"><span>Livraison · {whereTxt}</span><b>{free ? 'Offerte 🎁' : zoneFee != null ? fmt(zoneFee) : busAfter ? 'Frais du car après l’envoi' : 'Confirmée par appel'}</b></div>
             <div className="who"><span>👤 {name || '—'} · 📞 +223 {fmtPhone(mlPhone(phone).digits || '') || '—'}</span>
               <span>{mode === 'bus' ? '🚌 Retrait à la gare' : '📍 ' + whereTxt + (gps ? ' · position partagée' : '')} · 🕐 {SLOTS.find((s) => s[0] === slot)?.[1]}</span>
               <button type="button" className="link" onClick={() => go(1)}>✏️ Modifier mes informations</button></div>
             {loyalty > 0 && <div className="ln loy"><span>🎁 Déjà client ? −{loyalty} % appliqués automatiquement si votre numéro a déjà commandé</span></div>}
-            <div className="tot"><span>Total à payer à la livraison</span><b>{fmt(total)}</b></div>
+            <div className="tot"><span>{busAfter ? 'Total produits, + frais du car à payer après l’envoi' : 'Total à payer à la livraison'}</span><b>{fmt(total)}</b></div>
           </div>
           <div className="ck-warn" role="note"><b>⚠️ Commande sérieuse uniquement</b>Répondez à notre appel et ayez le montant prêt. Les numéros qui ne décrochent pas ou refusent le colis sans raison seront bloqués.</div>
-          <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => { setReady(e.target.checked); setErrs((x) => ({ ...x, ready: '' })); }} /><span>✅ J’ai compris. Je suis disponible et je paierai <b>{fmt(total)}</b> à la livraison.</span></label>
+          <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => { setReady(e.target.checked); setErrs((x) => ({ ...x, ready: '' })); }} /><span>✅ J’ai compris. Je suis disponible et je paierai <b>{fmt(total)}{plusCar}</b> {busAfter ? 'au retrait du colis' : 'à la livraison'}.</span></label>
           {errs.ready && <p className="err">{errs.ready}</p>}
           {serverErr && <p className="err" role="alert">{serverErr}</p>}
           <p className="legal">En validant, vous acceptez les <Link href="/conditions">conditions de vente</Link> et la <Link href="/confidentialite">politique de confidentialité</Link>. Offres WhatsApp : répondez STOP pour ne plus les recevoir.</p>
         </section>)}
 
       <div className="ck-dock">
-        <div className="row"><span>{qty} pièce{qty > 1 ? 's' : ''}{free ? ' · livraison offerte 🎁' : zoneFee != null && step > 0 ? ' · livraison ' + num(zoneFee) + ' F' : ' · + livraison'}</span><b>{fmt(total)}</b></div>
+        <div className="row"><span>{qty} pièce{qty > 1 ? 's' : ''}{free ? ' · livraison offerte 🎁' : zoneFee != null && step > 0 ? ' · livraison ' + num(zoneFee) + ' F' : busAfter && step > 0 ? ' · + frais du car' : ' · + livraison'}</span><b>{fmt(total)}</b></div>
         <div className="btns">
           {step > 0 && <button type="button" className="back" aria-label="Retour" onClick={() => go(step - 1)}>←</button>}
           {step < 2 ? <button type="button" className="go" onClick={() => go(step + 1)}>{step === 0 ? 'Continuer →' : 'Vérifier ma commande →'}</button>

@@ -26,11 +26,13 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
 
   const load = useCallback(async () => {
     const { data, error } = await sb().from('orders')
-      .select('*, order_items(*), delivery_zones(city,label,mode), driver:shop_members!orders_driver_id_fkey(display_name), depot:transport_depots(company,label)')
+      .select('*, order_items(*), delivery_zones(city,label,mode), driver:shop_members!orders_driver_id_fkey(display_name), closer:shop_members!orders_closer_id_fkey(display_name), depot:transport_depots(company,label)')
       .eq('shop_id', shop.id).order('created_at', { ascending: false }).limit(400);
     if (error) { toast(errText(error)); return; }
     setOrders(data || []); setLoaded(true);
-  }, [shop.id, toast]);
+    if (shop.closers_on) { const c = await sb().from('shop_members').select('id', { count: 'exact', head: true }).eq('shop_id', shop.id).eq('kind', 'closeur').eq('status', 'active'); setClosers(c.count || 0); } else setClosers(0);
+  }, [shop.id, shop.closers_on, toast]);
+  const [closers, setClosers] = useState(0);
 
   useEffect(() => {
     load();
@@ -98,7 +100,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
         {o.scheduled_for && <span className="sched-tag">📅 {o.status === 'confirmee' ? 'Livraison programmée' : 'À rappeler'} : {fullDate(o.scheduled_for)}</span>}
         {o.channel === 'appel' && <span className="muted">📞 Commande reçue par appel{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
         {o.channel === 'whatsapp' && <span className="muted">💬 Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
-        {o.driver && <span className="muted">Livreur : {o.driver.display_name}{o.delegate_name ? ' · délégué à ' + o.delegate_name : ''}</span>}
+        {(o.driver || o.closer) && <span className="muted">{[o.closer ? 'Closeur : ' + o.closer.display_name : '', o.driver ? 'Livreur : ' + o.driver.display_name + (o.delegate_name ? ' · délégué à ' + o.delegate_name : '') : ''].filter(Boolean).join(' · ')}</span>}
         {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket ? ' · ticket ' + o.bus_ticket : ''}</span>}</div>
       {badges(o)}{action(o)}
       {!CALL.includes(o.status) && o.status !== 'annulee' && <div className="oc-2"><button className="btn sm" onClick={() => invoice(o)}>{o.status === 'livree' ? 'Facture' : 'Proforma'}</button>
@@ -133,7 +135,8 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       </div>
       {phoneOrder && <PhoneOrder shop={shop} toast={toast} onClose={() => setPhoneOrder(false)} onDone={() => { setPhoneOrder(false); load(); }} />}
       {!loaded ? <p className="muted">Chargement…</p> : show === 'done' ? group('Terminées', done) : <>
-        {calls.length > 0 && <div className="hand-bar"><div><b>Pas le temps d’appeler ?</b><span className="muted">Envoyez les {calls.length} client{calls.length > 1 ? 's' : ''} à appeler à un livreur sur WhatsApp : nom, numéro, quartier, produit et montant. Il appelle, confirme et livre.</span></div>
+        {calls.length > 0 && closers > 0 && <div className="hand-bar cl-bar"><div><b>📞 Vos closeurs s’occupent des appels</b><span className="muted">{closers} closeur{closers > 1 ? 's' : ''} connecté{closers > 1 ? 's' : ''} : ils confirment puis envoient chaque commande au livreur. Vous pouvez toujours appeler vous-même.</span></div></div>}
+        {calls.length > 0 && closers === 0 && <div className="hand-bar"><div><b>Pas le temps d’appeler ?</b><span className="muted">Envoyez les {calls.length} client{calls.length > 1 ? 's' : ''} à appeler à un livreur sur WhatsApp : nom, numéro, quartier, produit et montant. Il appelle, confirme et livre.</span></div>
           <button className="btn primary" onClick={() => setSheet({ k: 'hand', list: calls })}>📲 Confier les {calls.length} appels à un livreur</button></div>}
         {group('1. Appeler', calls, 'du plus ancien au plus récent')}
         {group('2. Envoyer', toShip)}
@@ -161,7 +164,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
 function HandSheet({ list, shop, toast, onClose, onDone }: any) {
   const [drivers, setDrivers] = useState<any[] | null>(null); const [pick, setPick] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { (async () => {
-    const { data } = await sb().from('shop_members').select('id,display_name,phone,area,status').eq('shop_id', shop.id).eq('role', 'driver').neq('status', 'removed').order('display_name');
+    const { data } = await sb().from('shop_members').select('id,display_name,phone,area,status').eq('shop_id', shop.id).eq('role', 'driver').eq('kind', 'livreur').neq('status', 'removed').order('display_name');
     setDrivers(data || []); if (data?.length === 1) setPick(data[0].id);
   })(); }, [shop.id]);
   const d = (drivers || []).find((x) => x.id === pick);
@@ -245,7 +248,7 @@ function CallSheet({ o, shop, onClose, toast, confirm, later, plan, cancel, noAn
 function ShipSheet({ o, shop, onClose, assign }: any) {
   const [drivers, setDrivers] = useState<any[] | null>(null); const [pick, setPick] = useState('');
   useEffect(() => { (async () => {
-    const { data } = await sb().from('shop_members').select('id,display_name,area,status,all_products,driver_products(product_id)').eq('shop_id', shop.id).eq('role', 'driver').neq('status', 'removed');
+    const { data } = await sb().from('shop_members').select('id,display_name,area,status,all_products,driver_products(product_id)').eq('shop_id', shop.id).eq('role', 'driver').eq('kind', 'livreur').neq('status', 'removed');
     const ids = (o.order_items || []).map((i: any) => i.product_id);
     const list = (data || []).map((d: any) => { const allowed = d.all_products || ids.every((id: string) => d.driver_products.some((x: any) => x.product_id === id)); return { ...d, ok: d.status === 'active' && allowed, allowed }; });
     setDrivers(list); const first = list.find((d: any) => d.ok && !d.all_products) || list.find((d: any) => d.ok); if (first) setPick(first.id);
@@ -291,7 +294,7 @@ function ResultSheet({ o, onClose, update }: any) {
 }
 
 function PickupSheet({ o, onClose, update, toast }: any) {
-  const text = 'Bonjour ' + o.customer_name.split(' ')[0] + ', votre colis n° ' + o.number + ' (' + itemsText(o) + ') est parti par ' + (o.depot?.company || 'car') + ' vers la gare de ' + (o.delivery_zones?.city || '') + '. Ticket n° ' + o.bus_ticket + '. Montant à payer au retrait : ' + fmt(total(o)) + '.';
+  const text = 'Bonjour ' + o.customer_name.split(' ')[0] + ', votre colis n° ' + o.number + ' (' + itemsText(o) + ') est parti par ' + (o.depot?.company || 'car') + ' vers la gare de ' + (o.delivery_zones?.city || '') + '. Ticket n° ' + o.bus_ticket + '. Montant à payer au retrait : ' + fmt(total(o)) + '. Passez à la gare ' + (o.depot?.company || 'de la compagnie') + ' de ' + (o.delivery_zones?.city || 'votre ville') + ' avec ce numéro de ticket pour récupérer votre colis.';
   return (
     <Sheet title={'Retrait à ' + (o.delivery_zones?.city || '')} onClose={onClose}>
       <p className="muted">Prévenez le client avec ce message, puis indiquez s’il a récupéré son colis.</p>

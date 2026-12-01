@@ -16,7 +16,7 @@ function range(k: string): [string, string] {
   if (k === 'today') return [t, t]; if (k === '7d') return [addDays(t, -6), t]; if (k === '30d') return [addDays(t, -29), t];
   return [iso(new Date(n.getFullYear(), n.getMonth(), 1)), t];
 }
-const profit = (d: any) => (d ? d.revenue - d.goods - d.delivery - d.ads : 0);
+const profit = (d: any) => (d ? d.revenue - d.goods - d.delivery - d.ads - (d.closers || 0) - (d.expenses || 0) : 0);
 const pc = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const SRC: Record<string, [string, string]> = { Facebook: ['#257de0', '#338ced'], WhatsApp: ['#00b894', '#00a888'], 'Accès direct': ['#f2a600', '#d28e05'], TikTok: ['#ee7fac', '#e24d8b'] };
 const ST: Record<string, [string, string]> = { a_appeler: ['🛒', 'Nouvelle commande'], pas_reponse: ['📵', 'Pas de réponse'], a_rappeler: ['⏰', 'À rappeler'], confirmee: ['✅', 'Commande confirmée'], en_route: ['🛵', 'Partie en livraison'], livree: ['💰', 'Livrée et encaissée'], refusee: ['✖️', 'Refusée à la porte'], annulee: ['↩️', 'Annulée'] };

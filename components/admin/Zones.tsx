@@ -39,7 +39,7 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
   }
   async function suggestLines() {
     const rows = SUGGEST.filter(([c, co]) => !bus.some((z) => norm(z.city) === norm(c) && norm(z.label) === norm(co)))
-      .map(([c, co, fee, d]) => ({ shop_id: shop.id, city: c, label: co, fee, delay_days: d, mode: 'bus', driver_cost: 1000, depot_id: depots.find((x) => norm(x.company) === norm(co))?.id || null }));
+      .map(([c, co, fee, d]) => ({ shop_id: shop.id, city: c, label: co, fee: 0, delay_days: d, mode: 'bus', driver_cost: 1000, depot_id: depots.find((x) => norm(x.company) === norm(co))?.id || null }));
     if (!bus.some((z) => norm(z.city) === 'autreville')) rows.push({ shop_id: shop.id, city: 'Autre ville', label: 'Compagnie à confirmer', fee: 0, delay_days: 2, mode: 'bus', driver_cost: 1000, depot_id: null });
     if (!rows.length) return toast('Toutes ces lignes existent déjà.');
     const { error } = await sb().from('delivery_zones').insert(rows);
@@ -69,14 +69,15 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
           <button className="btn sm" onClick={() => setEditD(d)}>Modifier</button></li>))}</ul>
       <div style={{ marginTop: 10 }}><button className="btn" onClick={() => setEditD({})}>+ Ajouter une gare</button></div>
 
-      <div className="toolbar" style={{ marginTop: 24 }}><h2 style={{ fontSize: 16 }}>🚌 Envois par car : prix par ville et par compagnie</h2>
+      <div className="toolbar" style={{ marginTop: 24 }}><h2 style={{ fontSize: 16 }}>🚌 Envois par car : compagnies par ville</h2>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button className="btn" onClick={suggestLines}>Préremplir les lignes habituelles</button><button className="btn primary" onClick={() => setEditZ({ mode: 'bus' })}>+ Ligne</button></span></div>
-      <p className="muted">Le client tape sa ville (Kéniéba, Douentza…) : elle est reliée à sa grande gare et il choisit la compagnie. Les prix préremplis sont des exemples : mettez ceux de vos guichets.</p>
+      <p className="muted">Le client tape sa ville (Kéniéba, Douentza…) : elle est reliée à sa grande gare et il choisit la compagnie.</p>
+      <p className="info-line t-info">Les compagnies ne publient pas leurs tarifs colis en ligne. Par défaut, le client ne voit <b>aucun montant</b> : seulement le nom de la compagnie et une notice indiquant que les frais du car s’ajoutent au prix, à payer après l’envoi (montant du reçu). Un prix n’est affiché que si vous cochez « Tarif officiel vérifié » et indiquez la source.</p>
       {!zones ? <p className="muted">Chargement…</p> : !bus.length ? <p className="empty" style={{ marginTop: 12 }}>Aucune ligne. Utilisez « Préremplir les lignes habituelles ».</p> :
         hubs.map((h) => (
           <div key={h} style={{ marginTop: 12 }}><strong style={{ fontSize: 14 }}>{h}</strong>
             <ul className="rows">{bus.filter((z) => z.city === h).map((z) => (
-              <li key={z.id}><div className="grow"><strong>{z.label}</strong><span className="muted">{fmt(z.fee)} · {z.delay_days <= 1 ? '24 h' : z.delay_days + ' j'}{z.depot_id ? ' · gare ' + (depots.find((d) => d.id === z.depot_id)?.label || '') : ' · gare non liée'}{z.active ? '' : ' · désactivée'}</span></div>
+              <li key={z.id}><div className="grow"><strong>{z.label}</strong><span className="muted">{z.fee_official ? fmt(z.fee) + ' (officiel)' : 'Frais du car après l’envoi'} · {z.delay_days <= 1 ? '24 h' : z.delay_days + ' j'}{z.depot_id ? ' · gare ' + (depots.find((d) => d.id === z.depot_id)?.label || '') : ' · gare non liée'}{z.active ? '' : ' · désactivée'}</span></div>
                 <button className="btn sm" onClick={() => setEditZ(z)}>Modifier</button></li>))}</ul></div>))}
 
       {editZ && <LineForm shop={shop} z={editZ} depots={depots} onClose={() => setEditZ(null)} onSaved={() => { setEditZ(null); load(); toast('Ligne enregistrée'); }} />}
@@ -120,13 +121,14 @@ function BaseForm({ shop, onClose, onSaved }: any) {
 }
 
 function LineForm({ shop, z, depots, onClose, onSaved }: any) {
-  const [f, setF] = useState<any>({ city: z.city || 'Ségou', label: z.label || COMPANIES[0], fee: z.fee ?? 2500, delay_days: z.delay_days ?? 1, depot_id: z.depot_id || '', active: z.active ?? true });
+  const [f, setF] = useState<any>({ city: z.city || 'Ségou', label: z.label || COMPANIES[0], fee: z.fee ?? 0, delay_days: z.delay_days ?? 1, depot_id: z.depot_id || '', active: z.active ?? true, fee_official: !!z.fee_official, fee_source: z.fee_source || '' });
   const [err, setErr] = useState('');
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!f.city.trim() || !f.label.trim()) return setErr('Indiquez la gare de destination et la compagnie.');
-    const row = { shop_id: shop.id, city: f.city.trim(), label: f.label.trim(), fee: Number(f.fee) || 0, delay_days: Number(f.delay_days) || 1, mode: 'bus', depot_id: f.depot_id || depots.find((d: any) => norm(d.company) === norm(f.label))?.id || null, driver_cost: 1000, active: !!f.active };
+    if (f.fee_official && (!(Number(f.fee) > 0) || !/^https?:\/\/\S+\.\S+/.test(f.fee_source.trim()))) return setErr('Pour afficher un tarif officiel, indiquez le prix et le lien de la page où la compagnie le publie.');
+    const row = { shop_id: shop.id, city: f.city.trim(), label: f.label.trim(), fee: Number(f.fee) || 0, delay_days: Number(f.delay_days) || 1, mode: 'bus', depot_id: f.depot_id || depots.find((d: any) => norm(d.company) === norm(f.label))?.id || null, driver_cost: 1000, active: !!f.active, fee_official: !!f.fee_official, fee_source: f.fee_official ? f.fee_source.trim() : null };
     const { error } = z.id ? await sb().from('delivery_zones').update(row).eq('id', z.id) : await sb().from('delivery_zones').insert(row);
     if (error) return setErr(String(error.message).includes('duplicate') ? 'Cette compagnie existe déjà pour cette ville.' : errText(error)); onSaved();
   }
@@ -138,8 +140,11 @@ function LineForm({ shop, z, depots, onClose, onSaved }: any) {
           <select id="lc" value={f.city} onChange={set('city')}>{[...Object.values(HUBS), 'Autre ville'].map((h) => <option key={h}>{h}</option>)}</select>
           <span className="muted">Les petites villes de la région y sont reliées automatiquement (ex. Kéniéba → Kayes).</span></div>
         <div className="field"><label htmlFor="ll">Compagnie</label><input id="ll" list="cos" value={f.label} onChange={set('label')} /><datalist id="cos">{COMPANIES.map((c) => <option key={c} value={c} />)}</datalist></div>
-        <div className="two"><div className="field"><label htmlFor="lf">Prix d’envoi d’un colis (FCFA)</label><input id="lf" inputMode="numeric" value={f.fee} onChange={set('fee')} /></div>
-          <div className="field"><label htmlFor="ld">Délai (jours)</label><input id="ld" inputMode="numeric" value={f.delay_days} onChange={set('delay_days')} /></div></div>
+        <div className="field"><label htmlFor="ld">Délai (jours)</label><input id="ld" inputMode="numeric" value={f.delay_days} onChange={set('delay_days')} /></div>
+        <label className="check"><input type="checkbox" checked={f.fee_official} onChange={set('fee_official')} /><span>Tarif officiel vérifié (publié par la compagnie)</span></label>
+        {f.fee_official ? <div className="two"><div className="field"><label htmlFor="lf">Prix officiel d’un colis (FCFA)</label><input id="lf" inputMode="numeric" value={f.fee} onChange={set('fee')} /></div>
+          <div className="field"><label htmlFor="ls">Lien de la page officielle</label><input id="ls" type="url" value={f.fee_source} onChange={set('fee_source')} placeholder="https://…" /></div></div>
+          : <p className="muted" style={{ marginTop: 6 }}>Sans tarif officiel, le client voit seulement le nom de la compagnie et paie les frais du reçu après l’envoi.</p>}
         <div className="field"><label htmlFor="lg">Gare de départ à Bamako</label><select id="lg" value={f.depot_id} onChange={set('depot_id')}><option value="">Automatique (même compagnie)</option>{depots.map((d: any) => <option key={d.id} value={d.id}>{d.company} · {d.label}</option>)}</select></div>
         <label className="check"><input type="checkbox" checked={f.active} onChange={set('active')} /><span>Proposée aux clients</span></label>
         {err && <p className="err">{err}</p>}

@@ -16,7 +16,7 @@ export default async function Aide() {
     ['Comment commander ?', 'Choisissez votre produit, remplissez quatre champs (nom, téléphone, quartier, repère) et validez. Aucun paiement en ligne, aucun compte à créer.'],
     ['Quand est-ce que je paie ?', 'Seulement à la livraison, en espèces, après avoir vérifié votre colis. Vous ne payez rien à l’avance.'],
     ['Est-ce que vous m’appelez ?', 'Oui : nous vous appelons pour confirmer la commande et le lieu de livraison, au créneau que vous avez choisi. Gardez votre téléphone allumé.'],
-    ['Combien de temps pour être livré ?', 'À Bamako : en moins de 24 h' + '. Dans les régions, le colis voyage par car et vous le récupérez à la gare de votre ville ; nous vous appelons à son arrivée.'],
+    ['Combien de temps pour être livré ?', 'À Bamako : en moins de 24 h' + '. Dans les régions, le colis voyage par car et vous le récupérez à la gare de la compagnie dans votre ville, avec le numéro de ticket que nous vous envoyons.'],
     ['Comment suivre ma commande ?', 'Avec votre numéro de commande et votre téléphone, sur la page « Suivre ma commande ».'],
     ['Je peux modifier ou annuler ?', 'Oui, tant que le colis n’est pas parti : écrivez-nous sur WhatsApp avec votre numéro de commande.'],
   ];
