@@ -12,10 +12,14 @@ export function sb() {
   return browser;
 }
 
-// Serveur : lecture publique de la boutique (aucune session).
-export async function getStore() {
+// Adresse de la vitrine d'une boutique : BKO-STORE à la racine, les autres sous /b/<identifiant>.
+export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+export function shopBase(slug?: string | null) { return !slug || slug === SHOP_SLUG ? '' : '/b/' + slug; }
+
+// Serveur : lecture publique de la boutique (aucune session). Le slug vient de l'adresse (/b/<slug>) via le middleware.
+export async function getStore(slug: string = SHOP_SLUG) {
   const c = createClient(URL, KEY, { auth: { persistSession: false }, global: { fetch: (u: any, o: any) => fetch(u, { ...o, cache: 'no-store' }) } });
-  const { data, error } = await c.rpc('store_get', { p_slug: SHOP_SLUG });
+  const { data, error } = await c.rpc('store_get', { p_slug: slug });
   if (error) return null;
   return data as any;
 }

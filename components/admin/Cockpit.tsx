@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num, errText } from '@/lib/format';
-import { fmtPhone } from '@/lib/phone';
+import { fmtPhone, telHref } from '@/lib/phone';
 
 // Accueil « Cockpit » de l'espace vendeur : un grand chiffre, une grande courbe, des tuiles.
 const iso = (d: Date) => { const z = (n: number) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); };
@@ -143,7 +143,7 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
           <h2>{ck?.to_call ? 'À appeler maintenant' : 'Tout le monde a été appelé'}</h2>
           <div className="n">{ck?.to_call ?? '–'}</div>
           <p>{ck?.to_call ? <>La plus ancienne attend depuis <b>{wait}</b>. Pas le temps ? Confiez les appels à un livreur en un clic.</> : 'Bravo ! Les nouvelles commandes apparaîtront ici avec un « Tching ».'}</p>
-          <div className="cp-urg-a">{ck?.first_call && <a className="cp-go" href={'tel:+223' + ck.first_call.phone}>📞 Appeler {ck.first_call.name.split(' ')[0]} · {fmtPhone(ck.first_call.phone)}</a>}
+          <div className="cp-urg-a">{ck?.first_call && <a className="cp-go" href={telHref(ck.first_call.phone)}>📞 Appeler {ck.first_call.name.split(' ')[0]} · {fmtPhone(ck.first_call.phone)}</a>}
             <button type="button" className="cp-go2" onClick={() => onGo('orders')}>📲 Confier au livreur →</button></div>
         </div>
         <div className="cp-mini">

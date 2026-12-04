@@ -4,6 +4,7 @@ import { sb } from '@/lib/supabase';
 import { errText } from '@/lib/format';
 import { mlPhone } from '@/lib/phone';
 import { SOUNDS, playSound, getPref, setPref } from '@/lib/sounds';
+import { THEMES, themeOf, inkOn, ALL_THEME_FONTS } from '@/lib/themes';
 
 const PHONES = ['whatsapp', 'phone2', 'phone3', 'owner_phone'];
 const FIELDS: [string, string, string][] = [
@@ -114,15 +115,53 @@ function Identity({ shop, toast, onSaved }: { shop: any; toast: (m: string) => v
       </div>
     </div>
   );
+  async function pickTheme(id: string) {
+    const t = themeOf(id);
+    const { error } = await sb().from('shops').update({ theme: t.id, accent: t.accent }).eq('id', shop.id);
+    if (error) return toast(errText(error)); toast('Thème « ' + t.name + ' » appliqué à la vitrine'); onSaved();
+  }
+  async function saveContact(on: boolean) {
+    const { error } = await sb().from('shops').update({ save_contact_on: on }).eq('id', shop.id);
+    if (error) return toast(errText(error)); toast(on ? 'Bloc « Enregistrer notre numéro » affiché' : 'Bloc « Enregistrer notre numéro » masqué'); onSaved();
+  }
+  const cur = themeOf(shop.theme);
   return (
     <>
-      <h2 style={{ fontSize: 16, marginTop: 18 }}>Identité de la boutique</h2>
+      <link rel="stylesheet" href={ALL_THEME_FONTS} />
+      <h2 style={{ fontSize: 16, marginTop: 18 }}>Thème de la vitrine</h2>
+      <p className="muted">{THEMES.length} thèmes. Un clic change tout le rendu côté client : fond, couleurs, polices et coins. Vous pouvez en changer quand vous voulez, rien n’est perdu.</p>
+      <div className="th-grid">{THEMES.map((t) => {
+        const on = cur.id === t.id;
+        return (
+          <button key={t.id} type="button" className={'th-card' + (on ? ' on' : '')} onClick={() => !on && pickTheme(t.id)} aria-pressed={on}>
+            <span className="th-prev" style={{ background: t.bg, color: t.fg, borderRadius: t.round ? 12 : 0 }}>
+              <span className="th-bar" style={{ borderColor: t.line }}><i style={{ background: t.accent, borderRadius: t.round ? 4 : 0 }} /><b style={{ fontFamily: `'${t.display}',system-ui` }}>Boutique</b></span>
+              <span className="th-item" style={{ background: t.surface, borderColor: t.line, borderRadius: t.round ? 10 : 0 }}>
+                <span className="th-img" style={{ background: t.surface2, borderRadius: t.round ? 7 : 0 }} />
+                <span className="th-tx"><b style={{ fontFamily: `'${t.display}',system-ui` }}>Montre Pro</b><em style={{ color: t.accent }}>15 000 F</em>
+                  <span className="th-cta" style={{ background: t.accent, color: inkOn(t.accent), borderRadius: t.round ? 8 : 0 }}>Commander</span></span>
+              </span>
+            </span>
+            <span className="th-name">{on && <span aria-hidden="true">✓ </span>}{t.name}{t.dark && <small> · sombre</small>}</span>
+            <span className="th-hint">{t.hint}</span>
+          </button>);
+      })}</div>
+      {themeOf(shop.theme).accent !== shop.accent && <p className="muted" style={{ marginTop: 8 }}>Couleur personnalisée active ({shop.accent}). <button type="button" className="btn sm" onClick={() => pickTheme(cur.id)}>Revenir à la couleur du thème</button></p>}
+
+      <h2 style={{ fontSize: 16, marginTop: 22 }}>Après la commande</h2>
+      <label className="panel" style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginTop: 10, cursor: 'pointer' }}>
+        <input type="checkbox" checked={shop.save_contact_on !== false} onChange={(e) => saveContact(e.target.checked)} style={{ width: 20, height: 20, marginTop: 2 }} />
+        <span><strong>Bloc « Enregistrez notre numéro »</strong>
+          <span className="muted">Montré seulement aux clients du Mali sur la page de remerciement. Les clients des autres pays ne le voient jamais.</span></span>
+      </label>
+
+      <h2 style={{ fontSize: 16, marginTop: 22 }}>Identité de la boutique</h2>
       <p className="muted">Votre logo et votre couleur habillent la vitrine ; le tampon s’imprime sur les factures.</p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 10, marginTop: 10 }}>
         <Slot kind="logo" label="Logo" hint="PNG ou JPG, fond blanc ou transparent." />
         <Slot kind="stamp" label="Tampon" hint="Photo nette du cachet sur fond blanc." />
         <div className="panel" style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
-          <strong>Couleur de la vitrine</strong><span className="muted" style={{ marginTop: -6 }}>Boutons et prix côté client.</span>
+          <strong>Couleur de la vitrine</strong><span className="muted" style={{ marginTop: -6 }}>Boutons et prix. Remplace la couleur du thème choisi.</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{ACCENTS.map(([c, l]) =>
             <button key={c} type="button" title={l} aria-label={l} onClick={() => accent(c)}
               style={{ width: 40, height: 40, background: c, border: shop.accent === c ? '3px solid var(--fg)' : '1px solid var(--line)', cursor: 'pointer' }} />)}</div>

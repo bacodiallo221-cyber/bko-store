@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { errText } from '@/lib/format';
-import { mlPhone, fmtPhone } from '@/lib/phone';
+import { mlPhone, fmtPhone, showPhone, waAny } from '@/lib/phone';
+import { country, guide, HOME, curShort } from '@/lib/countries';
+import PhoneIntl, { CountrySelect, phoneFor } from '@/components/PhoneIntl';
 import { num } from '@/lib/format';
 import { Sheet, copy, fullDate } from './ui';
 import { periodRange } from '@/lib/period';
@@ -10,7 +12,8 @@ import { addWorkdays, accountText, frDate, methodLabel } from '@/lib/payout';
 
 export default function Team({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [list, setList] = useState<any[] | null>(null); const [products, setProducts] = useState<any[]>([]);
-  const [invite, setInvite] = useState<false | 'livreur' | 'closeur'>(false); const [msg, setMsg] = useState<any>(null); const [perm, setPerm] = useState<any>(null);
+  const [place, setPlace] = useState<any>(null); const [terms, setTerms] = useState<any>(null);
+  const [invite, setInvite] = useState<false | 'livreur' | 'closeur' | 'agence'>(false); const [msg, setMsg] = useState<any>(null); const [perm, setPerm] = useState<any>(null);
   const load = useCallback(async () => {
     const [m, p] = await Promise.all([
       sb().from('shop_members').select('*, driver_products(product_id)').eq('shop_id', shop.id).eq('role', 'driver').neq('status', 'removed').order('created_at'),
@@ -24,7 +27,7 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
     const { data: code, error } = await sb().rpc('driver_new_code', { p_member: d.id });
     if (error) return toast(errText(error));
     const cl = d.kind === 'closeur';
-    const text = 'Bonjour ' + d.display_name.split(' ')[0] + ', voici ton nouveau code pour l’espace ' + (cl ? 'closeur' : 'livreur') + ' de ' + shop.name + '.\n1. Ouvre : ' + location.origin + (cl ? '/equipe' : '/livreur') + '\n2. Choisis « ' + (cl ? 'Closeur' : 'Livreur') + ' » dans la liste « Je suis », puis connecte-toi avec ton numéro +223 ' + fmtPhone(d.phone) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.\nL’ancien téléphone est déconnecté.';
+    const text = 'Bonjour ' + d.display_name.split(' ')[0] + ', voici ton nouveau code pour l’espace ' + (cl ? 'closeur' : 'livreur') + ' de ' + shop.name + '.\n1. Ouvre ce lien et installe l’app (3 gestes) : ' + location.origin + '/installer?r=' + (cl ? 'closeur' : 'livreur') + '\n2. Ouvre l’app, choisis « ' + (cl ? 'Closeur' : 'Livreur') + ' » dans la liste « Je suis », puis connecte-toi avec ton numéro +223 ' + fmtPhone(d.phone) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.\nL’ancien téléphone est déconnecté.';
     setMsg({ name: d.display_name, phone: d.phone, text }); load();
   }
   useEffect(() => { load(); }, [load]);
@@ -33,7 +36,8 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
     const { error } = await sb().rpc('remove_driver', { p_member: d.id });
     if (error) return toast(errText(error)); toast('Accès de ' + d.display_name + ' retiré'); load();
   }
-  const drivers = (list || []).filter((d) => d.kind !== 'closeur'); const closers = (list || []).filter((d) => d.kind === 'closeur');
+  const drivers = (list || []).filter((d) => !d.kind || d.kind === 'livreur'); const closers = (list || []).filter((d) => d.kind === 'closeur'); const agencies = (list || []).filter((d) => d.kind === 'agence');
+  const [agTerms, setAgTerms] = useState<any>(null); const [agStock, setAgStock] = useState<any>(null);
   const names = (d: any) => d.all_products ? 'Tous les produits' : d.driver_products.map((x: any) => products.find((p) => p.id === x.product_id)?.name).filter(Boolean).join(', ');
 
   return (
@@ -43,14 +47,32 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
       {!list ? <p className="muted">Chargement…</p> : !drivers.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun livreur pour l’instant.</p> :
         <ul className="rows">{drivers.map((d) => (
           <li key={d.id}><div className="grow"><strong>{d.display_name}</strong> <span className={'pill t-' + (d.status === 'active' ? 'ok' : 'warn')}>{d.status === 'active' ? 'Connecté' : 'Invitation envoyée'}</span>
-            <span className="muted">+223 {fmtPhone(d.phone)} · {d.area || '—'} · {names(d)}</span>
+            <span className="muted">{country(d.country).flag} {showPhone(d.phone)} · {[d.district, d.city].filter(Boolean).join(', ') || d.area || '—'} · {names(d)}</span>
             <Seen d={d} />
             {stats[d.id] && <Reliab s={stats[d.id]} />}</div>
             <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
             <button className="btn sm" onClick={() => setPerm(d)}>Produits</button>
+            <button className="btn sm" onClick={() => setPlace(d)}>📍 Lieu</button>
             <RemoveBtn onConfirm={() => remove(d)} />
           </li>))}</ul>}
 
+      <section className="tm-cl">
+        <div className="toolbar"><div><h2 style={{ fontSize: 16, margin: 0 }}>🏢 Agences partenaires</h2>
+          <p className="muted" style={{ margin: '2px 0 0' }}>Confiez la livraison, le stockage, ou les deux à une agence. Elle reçoit les colis comme un livreur, garde votre stock et vous rend un relevé.</p></div>
+          <button className="btn primary" onClick={() => setInvite('agence')}>+ Ajouter une agence</button></div>
+        {agencies.length > 0 && <ul className="rows">{agencies.map((d) => (
+          <li key={d.id}><div className="grow"><strong>{d.display_name}</strong> {(d.services || []).map((x: string) => <span key={x} className="pill t-info">{x === 'livraison' ? '🚚 Livraison' : '📦 Stockage'}</span>)}
+            <span className={'pill t-' + (d.status === 'active' ? 'ok' : 'warn')}>{d.status === 'active' ? 'Connectée' : 'Invitation envoyée'}</span>
+            <span className="muted">{country(d.country).flag} {showPhone(d.phone)}{d.city ? ' · ' + d.city : ''}{d.fee_delivery != null ? ' · ' + num(d.fee_delivery) + ' F par livraison' : ''}{d.fee_fulfil ? ' · ' + num(d.fee_fulfil) + ' F par préparation' : ''}</span>
+            {!(d.services || []).length && <span className="muted" style={{ color: 'var(--warn)' }}>Choisissez ses services dans « Conditions ».</span>}</div>
+            <button className="btn sm" onClick={() => setAgTerms(d)}>Conditions</button>
+            {(d.services || []).includes('stockage') && <button className="btn sm" onClick={() => setAgStock(d)}>Stock et relevé</button>}
+            {!(d.services || []).includes('stockage') && <button className="btn sm" onClick={() => setAgStock(d)}>Relevé</button>}
+            <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
+            <button className="btn sm" onClick={() => setPlace(d)}>📍 Lieu</button>
+            <RemoveBtn onConfirm={() => remove(d)} />
+          </li>))}</ul>}
+      </section>
       {(shop.closers_on || closers.length > 0) && <section className="tm-cl">
         <div className="toolbar"><div><h2 style={{ fontSize: 16, margin: 0 }}>Closeurs</h2>
           <p className="muted" style={{ margin: '2px 0 0' }}>{shop.closers_on ? (closers.some((c) => c.status === 'active') ? 'Les nouvelles commandes vont d’abord aux closeurs. Ils confirment puis choisissent le livreur : les livreurs ne voient une commande qu’une fois envoyée.' : 'Module activé. Dès qu’un closeur se connecte, les nouvelles commandes passent par lui.') : 'Module désactivé dans Réglages : vos closeurs ne reçoivent rien pour l’instant.'}</p></div>
@@ -58,15 +80,19 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
         {!closers.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun closeur pour l’instant.</p> :
           <ul className="rows">{closers.map((d) => (
             <li key={d.id}><div className="grow"><strong>{d.display_name}</strong> <span className="pill t-info">Closeur</span> <span className={'pill t-' + (d.status === 'active' ? 'ok' : 'warn')}>{d.status === 'active' ? 'Connecté' : 'Invitation envoyée'}</span>
-              <span className="muted">+223 {fmtPhone(d.phone)}{d.area ? ' · ' + d.area : ''}</span>
+              <span className="muted">{country(d.country).flag} {country(d.country).name} · {showPhone(d.phone)}{d.city ? ' · ' + [d.district, d.city].filter(Boolean).join(', ') : d.area ? ' · ' + d.area : ''}{d.rate != null ? ' · ' + num(d.rate) + ' F par commande' : ''}</span>
               <Seen d={d} />
               {stats[d.id] && <CloserStat s={stats[d.id]} />}</div>
               <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
+              <button className="btn sm" onClick={() => setPlace(d)}>📍 Lieu</button>
+              <button className="btn sm" onClick={() => setTerms(d)}>Commission</button>
               <RemoveBtn onConfirm={() => remove(d)} />
             </li>))}</ul>}
         <CloserRate shop={shop} toast={toast} />
         {closers.length > 0 && <CloserPayments shop={shop} toast={toast} />}
       </section>}
+      {agTerms && <AgencyTerms d={agTerms} onClose={() => setAgTerms(null)} onSaved={() => { setAgTerms(null); load(); toast('Conditions de l’agence enregistrées'); }} />}
+      {agStock && <AgencyStock shop={shop} d={agStock} toast={toast} onClose={() => setAgStock(null)} />}
       {shop.errands_on && drivers.length > 0 && <Errands shop={shop} toast={toast} drivers={drivers.filter((d) => d.status === 'active')} />}
       {drivers.length > 0 && <Payments shop={shop} toast={toast} />}
       {invite && <InviteForm shop={shop} kind={invite} onClose={() => setInvite(false)} onDone={(m: any) => { setInvite(false); setMsg(m); load(); }} />}
@@ -74,9 +100,11 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
         <Sheet title={'Invitation de ' + msg.name.split(' ')[0]} onClose={() => setMsg(null)}>
           <p className="muted">Envoyez-lui ce message sur WhatsApp. Le code est valable 7 jours, une seule fois. La connexion des livreurs doit être activée une fois dans Supabase : Authentication → Sign In / Providers → « Allow anonymous sign-ins ».</p>
           <div className="msg">{msg.text}</div>
-          <div className="stack"><a className="btn wa wide" href={'https://wa.me/223' + msg.phone + '?text=' + encodeURIComponent(msg.text)} target="_blank" rel="noopener">Envoyer sur WhatsApp</a>
+          <div className="stack"><a className="btn wa wide" href={waAny(msg.phone, msg.text) || '#'} target="_blank" rel="noopener">Envoyer sur WhatsApp</a>
             <button className="btn wide" onClick={() => copy(msg.text, toast, 'Message copié')}>Copier le message</button></div>
         </Sheet>)}
+      {place && <PlaceForm d={place} onClose={() => setPlace(null)} onSaved={() => { setPlace(null); load(); toast('Lieu enregistré'); }} />}
+      {terms && <TermsForm d={terms} onClose={() => setTerms(null)} onSaved={() => { setTerms(null); load(); toast('Conditions du closeur enregistrées'); }} />}
       {perm && <PermForm d={perm} products={products} onClose={() => setPerm(null)} onSaved={() => { setPerm(null); load(); toast('Produits mis à jour'); }} />}
     </>
   );
@@ -123,22 +151,33 @@ function RemoveBtn({ onConfirm }: { onConfirm: () => void }) {
 function InviteForm({ shop, kind = 'livreur', onClose, onDone }: any) {
   const cl = kind === 'closeur';
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [area, setArea] = useState(''); const [err, setErr] = useState('');
+  const [cc, setCc] = useState(shop.country_code || HOME); const [city, setCity] = useState(''); const [dist, setDist] = useState('');
   async function send(e: React.FormEvent) {
-    e.preventDefault(); const ph = mlPhone(phone);
+    e.preventDefault(); const num = phoneFor(cc, phone);
     if (name.trim().length < 2) return setErr('Entrez le nom ' + (cl ? 'du closeur.' : 'du livreur.'));
-    if (!ph.ok) return setErr('Entrez un numéro malien valide (8 chiffres ou +223).');
-    const { data: code, error } = await sb().rpc('invite_driver', { p_shop: shop.id, p_name: name.trim(), p_phone: ph.digits, p_area: area.trim() || null, p_products: null, p_kind: kind });
+    if (!num) return setErr('Numéro invalide pour ' + country(cc).name + '. Mettez le numéro qu’il utilise vraiment : il sert à sa connexion.');
+    if (cl && (city.trim().length < 2 || dist.trim().length < 2)) return setErr('Pour un closeur, la ville et le quartier sont obligatoires.');
+    const { data: code, error } = await sb().rpc('invite_driver', { p_shop: shop.id, p_name: name.trim(), p_phone: num, p_area: area.trim() || null, p_products: null, p_kind: kind });
     if (error) return setErr(String(error.message).includes('duplicate') ? 'Ce numéro est déjà dans votre équipe.' : errText(error));
-    const text = cl
-      ? 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme closeur de ' + shop.name + '.\n1. Ouvre ce lien : ' + location.origin + '/equipe\n2. Ajoute-le à ton écran d’accueil (iPhone : Safari, Partager, Sur l’écran d’accueil. Android : Chrome, Installer l’application).\n3. Dans « Je suis », choisis « Closeur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\nTu appelles les nouveaux clients, tu confirmes, puis tu envoies la commande au livreur.'
-      : 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme livreur de ' + shop.name + '.\n1. Ouvre ce lien : ' + location.origin + '/livreur\n2. Ajoute-le à ton écran d’accueil (iPhone : Safari, Partager, Sur l’écran d’accueil. Android : Chrome, Installer l’application).\n3. Dans « Je suis », choisis « Livreur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.';
+    const { data: mem } = await sb().from('shop_members').select('id').eq('shop_id', shop.id).eq('phone', num.replace(/^\+/, '')).maybeSingle();
+    if (mem) { const r = await sb().rpc('member_place_save', { p_member: mem.id, p_country: cc, p_city: city.trim() || null, p_district: dist.trim() || null }); if (r.error) return setErr(errText(r.error)); }
+    const ph = { digits: num.replace(/^\+/, '') };
+    const text = kind === 'agence'
+      ? 'Bonjour, votre agence est ajoutée comme partenaire de ' + shop.name + '.\n1. Installez l’app : ' + location.origin + '/installer?r=agence\n2. Choisissez « Agence », tapez le numéro ' + showPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\nVous y verrez les colis à livrer, le stock confié et votre relevé.'
+      : cl
+      ? 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme closeur de ' + shop.name + '.\n1. Ouvre ce lien et suis les étapes pour installer l’app : ' + location.origin + '/installer?r=closeur\n2. Ouvre l’app depuis son icône.\n3. Dans « Je suis », choisis « Closeur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\nTu appelles les nouveaux clients, tu confirmes, puis tu envoies la commande au livreur.'
+      : 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme livreur de ' + shop.name + '.\n1. Ouvre ce lien et suis les étapes pour installer l’app : ' + location.origin + '/installer?r=livreur\n2. Ouvre l’app depuis son icône.\n3. Dans « Je suis », choisis « Livreur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.';
     onDone({ name: name.trim(), phone: ph.digits, text });
   }
   return (
-    <Sheet title={cl ? 'Ajouter un closeur' : 'Ajouter un livreur'} onClose={onClose}>
+    <Sheet title={kind === 'agence' ? 'Ajouter une agence partenaire' : cl ? 'Ajouter un closeur' : 'Ajouter un livreur'} onClose={onClose}>
       <form onSubmit={send}>
         <div className="field" style={{ marginTop: 0 }}><label htmlFor="iv-n">Nom et prénom</label><input id="iv-n" value={name} onChange={(e) => setName(e.target.value)} /></div>
-        <div className="field"><label htmlFor="iv-p">Téléphone</label><div className="phone"><span>+223</span><input id="iv-p" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="70 00 00 00" /></div></div>
+        <div className="field"><label htmlFor="iv-c">Pays (obligatoire)</label><CountrySelect id="iv-c" value={cc} onChange={setCc} />
+          {cc !== (shop.country_code || HOME) && <small className="muted">Commandes, livreurs et numéros de ce pays passent par {cl ? 'ce closeur' : 'le closeur du pays'}. Pensez à ouvrir le pays dans « Pays et marchés ».</small>}</div>
+        <div className="field"><label htmlFor="iv-p">Numéro opérationnel (sert à la connexion)</label><PhoneIntl id="iv-p" code={cc} value={phone} onChange={setPhone} /></div>
+        <div className="tm-2"><div className="field"><label htmlFor="iv-v">Ville{cl ? '' : ' (facultatif)'}</label><input id="iv-v" value={city} onChange={(e) => setCity(e.target.value)} placeholder={guide(cc)?.capital || 'Ville'} /></div>
+          <div className="field"><label htmlFor="iv-q">Quartier{cl ? '' : ' (facultatif)'}</label><input id="iv-q" value={dist} onChange={(e) => setDist(e.target.value)} /></div></div>
         <div className="field"><label htmlFor="iv-a">{cl ? 'Note (facultatif)' : 'Zone'}</label><input id="iv-a" value={area} onChange={(e) => setArea(e.target.value)} placeholder={cl ? 'Ex. Matin, bureau' : 'Ex. Communes V et VI'} /></div>
         {err && <p className="err">{err}</p>}
         <div style={{ marginTop: 14 }}><button className="btn primary wide">Créer l’invitation</button></div>
@@ -412,4 +451,131 @@ function Seen({ d }: { d: any }) {
   const live = min <= 5;
   return <span className={'tm-seen' + (live ? ' on' : '')}>📍 {live ? 'En ligne · position il y a ' + Math.max(min, 1) + ' min' : 'Position vue ' + (min < 60 ? 'il y a ' + min + ' min' : min < 1440 ? 'il y a ' + Math.round(min / 60) + ' h' : 'le ' + new Date(d.last_seen_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}
     {d.last_lat != null && <> · <a href={'https://www.google.com/maps/search/?api=1&query=' + d.last_lat + ',' + d.last_lng} target="_blank" rel="noopener">voir sur la carte</a></>}</span>;
+}
+
+// Pays (obligatoire), ville et quartier d'un membre.
+function PlaceForm({ d, onClose, onSaved }: any) {
+  const [cc, setCc] = useState(d.country || HOME); const [city, setCity] = useState(d.city || ''); const [dist, setDist] = useState(d.district || ''); const [err, setErr] = useState('');
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    const { error } = await sb().rpc('member_place_save', { p_member: d.id, p_country: cc, p_city: city.trim() || null, p_district: dist.trim() || null });
+    if (error) setErr(errText(error)); else onSaved();
+  }
+  return <Sheet title={'Lieu de ' + d.display_name.split(' ')[0]} onClose={onClose}>
+    <form onSubmit={save}>
+      <div className="field" style={{ marginTop: 0 }}><label htmlFor="pl-c">Pays</label><CountrySelect id="pl-c" value={cc} onChange={setCc} /></div>
+      <div className="field"><label htmlFor="pl-v">Ville</label><input id="pl-v" value={city} onChange={(e) => setCity(e.target.value)} placeholder={guide(cc)?.capital || ''} /></div>
+      <div className="field"><label htmlFor="pl-q">Quartier</label><input id="pl-q" value={dist} onChange={(e) => setDist(e.target.value)} /></div>
+      <p className="muted" style={{ fontSize: 13 }}>Une commande d’un pays ne va qu’aux closeurs et livreurs de ce pays.</p>
+      {err && <p className="err">{err}</p>}
+      <button className="btn primary wide" style={{ marginTop: 10 }}>Enregistrer</button>
+    </form>
+  </Sheet>;
+}
+
+// Commission par commande propre à ce closeur, et frais d'emmagasinage de votre stock par fourchette (par mois).
+function TermsForm({ d, onClose, onSaved }: any) {
+  const cur = country(d.country).cur;
+  const [rate, setRate] = useState(d.rate != null ? String(d.rate) : '');
+  const [tiers, setTiers] = useState<{ upto: string; fee: string }[]>(() => {
+    const t = Array.isArray(d.storage_tiers) && d.storage_tiers.length ? d.storage_tiers : [];
+    return t.length ? t.map((x: any) => ({ upto: x.upto == null ? '' : String(x.upto), fee: String(x.fee || '') })) : [];
+  });
+  const [err, setErr] = useState('');
+  const preset = () => setTiers([{ upto: '50', fee: '5000' }, { upto: '200', fee: '10000' }, { upto: '', fee: '20000' }]);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    const r = rate.trim() === '' ? null : parseInt(rate.replace(/\D/g, ''), 10);
+    const t = tiers.filter((x) => x.fee.trim() !== '').map((x) => ({ upto: x.upto.trim() === '' ? null : parseInt(x.upto.replace(/\D/g, ''), 10), fee: parseInt(x.fee.replace(/\D/g, ''), 10) || 0 }));
+    const { error } = await sb().rpc('member_terms_save', { p_member: d.id, p_rate: r, p_tiers: t });
+    if (error) setErr(errText(error)); else onSaved();
+  }
+  return <Sheet title={'Commission de ' + d.display_name.split(' ')[0]} onClose={onClose}>
+    <form onSubmit={save}>
+      <div className="field" style={{ marginTop: 0 }}><label htmlFor="tf-r">Commission par commande ({curShort(cur)})</label>
+        <input id="tf-r" inputMode="numeric" value={rate} onChange={(e) => setRate(e.target.value)} placeholder="Vide = tarif général des closeurs" /></div>
+      <div className="field"><label>Emmagasinage de votre stock (par mois, selon les unités gardées)</label>
+        {!tiers.length && <p className="muted" style={{ fontSize: 13, margin: '4px 0' }}>Pas de frais d’emmagasinage. <button type="button" className="btn sm" onClick={preset}>Ajouter des fourchettes</button></p>}
+        {tiers.map((t, i) => <div key={i} className="tm-tier">
+          <span>{i === 0 ? 'De 1' : 'Au-delà de ' + (tiers[i - 1].upto || '…')} à</span>
+          <input inputMode="numeric" value={t.upto} placeholder="et plus" onChange={(e) => setTiers(tiers.map((x, j) => j === i ? { ...x, upto: e.target.value } : x))} /><span>unités :</span>
+          <input inputMode="numeric" value={t.fee} onChange={(e) => setTiers(tiers.map((x, j) => j === i ? { ...x, fee: e.target.value } : x))} /><span>{curShort(cur)} / mois</span>
+          <button type="button" className="btn sm" aria-label="Retirer" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}>×</button></div>)}
+        {tiers.length > 0 && tiers.length < 6 && <button type="button" className="btn sm" onClick={() => setTiers([...tiers, { upto: '', fee: '' }])}>+ Fourchette</button>}
+        <p className="muted" style={{ fontSize: 13 }}>Ces frais s’ajoutent à sa paie chaque mois, selon le stock de votre boutique dans son pays. Laissez « et plus » vide sur la dernière ligne.</p></div>
+      {err && <p className="err">{err}</p>}
+      <button className="btn primary wide" style={{ marginTop: 10 }}>Enregistrer</button>
+    </form>
+  </Sheet>;
+}
+
+// Agence : services (livraison, stockage ou les deux), frais, emmagasinage, délai de reversement de l'argent encaissé.
+function AgencyTerms({ d, onClose, onSaved }: any) {
+  const cur = curShort(country(d.country).cur);
+  const [sv, setSv] = useState<string[]>(d.services?.length ? d.services : ['livraison']);
+  const [fd, setFd] = useState(d.fee_delivery != null ? String(d.fee_delivery) : ''); const [ff, setFf] = useState(d.fee_fulfil != null ? String(d.fee_fulfil) : '');
+  const [rd, setRd] = useState(d.remit_days != null ? String(d.remit_days) : '2');
+  const [tiers, setTiers] = useState<{ upto: string; fee: string }[]>((d.storage_tiers || []).map((x: any) => ({ upto: x.upto == null ? '' : String(x.upto), fee: String(x.fee || '') })));
+  const [err, setErr] = useState('');
+  const tog = (x: string) => setSv(sv.includes(x) ? sv.filter((y) => y !== x) : [...sv, x]);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    if (!sv.length) return setErr('Choisissez au moins un service.');
+    const n = (v: string) => (v.trim() === '' ? null : parseInt(v.replace(/\D/g, ''), 10));
+    const t = tiers.filter((x) => x.fee.trim()).map((x) => ({ upto: n(x.upto), fee: n(x.fee) || 0 }));
+    const { error } = await sb().rpc('agency_terms_save', { p_member: d.id, p_services: sv, p_fee_delivery: n(fd), p_fee_fulfil: n(ff), p_tiers: t, p_remit: n(rd) });
+    if (error) setErr(errText(error)); else onSaved();
+  }
+  return <Sheet title={'Conditions · ' + d.display_name} onClose={onClose}>
+    <form onSubmit={save}>
+      <div className="field" style={{ marginTop: 0 }}><label>Services confiés</label>
+        <div className="ag-sv">{[['livraison', '🚚 Livraison', 'Elle reçoit les colis à livrer et encaisse.'], ['stockage', '📦 Stockage', 'Elle garde votre stock et prépare les colis.']].map(([k, l, h]) =>
+          <button type="button" key={k} className={sv.includes(k) ? 'on' : ''} onClick={() => tog(k)}><b>{l}</b><small>{h}</small></button>)}</div></div>
+      {sv.includes('livraison') && <div className="tm-2"><div className="field"><label>Prix par colis livré ({cur})</label><input inputMode="numeric" value={fd} onChange={(e) => setFd(e.target.value)} /></div>
+        <div className="field"><label>Reversement de l’argent encaissé (jours)</label><input inputMode="numeric" value={rd} onChange={(e) => setRd(e.target.value)} /></div></div>}
+      {sv.includes('stockage') && <>
+        <div className="field"><label>Prix par commande préparée ({cur})</label><input inputMode="numeric" value={ff} onChange={(e) => setFf(e.target.value)} placeholder="Ex. 300" /></div>
+        <div className="field"><label>Emmagasinage par mois (selon les unités gardées)</label>
+          {tiers.map((t, i) => <div key={i} className="tm-tier"><span>{i === 0 ? 'De 1' : 'Au-delà de ' + (tiers[i - 1].upto || '…')} à</span>
+            <input inputMode="numeric" value={t.upto} placeholder="et plus" onChange={(e) => setTiers(tiers.map((x, j) => j === i ? { ...x, upto: e.target.value } : x))} /><span>unités :</span>
+            <input inputMode="numeric" value={t.fee} onChange={(e) => setTiers(tiers.map((x, j) => j === i ? { ...x, fee: e.target.value } : x))} /><span>{cur} / mois</span>
+            <button type="button" className="btn sm" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}>×</button></div>)}
+          <button type="button" className="btn sm" onClick={() => setTiers(tiers.length ? [...tiers, { upto: '', fee: '' }] : [{ upto: '100', fee: '10000' }, { upto: '', fee: '20000' }])}>+ Fourchette</button></div>
+      </>}
+      {err && <p className="err">{err}</p>}
+      <button className="btn primary wide" style={{ marginTop: 10 }}>Enregistrer</button>
+    </form>
+  </Sheet>;
+}
+
+// Stock confié à l'agence (la boutique note ce qu'elle a envoyé, l'agence confirme son comptage) + relevé du mois.
+function AgencyStock({ shop, d, toast, onClose }: any) {
+  const [rows, setRows] = useState<any[] | null>(null); const [st, setSt] = useState<any>(null); const [edit, setEdit] = useState<Record<string, string>>({});
+  const stock = (d.services || []).includes('stockage');
+  const load = useCallback(async () => {
+    const t = new Date().toISOString().slice(0, 10); const m0 = t.slice(0, 8) + '01';
+    const [p, s, r] = await Promise.all([sb().from('products').select('id,name').eq('shop_id', shop.id).eq('active', true).order('name'),
+      sb().from('partner_stock').select('*').eq('member_id', d.id), sb().rpc('agency_statement', { p_member: d.id, p_from: m0, p_to: t })]);
+    const by = Object.fromEntries((s.data || []).map((x: any) => [x.product_id, x]));
+    setRows((p.data || []).map((x: any) => ({ ...x, ps: by[x.id] || null }))); if (!r.error) setSt(r.data);
+  }, [shop.id, d.id]);
+  useEffect(() => { load(); }, [load]);
+  async function save(pid: string) {
+    const q = parseInt((edit[pid] || '').replace(/\D/g, ''), 10); if (!(q >= 0)) return;
+    const { error } = await sb().from('partner_stock').upsert({ member_id: d.id, product_id: pid, shop_id: shop.id, qty: q, updated_at: new Date().toISOString() });
+    if (error) return toast(errText(error)); setEdit((x) => { const y = { ...x }; delete y[pid]; return y; }); toast('Stock confié mis à jour'); load();
+  }
+  return <Sheet wide title={d.display_name} onClose={onClose}>
+    {st && <div className="ag-st">
+      <div><b>{st.delivered}</b><span>livrés ce mois</span></div><div><b>{st.prepared}</b><span>préparés</span></div>
+      <div><b>{num(st.storage)} F</b><span>emmagasinage</span></div><div className="hot"><b>{num(st.total)} F</b><span>à payer à l’agence</span></div>
+      <div><b>{num(st.cash_to_remit)} F</b><span>encaissés, à vous reverser{st.remit_days != null ? ' sous ' + st.remit_days + ' j' : ''}</span></div>
+    </div>}
+    {stock ? (!rows ? <p className="muted">Chargement…</p> : <table className="ag-tb"><thead><tr><th>Produit</th><th>Confié</th><th>Compté par l’agence</th><th></th></tr></thead><tbody>
+      {rows.map((x) => { const gap = x.ps?.counted != null && x.ps.counted !== x.ps.qty; return <tr key={x.id}><td>{x.name}</td>
+        <td><input inputMode="numeric" value={edit[x.id] ?? String(x.ps?.qty ?? '')} placeholder="0" onChange={(e) => setEdit({ ...edit, [x.id]: e.target.value })} /></td>
+        <td className={gap ? 'gap' : ''}>{x.ps?.counted != null ? x.ps.counted + (gap ? ' ⚠ écart ' + (x.ps.counted - x.ps.qty) : ' ✓') : '—'}</td>
+        <td>{edit[x.id] !== undefined && <button className="btn sm primary" onClick={() => save(x.id)}>OK</button>}</td></tr>; })}
+    </tbody></table>) : <p className="muted">Cette agence fait seulement la livraison : pas de stock confié.</p>}
+  </Sheet>;
 }

@@ -1,4 +1,4 @@
-import { getStore } from '@/lib/supabase';
+import { getStore } from '@/lib/store';
 import { Header, Footer, FloatWa, NotReady } from '@/components/Shell';
 import { FilterGrid } from '@/components/Showcase';
 

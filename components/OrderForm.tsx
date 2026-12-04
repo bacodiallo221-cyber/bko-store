@@ -1,9 +1,10 @@
 'use client';
+import { useShop } from '@/lib/shopctx';
 import PayNotice from './PayNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { sb, SHOP_SLUG } from '@/lib/supabase';
-import { mlPhone, fmtPhone, waLink } from '@/lib/phone';
+import { sb } from '@/lib/supabase';
+import { mlPhone, fmtPhone, waLink, showPhone, intlDigits } from '@/lib/phone';
 import { fmt, num, errText } from '@/lib/format';
 import { Q, T, HUBS, find, km, tier, norm } from '@/lib/places';
 
@@ -13,6 +14,7 @@ const COLORS = ['#1F3A93', '#C9302C', '#0C7C59', '#B8860B', '#7A3EB1', '#D35400'
 const initials = (s: string) => String(s || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
 export default function OrderForm({ product, zones, shop }: { product: any; zones: any[]; shop: any }) {
+  const { base: B, slug: SLUG } = useShop();
   const distZone = zones.find((z) => z.by_distance);
   const legacyBko = zones.filter((z) => z.mode !== 'bus' && !z.by_distance);
   const busZones = zones.filter((z) => z.mode === 'bus');
@@ -84,6 +86,15 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     setCsug(exact && r.length === 1 ? [] : r.slice(0, 6));
   }
   function pickCity(n: string) { const x = T.find((t) => t[0] === n)!; setCity(n); setTown({ name: x[0], hub: x[1], region: x[2] }); setCsug([]); setCo(0); setErrs((e) => ({ ...e, city: '' })); }
+  // Ville détectée automatiquement (connexion du client) : si c'est une autre ville du Mali, on prépare l'envoi.
+  useEffect(() => {
+    const gc = String(shop.geo_city || '').trim(); if (!gc || done) return;
+    const low = gc.toLowerCase(); const home = String(shop.city_label || 'Bamako').toLowerCase();
+    if (low === home || low.includes('bamako') || low === 'kati') return;
+    const hit = (T as any[]).find((t) => String(t[0]).toLowerCase() === low);
+    if (hit && zones.some((z: any) => z.mode === 'bus')) { setMode('bus'); pickCity(hit[0]); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const tap = (fn: () => void) => ({ onPointerDown: (e: any) => { e.preventDefault(); fn(); }, onClick: (e: any) => { e.preventDefault(); fn(); } });
 
   function askGps() {
@@ -115,7 +126,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     const t = setTimeout(() => {
       const k = ph.digits + '|' + name.trim() + '|' + (qty);
       if (k === leadKey.current) return; leadKey.current = k;
-      sb().rpc('save_lead', { p_slug: SHOP_SLUG, p_product: product.id, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: (typeof quart === 'string' && quart.trim()) || (typeof city === 'string' && city.trim()) || null }).then(() => {}, () => {});
+      sb().rpc('save_lead', { p_slug: SLUG, p_product: product.id, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: (typeof quart === 'string' && quart.trim()) || (typeof city === 'string' && city.trim()) || null }).then(() => {}, () => {});
     }, 2500);
     return () => clearTimeout(t);
   }, [phone, name]);
@@ -134,7 +145,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     const where = mode === 'bus' ? (town?.name || city.trim()) : (quart.trim() || 'Position partagée');
     setBusy(true);
     const { data, error } = await sb().rpc('place_order', {
-      p_slug: SHOP_SLUG, p_product: product.id, p_quantity: qty, p_option: opt, p_name: name.trim(), p_phone: ph.digits,
+      p_slug: SLUG, p_product: product.id, p_quantity: qty, p_option: opt, p_name: name.trim(), p_phone: ph.digits,
       p_zone: zoneId, p_landmark: where, p_optin: true, p_ready: true,
       p_lat: mode === 'bko' && gps ? gps[0] : null, p_lng: mode === 'bko' && gps ? gps[1] : null,
       p_slot: slot, p_source: source,
@@ -153,7 +164,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   }
 
   async function addUpsell() {
-    const { data, error } = await sb().rpc('add_upsell', { p_slug: SHOP_SLUG, p_number: done.number, p_phone: done.phone });
+    const { data, error } = await sb().rpc('add_upsell', { p_slug: SLUG, p_number: done.number, p_phone: done.phone });
     if (error) { setUpsellState('no'); return; }
     setDone({ ...done, total: data.total, items: [...done.items, '1 × ' + done.upsell.name] }); setUpsellState('added');
   }
@@ -181,14 +192,14 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <div className="tot"><span>{done.bus_fee_after ? 'Produits · + frais du car après l’envoi' : 'À payer à la livraison'}</span><b>{fmt(done.total)}</b></div>
         </div>
         <ol className="ty-steps" aria-label="La suite">
-          <li><i>1</i><span><b>{late ? 'On vous appelle demain matin pour confirmer' : 'On vous appelle aujourd’hui pour confirmer'}</b><em>{shopPhone ? <>Depuis le <b className="mono">+223 {fmtPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
+          <li><i>1</i><span><b>{late ? 'On vous appelle demain matin pour confirmer' : 'On vous appelle aujourd’hui pour confirmer'}</b><em>{shopPhone ? <>Depuis le <b className="mono">{showPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
           <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part demain, après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + (done.bus_fee_after ? 'Nous vous envoyons le ticket et la photo du reçu : les frais du car s’ajoutent au prix, à payer au retrait.' : 'Nous vous envoyons le ticket et le reçu du car.') : late ? 'Demain, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
           <li><i>3</i><span><b>Vous payez à la réception</b><em>Après avoir vu le colis.</em></span></li>
         </ol>
         <p className="ty-hours">🕕 Commandes passées entre 18 h et minuit : appel et livraison le lendemain. Les autres commandes : appel et livraison le jour même.</p>
-        {shopPhone && <SaveContact shop={shop} phone={shopPhone} />}
+        {shopPhone && shop.save_contact_on !== false && (!shop.country || shop.country === 'ML') && <SaveContact shop={shop} phone={shopPhone} />}
         <PayNotice p={{ orange: shop.pay_orange, wave: shop.pay_wave, boss: shop.boss_phones }} compact />
-        <Link className="btn primary wide" href={'/suivi?n=' + done.number}>Suivre ma commande</Link>
+        <Link className="btn primary wide" href={B + '/suivi?n=' + done.number}>Suivre ma commande</Link>
       </div>
     );
   }
@@ -239,10 +250,10 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <div className="ck-fld"><label className="ck-lbl" htmlFor="ck-phone">📞 Téléphone</label>
             <div className={'ck-box' + (errs.phone ? ' bad' : mlPhone(phone).ok ? ' ok' : '')}><span className="ic">🇲🇱</span><span className="pre">+223</span><input id="ck-phone" type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="76 00 00 00" /></div>
             {errs.phone && <p className="err">{errs.phone}</p>}
-            {help && errs.phone && <div className="help"><span><strong>Un souci avec votre numéro ?</strong> Écrivez-nous sur WhatsApp au <strong>+223 {fmtPhone(shopPhone || '')}</strong> : nous commandons avec vous.</span><a className="btn sm wa" href={help} target="_blank" rel="noopener">WhatsApp</a></div>}
+            {help && errs.phone && <div className="help"><span><strong>Un souci avec votre numéro ?</strong> Écrivez-nous sur WhatsApp au <strong>{showPhone(shopPhone || '')}</strong> : nous commandons avec vous.</span><a className="btn sm wa" href={help} target="_blank" rel="noopener">WhatsApp</a></div>}
           </div>
           {(distZone || legacyBko.length > 0) && busZones.length > 0 && (
-            <div className="ck-mode" role="tablist"><button type="button" className={mode === 'bko' ? 'on' : ''} onClick={() => setMode('bko')}>📍 Bamako et environs<small>Livreur à domicile</small></button>
+            <div className="ck-mode" role="tablist"><button type="button" className={mode === 'bko' ? 'on' : ''} onClick={() => setMode('bko')}>📍 {shop.city_label || 'Bamako'} et environs<small>Livreur à domicile</small></button>
               <button type="button" className={mode === 'bus' ? 'on' : ''} onClick={() => setMode('bus')}>🚌 Autre ville<small>Envoi par car</small></button></div>)}
 
           {mode === 'bko' && (distZone ? (
@@ -315,7 +326,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => { setReady(e.target.checked); setErrs((x) => ({ ...x, ready: '' })); }} /><span>✅ J’ai compris. Je suis disponible et je paierai <b>{fmt(total)}{plusCar}</b> {busAfter ? 'au retrait du colis' : 'à la livraison'}.</span></label>
           {errs.ready && <p className="err">{errs.ready}</p>}
           {serverErr && <p className="err" role="alert">{serverErr}</p>}
-          <p className="legal">En validant, vous acceptez les <Link href="/conditions">conditions de vente</Link> et la <Link href="/confidentialite">politique de confidentialité</Link>. Offres WhatsApp : répondez STOP pour ne plus les recevoir.</p>
+          <p className="legal">En validant, vous acceptez les <Link href={B + '/conditions'}>conditions de vente</Link> et la <Link href={B + '/confidentialite'}>politique de confidentialité</Link>. Offres WhatsApp : répondez STOP pour ne plus les recevoir.</p>
         </section>)}
 
       <div className="ck-dock">
@@ -331,24 +342,24 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
 }
 
 // Fiche contact (.vcf) : le client enregistre le numéro de la boutique sous son nom, et reconnaît notre appel.
-function SaveContact({ shop, phone }: { shop: any; phone: string }) {
+export function SaveContact({ shop, phone }: { shop: any; phone: string }) {
   const [msg, setMsg] = useState('');
   const label = String(shop.name || 'BKO-STORE');
-  const nums = [phone, mlPhone(shop.phone2 || '').digits].filter((x, i, a) => x && a.indexOf(x) === i);
+  const nums = [intlDigits(phone), intlDigits(shop.phone2 || '')].filter((x, i, a) => x && a.indexOf(x) === i);
   function save() {
-    const v = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:' + label, 'N:' + label + ';;;;', 'ORG:' + label, ...nums.map((n) => 'TEL;TYPE=CELL:+223' + n), typeof location !== 'undefined' ? 'URL:' + location.origin : '', 'END:VCARD'].filter(Boolean).join('\r\n');
+    const v = ['BEGIN:VCARD', 'VERSION:3.0', 'FN:' + label, 'N:' + label + ';;;;', 'ORG:' + label, ...nums.map((n) => 'TEL;TYPE=CELL:+' + n), typeof location !== 'undefined' ? 'URL:' + location.origin : '', 'END:VCARD'].filter(Boolean).join('\r\n');
     const url = URL.createObjectURL(new Blob([v], { type: 'text/vcard' }));
     const a = document.createElement('a'); a.href = url; a.download = label.replace(/[^\w-]+/g, '-') + '.vcf'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000); setMsg('Ouvrez le fichier pour ajouter le contact.');
   }
-  function copy() { navigator.clipboard?.writeText('+223' + phone).then(() => setMsg('Numéro copié'), () => setMsg('+223 ' + fmtPhone(phone))); }
+  function copy() { navigator.clipboard?.writeText('+' + intlDigits(phone)).then(() => setMsg('Numéro copié'), () => setMsg(showPhone(phone))); }
   return (
     <div className="ty-save">
       <span className="ty-av" aria-hidden="true">{shop.logo_url ? <img src={shop.logo_url} alt="" /> : label.slice(0, 1)}</span>
       <div className="ty-sv">
         <b>Enregistrez notre numéro sous « {label} »</b>
         <span>Vous reconnaîtrez notre appel et recevrez nos nouveautés sur WhatsApp.</span>
-        <div className="ty-sb"><button type="button" className="btn primary sm" onClick={save}>Enregistrer le contact</button><button type="button" className="btn sm" onClick={copy}>Copier {fmtPhone(phone)}</button></div>
+        <div className="ty-sb"><button type="button" className="btn primary sm" onClick={save}>Enregistrer le contact</button><button type="button" className="btn sm" onClick={copy}>Copier {showPhone(phone)}</button></div>
         {msg && <small>{msg}</small>}
       </div>
     </div>

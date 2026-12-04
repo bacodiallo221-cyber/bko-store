@@ -1,5 +1,6 @@
+import { base } from '@/lib/store';
 import Link from 'next/link';
-import { getStore } from '@/lib/supabase';
+import { getStore } from '@/lib/store';
 import { fmt } from '@/lib/format';
 import { catIcon } from '@/lib/categories';
 import { Header, Footer, FloatWa, NotReady, WaIcon } from '@/components/Shell';
@@ -10,6 +11,7 @@ import { waLink } from '@/lib/phone';
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
+  const B = base();
   const store = await getStore();
   if (!store) return <NotReady />;
   const { shop, products } = store;
@@ -28,26 +30,26 @@ export default async function Home() {
       <Promises shop={shop} />
 
       {categories.length > 0 && (
-        <section className="homeblock"><div className="section-h"><h2>Catalogue</h2><Link href="/catalogue" className="z-more">Tout voir →</Link></div>
+        <section className="homeblock"><div className="section-h"><h2>Catalogue</h2><Link href={B + '/catalogue'} className="z-more">Tout voir →</Link></div>
           <div className="z-cicons">{categories.map((c: any) => (
-            <Link key={c.id} href={'/collection/' + c.slug}><i>{catIcon(c.name)}</i>{c.name}</Link>))}
-            <Link href="/catalogue"><i className="all">→</i>Tout le catalogue</Link></div></section>)}
+            <Link key={c.id} href={B + '/collection/' + c.slug}><i>{catIcon(c.name)}</i>{c.name}</Link>))}
+            <Link href={B + '/catalogue'}><i className="all">→</i>Tout le catalogue</Link></div></section>)}
 
       {fresh.length > 1 && (
         <section className="homeblock" id="nouveautes"><div className="section-h"><h2>✨ Nouveautés</h2><span className="kicker">Faites glisser →</span></div>
           <div className="z-nrow">{fresh.map((p: any) => {
             const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
             return (
-              <Link key={p.id} href={'/produit/' + p.id} className="z-nc">
+              <Link key={p.id} href={B + '/produit/' + p.id} className="z-nc">
                 {p.images?.[0] ? <img src={p.images[0]} alt="" loading="lazy" /> : <span className="z-ph">{p.name.slice(0, 2).toUpperCase()}</span>}
                 <span className="c">{off >= 5 ? <span className="z-tag">−{off} %</span> : <span className="z-tag k">Nouveau</span>}<b className="n">{p.name}</b>
-                  <span className="pr"><b>{fmt(p.price)}</b><span className="go">Voir →</span></span></span>
+                  <span className="pr"><b>{fmt(p.price, p.cur)}</b><span className="go">Voir →</span></span></span>
               </Link>);
           })}</div></section>)}
 
       {loyalty > 0 && <Reveal className="z-loy"><b>−{loyalty} %</b><p><strong>Déjà client ?</strong> Votre réduction s’applique toute seule avec votre numéro.</p></Reveal>}
 
-      <section className="homeblock" id="produits"><div className="section-h"><h2>Tous nos produits</h2><Link href="/produits" className="z-more">{products.length} articles →</Link></div>
+      <section className="homeblock" id="produits"><div className="section-h"><h2>Tous nos produits</h2><Link href={B + '/produits'} className="z-more">{products.length} articles →</Link></div>
         {products.length === 0 ? <p className="empty">Les produits arrivent bientôt.</p> : <FilterGrid products={products} categories={categories} loyalty={loyalty} />}</section>
 
       <Reveal className="homeblock"><h2 className="b-title">Comment ça marche</h2>
@@ -60,7 +62,7 @@ export default async function Home() {
 
       <Reveal className="homeblock helpband">
         <div><h2 className="b-title" style={{ marginTop: 0 }}>Une question avant de commander ?</h2><p className="muted">Réponse rapide sur WhatsApp. Livraison, paiement, retours : tout est expliqué.</p></div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{wa && <a className="btn z-wabtn" href={wa} target="_blank" rel="noopener"><WaIcon /> Écrire sur WhatsApp</a>}<Link className="btn" href="/aide">Questions fréquentes</Link></div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{wa && <a className="btn z-wabtn" href={wa} target="_blank" rel="noopener"><WaIcon /> Écrire sur WhatsApp</a>}<Link className="btn" href={B + '/aide'}>Questions fréquentes</Link></div>
       </Reveal>
       <Footer shop={shop} />
       <RecentToast recent={store.recent || []} products={products} />

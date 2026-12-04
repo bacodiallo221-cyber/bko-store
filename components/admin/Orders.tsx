@@ -1,8 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sb, SHOP_SLUG } from '@/lib/supabase';
+import { country } from '@/lib/countries';
+import { sb } from '@/lib/supabase';
 import { fmt, num, zoneName, errText } from '@/lib/format';
-import { fmtPhone, waLink, mlPhone } from '@/lib/phone';
+import { fmtPhone, waLink, mlPhone, telHref, showPhone } from '@/lib/phone';
 import { playSound, getPref } from '@/lib/sounds';
 import { Sheet, copy, when, fullDate } from './ui';
 
@@ -19,7 +20,7 @@ const hm = (t: string) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-dig
 export default function Orders({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [phoneOrder, setPhoneOrder] = useState(false);
   const [orders, setOrders] = useState<any[]>([]); const [loaded, setLoaded] = useState(false);
-  const [show, setShow] = useState<'todo' | 'done'>('todo');
+  const [show, setShow] = useState<'todo' | 'done'>('todo'); const [cc, setCc] = useState('');
   const [sheet, setSheet] = useState<any>(null);
   const [banner, setBanner] = useState<any>(null);
   const seen = useRef<Set<string>>(new Set());
@@ -94,8 +95,8 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
   }
   const Card = (o: any) => (
     <li key={o.id} className={'oc' + (seen.current.has(o.id) && CALL.includes(o.status) ? ' fresh' : '')}>
-      <div className="oc-top"><span className={'pill t-' + TONE[o.status]}>{stLabel(o)}</span><span className="amt">{fmt(total(o))}</span></div>
-      <div><strong>{o.customer_name}</strong><span className="muted">{zoneName(o.delivery_zones)} · <span className="mono">n° {o.number}</span> · {when(o.created_at)}</span></div>
+      <div className="oc-top"><span className={'pill t-' + TONE[o.status]}>{stLabel(o)}</span><span className="amt">{fmt(total(o), o.currency)}</span></div>
+      <div><strong>{o.customer_name}</strong><span className="muted">{o.country && o.country !== (shop.country_code || 'ML') ? country(o.country).flag + ' ' + (o.city || country(o.country).name) + ' · ' : zoneName(o.delivery_zones) + ' · '}<span className="mono">n° {o.number}</span> · {when(o.created_at)}</span></div>
       <div style={{ fontSize: 14 }}>{itemsText(o)}
         {o.scheduled_for && <span className="sched-tag">📅 {o.status === 'confirmee' ? 'Livraison programmée' : 'À rappeler'} : {fullDate(o.scheduled_for)}</span>}
         {o.channel === 'appel' && <span className="muted">📞 Commande reçue par appel{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
@@ -113,11 +114,13 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       {list.length ? <ul className="cards">{list.map(Card)}</ul> : <p className="empty">Rien à faire ici.</p>}</section>
   );
   const asc = (a: any, b: any) => +new Date(a.created_at) - +new Date(b.created_at);
-  const calls = orders.filter((o) => CALL.includes(o.status)).sort(asc);
-  const toShip = orders.filter((o) => o.status === 'confirmee').sort(asc);
-  const road = orders.filter((o) => o.status === 'en_route' && !o.handed_at).sort(asc);
-  const bus = orders.filter((o) => o.status === 'en_route' && o.handed_at).sort(asc);
-  const done = orders.filter((o) => ['livree', 'refusee', 'annulee'].includes(o.status));
+  const ccs = Array.from(new Set(orders.map((o) => o.country || 'ML')));
+  const shown = cc ? orders.filter((o) => (o.country || 'ML') === cc) : orders;
+  const calls = shown.filter((o) => CALL.includes(o.status)).sort(asc);
+  const toShip = shown.filter((o) => o.status === 'confirmee').sort(asc);
+  const road = shown.filter((o) => o.status === 'en_route' && !o.handed_at).sort(asc);
+  const bus = shown.filter((o) => o.status === 'en_route' && o.handed_at).sort(asc);
+  const done = shown.filter((o) => ['livree', 'refusee', 'annulee'].includes(o.status));
 
   return (
     <>
@@ -130,6 +133,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
         <div style={{ display: 'flex', gap: 6 }}>
           <button className={'btn sm' + (show === 'todo' ? ' primary' : '')} onClick={() => setShow('todo')}>À faire</button>
           <button className={'btn sm' + (show === 'done' ? ' primary' : '')} onClick={() => setShow('done')}>Terminées</button>
+          {ccs.length > 1 && <select className="oc-cc" aria-label="Pays" value={cc} onChange={(e) => setCc(e.target.value)}><option value="">🌍 Tous les pays</option>{ccs.map((c) => <option key={c} value={c}>{country(c).flag} {country(c).name}</option>)}</select>}
         </div>
         <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => setPhoneOrder(true)}>📞 Commande reçue par appel</button><NotifButton toast={toast} /></span>
       </div>
@@ -212,9 +216,9 @@ function CallSheet({ o, shop, onClose, toast, confirm, later, plan, cancel, noAn
   const iso = (v: string) => new Date(v).toISOString();
   return (
     <Sheet title={o.customer_name} onClose={onClose}>
-      <p style={{ font: '600 20px var(--font-display)', margin: '0 0 8px' }}>+223 {fmtPhone(o.customer_phone)}</p>
+      <p style={{ font: '600 20px var(--font-display)', margin: '0 0 8px' }}>{showPhone(o.customer_phone)}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <a className="btn primary" href={'tel:+223' + o.customer_phone}>Appeler</a>
+        <a className="btn primary" href={telHref(o.customer_phone)}>Appeler</a>
         {o.whatsapp !== 'non' && <a className="btn wa" href={'https://wa.me/223' + o.customer_phone + '?text=' + encodeURIComponent(text)} target="_blank" rel="noopener">WhatsApp</a>}
         <button className="btn" onClick={() => copy('+223' + o.customer_phone, toast, 'Numéro copié')}>Copier</button>
       </div>
@@ -248,7 +252,7 @@ function CallSheet({ o, shop, onClose, toast, confirm, later, plan, cancel, noAn
 function ShipSheet({ o, shop, onClose, assign }: any) {
   const [drivers, setDrivers] = useState<any[] | null>(null); const [pick, setPick] = useState('');
   useEffect(() => { (async () => {
-    const { data } = await sb().from('shop_members').select('id,display_name,area,status,all_products,driver_products(product_id)').eq('shop_id', shop.id).eq('role', 'driver').eq('kind', 'livreur').neq('status', 'removed');
+    const { data } = await sb().from('shop_members').select('id,display_name,kind,area,status,all_products,driver_products(product_id)').eq('shop_id', shop.id).eq('role', 'driver').in('kind', ['livreur', 'agence']).neq('status', 'removed');
     const ids = (o.order_items || []).map((i: any) => i.product_id);
     const list = (data || []).map((d: any) => { const allowed = d.all_products || ids.every((id: string) => d.driver_products.some((x: any) => x.product_id === id)); return { ...d, ok: d.status === 'active' && allowed, allowed }; });
     setDrivers(list); const first = list.find((d: any) => d.ok && !d.all_products) || list.find((d: any) => d.ok); if (first) setPick(first.id);
@@ -261,7 +265,7 @@ function ShipSheet({ o, shop, onClose, assign }: any) {
         <div className="packs" style={{ marginTop: 12 }}>{drivers.map((d) => (
           <label key={d.id} className={'pack' + (pick === d.id ? ' on' : '')} style={{ opacity: d.ok ? 1 : 0.5 }}>
             <input type="radio" name="drv" disabled={!d.ok} checked={pick === d.id} onChange={() => setPick(d.id)} />
-            <span className="lbl"><strong>{d.display_name}</strong><span className="muted">{d.status !== 'active' ? 'Pas encore connecté à l’application' : !d.allowed ? 'Pas autorisé pour ces produits' : (d.area || '') + (d.all_products ? '' : ' · dédié à ces produits')}</span></span>
+            <span className="lbl"><strong>{d.display_name}{d.kind === 'agence' ? ' 🏢 agence' : ''}</strong><span className="muted">{d.status !== 'active' ? 'Pas encore connecté à l’application' : !d.allowed ? 'Pas autorisé pour ces produits' : (d.area || '') + (d.all_products ? '' : ' · dédié à ces produits')}</span></span>
           </label>))}</div>}
       <div style={{ marginTop: 14 }}><button className="btn primary wide" disabled={!pick} onClick={() => { const d = drivers.find((x) => x.id === pick); assign(pick, d.display_name); }}>Confier le colis</button></div>
     </Sheet>
@@ -321,7 +325,7 @@ function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: st
   useEffect(() => {
     Promise.all([
       sb().from('products').select('id,name,price,options').eq('shop_id', shop.id).eq('active', true).order('name'),
-      sb().from('delivery_zones').select('id,city,label,fee,mode').eq('shop_id', shop.id).eq('active', true).order('city').order('label'),
+      sb().from('delivery_zones').select('id,city,label,fee,mode').eq('shop_id', shop.id).eq('country', shop.country_code || 'ML').eq('active', true).order('city').order('label'),
     ]).then(([p, z]: any) => { setProducts(p.data || []); setZones(z.data || []); });
   }, [shop.id]);
   const prod = products.find((p) => p.id === pid);
@@ -333,14 +337,14 @@ function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: st
     if (!pid) return setErr('Choisissez le produit.');
     setBusy(true);
     if (mode === 'lead') {
-      const { error } = await sb().rpc('save_lead', { p_slug: SHOP_SLUG, p_product: pid, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: where.trim() || null });
+      const { error } = await sb().rpc('save_lead', { p_slug: shop.slug, p_product: pid, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: where.trim() || null });
       setBusy(false); if (error) return setErr(errText(error));
       toast('Prospect gardé : il apparaît dans « Paniers abandonnés » du fichier clients pour la relance'); return onDone();
     }
     if (!zid) { setBusy(false); return setErr('Choisissez le quartier ou la ville.'); }
     if (where.trim().length < 2) { setBusy(false); return setErr('Ajoutez un repère (ex. derrière la pharmacie).'); }
     const z = zones.find((x) => x.id === zid);
-    const { data, error } = await sb().rpc('place_order', { p_slug: SHOP_SLUG, p_product: pid, p_quantity: qty, p_option: opt || 'Standard', p_name: name.trim(), p_phone: ph.digits, p_zone: zid, p_landmark: where.trim(), p_optin: true, p_ready: true, p_source: SRC[src][0], p_city: z?.mode === 'bus' ? z.city : null });
+    const { data, error } = await sb().rpc('place_order', { p_slug: shop.slug, p_product: pid, p_quantity: qty, p_option: opt || 'Standard', p_name: name.trim(), p_phone: ph.digits, p_zone: zid, p_landmark: where.trim(), p_optin: true, p_ready: true, p_source: SRC[src][0], p_city: z?.mode === 'bus' ? z.city : null });
     if (error) { setBusy(false); return setErr(errText(error)); }
     const { data: row } = await sb().from('orders').select('id').eq('shop_id', shop.id).eq('number', data.number).maybeSingle();
     if (row) await sb().from('orders').update({ channel: SRC[src][1], ...(confirmed ? { status: 'confirmee' } : {}) }).eq('id', row.id);

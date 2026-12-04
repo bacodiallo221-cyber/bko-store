@@ -94,27 +94,43 @@ export default function Ads({ shop, toast, onStudio }: { shop: any; toast: (m: s
   );
 }
 
+// Connexion TikTok Ads en 2 clics : App ID + Secret de l'app créée sur business-api.tiktok.com, puis « Autoriser ».
+// TikTok renvoie sur /admin/tiktok avec un code, que le serveur échange contre le jeton (rien à copier à la main).
 function TikTokConnect({ shop, toast, onClose }: any) {
   const [a, setA] = useState(''); const [t, setT] = useState(''); const [busy, setBusy] = useState(false);
+  const [app, setApp] = useState(''); const [sec, setSec] = useState(''); const [hand, setHand] = useState(false);
+  const back = typeof location !== 'undefined' ? location.origin + '/admin/tiktok' : '';
+  function authorize() {
+    if (!/^\d{6,}$/.test(app.trim())) return toast('App ID invalide : une suite de chiffres.');
+    if (sec.trim().length < 10) return toast('Collez le Secret de l’app.');
+    try { sessionStorage.setItem('tt-app', JSON.stringify({ app: app.trim(), sec: sec.trim(), shop: shop.id })); } catch { return toast('Votre navigateur bloque le stockage : réessayez sans navigation privée.'); }
+    location.href = 'https://business-api.tiktok.com/portal/auth?app_id=' + app.trim() + '&state=bko&redirect_uri=' + encodeURIComponent(back);
+  }
   async function save() {
     const adv = a.replace(/\D/g, ''); if (adv.length < 5) return toast('Identifiant de compte TikTok invalide.');
     if (t.trim().length < 20) return toast('Collez le jeton d’accès TikTok.');
     setBusy(true); const { error } = await sb().from('shop_integrations').upsert({ shop_id: shop.id, tiktok_advertiser: adv, tiktok_token: t.trim() }, { onConflict: 'shop_id' }); setBusy(false);
     if (error) return toast(errText(error)); toast('TikTok Ads connecté : touchez « Synchroniser »'); onClose();
   }
+  const cp = async () => { try { await navigator.clipboard.writeText(back); toast('Adresse copiée'); } catch { toast(back); } };
   return (
     <Sheet title="Connecter TikTok Ads" onClose={onClose}>
       <ol className="cf-steps">
-        <li>Ouvrez <a href="https://business-api.tiktok.com/portal" target="_blank" rel="noopener">business-api.tiktok.com/portal</a> avec votre compte TikTok for Business et créez une app (« My Apps » → « Create »), avec le droit de lecture des rapports (« Reporting » et « Ad Management » en lecture).</li>
-        <li>Attendez la validation de TikTok (2 à 5 jours en général).</li>
-        <li>Autorisez l’app sur votre compte publicitaire, puis copiez le <b>jeton d’accès long terme</b> (Access Token).</li>
-        <li>Votre <b>identifiant de compte publicitaire</b> est dans TikTok Ads Manager, en haut à gauche (une suite de chiffres).</li>
-        <li>Dans chaque pub TikTok, mettez le lien de la page produit de votre boutique : c’est ainsi que Zelvo rattache la dépense au bon produit.</li>
+        <li>Sur <a href="https://business-api.tiktok.com/portal" target="_blank" rel="noopener">business-api.tiktok.com/portal</a> : <b>My Apps → Create an App</b>.</li>
+        <li>Dans « Advertiser redirect URL », collez exactement : <code className="tk-url">{back}</code> <button type="button" className="link" onClick={cp}>Copier</button></li>
+        <li>Cochez en lecture : <b>Ad Account Management</b>, <b>Ads Management</b> et <b>Reporting</b>. Envoyez, puis attendez la validation de TikTok (2 à 5 jours).</li>
+        <li>Une fois validée, ouvrez l’app : copiez son <b>App ID</b> et son <b>Secret</b> ci-dessous, puis touchez « Autoriser avec TikTok ».</li>
       </ol>
-      <div className="field"><label htmlFor="tka">Identifiant du compte publicitaire</label><input id="tka" inputMode="numeric" value={a} onChange={(e) => setA(e.target.value)} placeholder="7123456789012345678" /></div>
-      <div className="field"><label htmlFor="tkt">Jeton d’accès (Access Token)</label><input id="tkt" type="password" autoComplete="off" value={t} onChange={(e) => setT(e.target.value)} /></div>
-      <p className="muted">Comme pour Meta : ne partagez jamais ce jeton dans une discussion. Collez-le seulement ici.</p>
-      <button type="button" className="btn primary wide" disabled={busy} onClick={save}>Enregistrer</button>
+      <div className="field"><label htmlFor="tkapp">App ID</label><input id="tkapp" inputMode="numeric" value={app} onChange={(e) => setApp(e.target.value)} placeholder="7451234567890123456" /></div>
+      <div className="field"><label htmlFor="tksec">Secret</label><input id="tksec" type="password" autoComplete="off" value={sec} onChange={(e) => setSec(e.target.value)} /></div>
+      <button type="button" className="btn primary wide" onClick={authorize}>Autoriser avec TikTok</button>
+      <p className="muted">Le Secret sert une seule fois, n’est pas enregistré, et ne doit jamais être envoyé dans une discussion. Dans chaque pub TikTok, mettez le lien de la page produit : c’est ainsi que la dépense est rattachée au bon produit.</p>
+      <button type="button" className="link" onClick={() => setHand(!hand)}>{hand ? 'Masquer' : 'J’ai déjà un jeton d’accès (avancé)'}</button>
+      {hand && <>
+        <div className="field"><label htmlFor="tka">Identifiant du compte publicitaire</label><input id="tka" inputMode="numeric" value={a} onChange={(e) => setA(e.target.value)} placeholder="7123456789012345678" /></div>
+        <div className="field"><label htmlFor="tkt">Jeton d’accès (Access Token)</label><input id="tkt" type="password" autoComplete="off" value={t} onChange={(e) => setT(e.target.value)} /></div>
+        <button type="button" className="btn wide" disabled={busy} onClick={save}>Enregistrer</button>
+      </>}
     </Sheet>
   );
 }

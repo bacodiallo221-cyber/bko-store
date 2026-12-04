@@ -1,8 +1,8 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { sb } from '@/lib/supabase';
+import { sb, shopBase } from '@/lib/supabase';
 import { fmt, num, errText } from '@/lib/format';
-import { fmtPhone, waLink } from '@/lib/phone';
+import { fmtPhone, waLink, showPhone } from '@/lib/phone';
 
 type Client = { phone: string; name: string; orders: number; delivered: number; spent: number; last: string; products: string[] };
 
@@ -50,7 +50,7 @@ export default function Clients({ shop, toast, onSaved }: { shop: any; toast: (m
   function message(c: Client) {
     if (!prod) return '';
     const first = c.name.split(' ')[0];
-    const link = location.origin + '/produit/' + prod.id + '?utm_source=whatsapp&utm_medium=relance';
+    const link = location.origin + shopBase(shop?.slug) + '/produit/' + prod.id + '?utm_source=whatsapp&utm_medium=relance';
     return 'Bonjour ' + first + ' 👋\nNouveau chez ' + shop.name + ' : *' + prod.name + '* à ' + fmt(prod.price) + (prod.compare_price ? ' au lieu de ' + fmt(prod.compare_price) : '') + '.'
       + (loyalty ? '\n🎁 Comme vous êtes déjà client(e), vous avez −' + loyalty + ' % en plus, appliqués automatiquement avec votre numéro.' : '')
       + '\n💵 Paiement à la livraison.\n👉 ' + link + '\n\n(Répondez STOP pour ne plus recevoir nos offres.)';
@@ -90,7 +90,7 @@ export default function Clients({ shop, toast, onSaved }: { shop: any; toast: (m
           return (
             <li key={c.phone} style={sent[c.phone] ? { opacity: .55 } : undefined}>
               <div className="grow"><strong>{c.name}</strong> {c.delivered >= 2 && <span className="badge t-ok">Fidèle</span>}
-                <span className="muted"><span className="mono">+223 {fmtPhone(c.phone)}</span> · {c.delivered}/{c.orders} livrée(s) · {num(c.spent)} F · {c.products.slice(0, 2).join(', ')}</span></div>
+                <span className="muted"><span className="mono">{showPhone(c.phone)}</span> · {c.delivered}/{c.orders} livrée(s) · {num(c.spent)} F · {c.products.slice(0, 2).join(', ')}</span></div>
               {href && <a className="btn sm wa" href={href} target="_blank" rel="noopener" onClick={() => mark(c)}>{sent[c.phone] ? 'Renvoyer' : 'Envoyer'}</a>}
               <button className="btn sm" onClick={() => stop(c)}>STOP</button>
             </li>);

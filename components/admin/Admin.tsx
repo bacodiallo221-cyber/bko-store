@@ -1,7 +1,11 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { sb, SHOP_SLUG } from '@/lib/supabase';
+import InstallBar from '@/components/InstallBar';
+import Owner from './Owner';
+import Markets from './Markets';
+import { RequestAccess, Suspended, type Access } from './Access';
+import { sb, SHOP_SLUG, shopBase } from '@/lib/supabase';
 import { errText, num } from '@/lib/format';
 import Orders from './Orders';
 import Products from './Products';
@@ -28,45 +32,141 @@ export default function Admin() {
     return () => data.subscription.unsubscribe();
   }, []);
   if (session === undefined) return <main className="wrap"><p className="muted" style={{ marginTop: 40 }}>Chargement…</p></main>;
-  if (!session) return <Login />;
+  if (!session || session.user?.is_anonymous) return <Login />;
   return <Dashboard session={session} />;
 }
 
-function Login() {
-  const [email, setEmail] = useState(''); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
-  const redirect = () => location.origin + '/auth/callback';
+// Connexion en une étape : choix du rôle, puis e-mail + mot de passe (vendeur) ou numéro + code (équipe).
+// Le code par e-mail reste là pour la première fois et en cas d'oubli du mot de passe.
+export function Login({ after }: { after?: string }) {
+  const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [show, setShow] = useState(false);
+  const [mode, setMode] = useState<'pw' | 'code'>('pw');
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [sent, setSent] = useState(false); const [code, setCode] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { try { const e = localStorage.getItem('zs-email'); if (e) setEmail(e); } catch {} }, []);
+  const redirect = () => location.origin + '/auth/callback' + (after ? '?next=' + encodeURIComponent(after) : '');
+  const done = (em: string) => { try { localStorage.setItem('zs-email', em); } catch {} if (after) location.replace(after); };
+  const team = (k: string) => { location.href = '/equipe?r=' + k; };
   async function google() {
     setErr('');
     const { error } = await sb().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirect() } });
-    if (error) setErr(String(error.message).includes('provider') ? 'La connexion Google n’est pas encore activée. Utilisez le lien par e-mail en attendant.' : errText(error));
+    if (error) setErr(String(error.message).includes('provider') ? 'La connexion Google n’est pas encore activée. Utilisez le mot de passe ou le code.' : errText(error));
   }
+  async function login(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setMsg('');
+    const em = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(em)) { setErr('Entrez une adresse e-mail valide.'); return; }
+    if (pw.length < 6) { setErr('Entrez votre mot de passe (ou « Recevoir un code » si vous n’en avez pas).'); return; }
+    setBusy(true);
+    const { error } = await sb().auth.signInWithPassword({ email: em, password: pw });
+    setBusy(false);
+    if (error) setErr(/invalid/i.test(String(error.message)) ? 'E-mail ou mot de passe incorrect. Pas encore de mot de passe ? Touchez « Recevoir un code ».' : errText(error));
+    else done(em);
+  }
+  // Un seul e-mail : il contient un code ET un lien. Le code marche aussi dans l'app installée sur iPhone.
   async function mail(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setMsg('');
-    if (!/^\S+@\S+\.\S+$/.test(email)) { setErr('Entrez une adresse e-mail valide.'); return; }
-    const { error } = await sb().auth.signInWithOtp({ email, options: { emailRedirectTo: redirect() } });
-    if (error) setErr(String(error.message).includes('rate') ? 'Trop de demandes. Attendez quelques minutes.' : errText(error));
-    else setMsg('Lien envoyé à ' + email + '. Ouvrez-le sur cet appareil.');
+    const em = email.trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(em)) { setErr('Entrez une adresse e-mail valide.'); return; }
+    setBusy(true);
+    const { error } = await sb().auth.signInWithOtp({ email: em, options: { emailRedirectTo: redirect() } });
+    setBusy(false);
+    if (error) setErr(String(error.message).includes('rate') ? 'Trop de demandes. Attendez une minute puis réessayez.' : errText(error));
+    else { setEmail(em); setSent(true); setCode(''); setMsg('E-mail envoyé à ' + em + '. Recopiez le code reçu ci-dessous.'); }
+  }
+  async function verify(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setMsg('');
+    const t = code.replace(/\D/g, '');
+    if (t.length < 6) { setErr('Le code fait 6 chiffres (parfois 8). Regardez l’e-mail.'); return; }
+    setBusy(true);
+    const { error } = await sb().auth.verifyOtp({ email, token: t, type: 'email' });
+    setBusy(false);
+    if (error) setErr(/expired|invalid/i.test(String(error.message)) ? 'Code incorrect ou expiré. Demandez un nouveau code.' : errText(error));
+    else done(email);
   }
   return (
     <main className="wrap" style={{ maxWidth: 440 }}>
       <header className="bar"><ZelvoLogo /><ThemeButton /></header>
-      <section className="hero"><span className="kicker">Espace vendeur</span><h1>Bon retour.</h1><p>Connectez-vous pour gérer vos commandes.</p></section>
-      <div className="panel" style={{ marginTop: 16 }}>
-        <button className="btn primary wide" onClick={google}>Continuer avec Google</button>
-        <p className="muted" style={{ textAlign: 'center', margin: '14px 0' }}>ou</p>
-        <form onSubmit={mail}>
-          <div className="field" style={{ marginTop: 0 }}><label htmlFor="em">Recevoir un lien de connexion par e-mail</label>
-            <input id="em" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" /></div>
-          <div style={{ marginTop: 10 }}><button className="btn wide">Envoyer le lien</button></div>
-        </form>
+      <section className="hero"><span className="kicker">Connexion</span><h1>Bon retour.</h1><p>Choisissez qui vous êtes, puis connectez-vous.</p></section>
+      <div className="in-seg cx-roles" role="radiogroup" aria-label="Je suis">
+        <button type="button" role="radio" aria-checked="true" className="on"><span>🏪</span>Vendeur</button>
+        <button type="button" role="radio" aria-checked="false" onClick={() => team('livreur')}><span>🛵</span>Livreur</button>
+        <button type="button" role="radio" aria-checked="false" onClick={() => team('closeur')}><span>📞</span>Closeur</button>
+        <button type="button" role="radio" aria-checked="false" onClick={() => team('agence')}><span>🏢</span>Agence</button>
+      </div>
+      <div className="panel" style={{ marginTop: 12 }}>
+        {mode === 'pw' ? <>
+          <form onSubmit={login}>
+            <div className="field" style={{ marginTop: 0 }}><label htmlFor="em">E-mail</label>
+              <input id="em" type="email" inputMode="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" /></div>
+            <div className="field"><label htmlFor="pw">Mot de passe</label>
+              <div className="cx-pw"><input id="pw" type={show ? 'text' : 'password'} autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="••••••••" />
+                <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Cacher' : 'Afficher'}>{show ? 'Cacher' : 'Afficher'}</button></div></div>
+            <div style={{ marginTop: 12 }}><button className="btn primary wide" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</button></div>
+          </form>
+          <div className="cx-alt">
+            <button type="button" className="btn wide" onClick={() => { setMode('code'); setErr(''); setMsg(''); }}>Pas de mot de passe ou oublié ? Recevoir un code</button>
+            <button type="button" className="btn wide" onClick={google}>Continuer avec Google</button>
+          </div>
+        </> : !sent ? <form onSubmit={mail}>
+            <div className="field" style={{ marginTop: 0 }}><label htmlFor="em">Votre e-mail</label>
+              <input id="em" type="email" inputMode="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" /></div>
+            <div style={{ marginTop: 10 }}><button className="btn primary wide" disabled={busy}>{busy ? 'Envoi…' : 'Recevoir mon code'}</button></div>
+            <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>Une fois connecté, créez votre mot de passe : la prochaine fois, connexion en une étape.</p>
+            <button type="button" className="btn sm" onClick={() => setMode('pw')}>← Retour au mot de passe</button>
+          </form> : <form onSubmit={verify}>
+          <div className="field" style={{ marginTop: 0 }}><label htmlFor="otp">Code reçu par e-mail</label>
+            <input id="otp" className="otp-in" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="123456" autoFocus /></div>
+          <div style={{ marginTop: 10 }}><button className="btn primary wide" disabled={busy}>{busy ? 'Vérification…' : 'Me connecter'}</button></div>
+          <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>Pas reçu ? Regardez dans « Spam » ou « Promotions ». Vous pouvez aussi toucher le lien de l’e-mail, sur ce même appareil.</p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn sm" disabled={busy} onClick={(e) => mail(e as any)}>Renvoyer un code</button>
+            <button type="button" className="btn sm" onClick={() => { setSent(false); setMsg(''); setErr(''); }}>Changer d’e-mail</button>
+          </div>
+        </form>}
         {msg && <p className="info-line t-ok">{msg}</p>}
         {err && <p className="err" role="alert">{err}</p>}
       </div>
+      <p className="muted" style={{ textAlign: 'center', marginTop: 14, fontSize: 13.5 }}>Vous voulez vendre vos produits avec Zelvo ? Connectez-vous avec le code par e-mail, puis faites votre demande.</p>
+      <InstallBar app="Zelvo" storeKey="zs-install-login" />
     </main>
   );
 }
 
+// Mot de passe : après une connexion par code, on propose d'en créer un pour se connecter en une étape.
+export function PasswordBox({ session, toast, compact }: { session: any; toast: (m: string) => void; compact?: boolean }) {
+  const has = !!session?.user?.user_metadata?.pw;
+  const [open, setOpen] = useState(false); const [pw, setPw] = useState(''); const [pw2, setPw2] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [hide, setHide] = useState(() => { try { return compact && localStorage.getItem('zs-pw-later') === '1'; } catch { return false; } });
+  if (compact && (has || hide)) return null;
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    if (pw.length < 8) return setErr('8 caractères minimum.');
+    if (pw !== pw2) return setErr('Les deux mots de passe ne sont pas identiques.');
+    setBusy(true);
+    const { error } = await sb().auth.updateUser({ password: pw, data: { pw: true } });
+    setBusy(false);
+    if (error) return setErr(/same|different/i.test(String(error.message)) ? 'Choisissez un mot de passe différent de l’ancien.' : errText(error));
+    setOpen(false); setPw(''); setPw2(''); toast('Mot de passe enregistré : connexion en une étape la prochaine fois');
+  }
+  return <div className={compact ? 'ib' : 'panel'} style={compact ? undefined : { marginBottom: 16 }}>
+    <b>🔐 {has ? 'Mot de passe' : 'Connexion en une étape'}</b>
+    <span className="muted" style={{ fontSize: 14 }}>{has ? 'Votre compte a un mot de passe. Vous pouvez le changer ici.' : 'Créez un mot de passe : la prochaine fois, e-mail + mot de passe et c’est tout, sans attendre de code.'}</span>
+    {!open ? <div className="ib-row" style={{ marginTop: 6 }}><button type="button" className="btn sm primary" onClick={() => setOpen(true)}>{has ? 'Changer le mot de passe' : 'Créer mon mot de passe'}</button>
+      {compact && <button type="button" className="btn sm" onClick={() => { try { localStorage.setItem('zs-pw-later', '1'); } catch {} setHide(true); }}>Plus tard</button>}</div>
+    : <form onSubmit={save} style={{ display: 'grid', gap: 8, marginTop: 6, maxWidth: 360 }}>
+      <input type="email" autoComplete="username" value={session?.user?.email || ''} readOnly hidden />
+      <input type="password" autoComplete="new-password" placeholder="Nouveau mot de passe (8 caractères min.)" value={pw} onChange={(e) => setPw(e.target.value)} />
+      <input type="password" autoComplete="new-password" placeholder="Retapez-le" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+      {err && <p className="err" style={{ margin: 0 }}>{err}</p>}
+      <div className="ib-row"><button className="btn sm primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button><button type="button" className="btn sm" onClick={() => setOpen(false)}>Annuler</button></div>
+    </form>}
+  </div>;
+}
+
 const ICONS: Record<string, string> = {
+  markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>',
+  owner: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   finance: '<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><circle cx="17" cy="7" r="1.5"/>',
   home: '<path d="M3 11 12 4l9 7v9H3z"/><path d="M9 20v-6h6v6"/>', orders: '<path d="M4 4h2l2 12h11l2-8H7"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>',
   products: '<path d="M3 7 12 3l9 4-9 4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>', clients: '<circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7"/><path d="M17 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-6"/>',
@@ -79,10 +179,11 @@ const Ico = ({ k }: { k: string }) => <svg viewBox="0 0 24 24" width="18" height
 const NAV: [string | null, [string, string][]][] = [
   [null, [['home', 'Accueil'], ['orders', 'Commandes'], ['file', 'Fichier clients'], ['products', 'Produits'], ['clients', 'Clients et relances']]],
   ['Ventes', [['finance', 'Bénéfices et dépenses'], ['veille', 'Veille produits'], ['studio', 'Studio IA'], ['stats', 'Pub Meta et TikTok'], ['invoices', 'Factures et proformas']]],
-  ['Logistique', [['zones', 'Zones et gares'], ['team', 'Équipe et livreurs']]],
+  ['Logistique', [['zones', 'Zones et gares'], ['markets', 'Pays et marchés'], ['team', 'Équipe et livreurs']]],
   ['Boutique', [['settings', 'Réglages']]],
 ];
-const TITLES: Record<string, string> = Object.fromEntries(NAV.flatMap(([, l]) => l));
+const TITLES: Record<string, string> = { ...Object.fromEntries(NAV.flatMap(([, l]) => l)), owner: 'Propriétaire · toute l’application' };
+const NAV_OWNER: typeof NAV = [...NAV, ['Plateforme', [['owner', 'Propriétaire']]]];
 
 function Dashboard({ session }: { session: any }) {
   const [shop, setShop] = useState<any>(undefined);
@@ -95,7 +196,11 @@ function Dashboard({ session }: { session: any }) {
   const setTab = useCallback((t: string) => { setTabRaw(t); setSheet(false); try { history.replaceState(null, '', '#' + t); } catch {} window.scrollTo({ top: 0 }); }, []);
   useEffect(() => { const h = location.hash.slice(1); if (h && (TITLES[h] || h === 'home')) setTabRaw(h); }, []);
 
+  const [access, setAccess] = useState<Access>(null); const [ownerN, setOwnerN] = useState(0);
   const loadShop = useCallback(async () => {
+    const { data: acc } = await sb().rpc('my_access');
+    setAccess(acc || null);
+    if (acc?.suspended) { setShop(null); return; }
     const { data: mem } = await sb().rpc('my_memberships');
     const admin = (mem || []).find((m: any) => m.role === 'owner' || m.role === 'manager');
     if (!admin) { setShop(null); return; }
@@ -103,6 +208,7 @@ function Dashboard({ session }: { session: any }) {
     setShop(data || null);
   }, []);
   useEffect(() => { loadShop(); }, [loadShop]);
+  useEffect(() => { if (!access?.owner) return; sb().rpc('platform_overview').then(({ data }: any) => setOwnerN((data?.requests || []).filter((r: any) => r.status === 'pending').length)); }, [access?.owner]);
 
   // Nombre de commandes à appeler (pastille rouge du menu)
   useEffect(() => {
@@ -158,23 +264,29 @@ function Dashboard({ session }: { session: any }) {
   }, [shop]);
 
   if (shop === undefined) return <main className="wrap"><p className="muted" style={{ marginTop: 40 }}>Chargement…</p></main>;
-  if (shop === null) return <CreateShop onDone={loadShop} email={session.user?.email} />;
+  if (shop === null) {
+    if (access?.suspended) return <Suspended a={access.suspended} />;
+    if (access?.owner || access?.request?.status === 'accepted') return <CreateShop onDone={loadShop} email={session.user?.email} suggested={access?.request?.shop_name} />;
+    return <RequestAccess access={access} email={session.user?.email} onDone={loadShop} />;
+  }
+  const nav = access?.owner ? NAV_OWNER : NAV;
 
-  const badge = (k: string) => (k === 'orders' && toCall > 0 ? <span className="zs-k r">{toCall}</span> : k === 'team' && reqs.length > 0 ? <span className="zs-k r" title="Demandes de paiement">{reqs.length}</span> : null);
+  const badge = (k: string) => (k === 'orders' && toCall > 0 ? <span className="zs-k r">{toCall}</span> : k === 'owner' && ownerN > 0 ? <span className="zs-k r" title="Demandes de vendeurs">{ownerN}</span> : k === 'team' && reqs.length > 0 ? <span className="zs-k r" title="Demandes de paiement">{reqs.length}</span> : null);
   const item = ([k, l]: [string, string]) => <button key={k} type="button" className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}><Ico k={k} />{l}{badge(k)}</button>;
   return (
     <div className="zs">
       <aside className="zs-side" aria-label="Menu">
         <div className="zs-ws">{shop.logo_url ? <img src={shop.logo_url} alt="" /> : <i>{(shop.name || 'Z').slice(0, 2).toUpperCase()}</i>}<div><b>{shop.name}</b><small>Zelvo · espace vendeur</small></div></div>
-        <nav>{NAV.map(([g, items]) => <div key={g || 'main'}>{g && <div className="zs-sec">{g}</div>}{items.map(item)}</div>)}</nav>
+        <nav>{nav.map(([g, items]) => <div key={g || 'main'}>{g && <div className="zs-sec">{g}</div>}{items.map(item)}</div>)}</nav>
         <div className="zs-foot">
-          <Link href="/" target="_blank" className="zs-shop"><Ico k="shop" />Voir la boutique</Link>
+          <Link href={shopBase(shop.slug) || '/'} target="_blank" className="zs-shop"><Ico k="shop" />Voir la boutique</Link>
           <div className="zs-row"><ThemeButton /><button type="button" className="btn sm" onClick={() => sb().auth.signOut()}>Quitter</button><span className="zs-z"><ZelvoLogo size={20} /></span></div>
         </div>
       </aside>
       <main className="zs-main">
-        <header className="zs-top"><ZelvoLogo size={24} /><div className="zs-sp" /><Link href="/" target="_blank" className="btn sm">Boutique ↗</Link><ThemeButton /></header>
-        {shop.slug !== SHOP_SLUG && <p className="info-line t-warn">Ce site affiche la boutique « {SHOP_SLUG} ». Votre boutique a l’identifiant « {shop.slug} » : mettez NEXT_PUBLIC_SHOP_SLUG={shop.slug} dans Vercel.</p>}
+        <header className="zs-top"><ZelvoLogo size={24} /><div className="zs-sp" /><Link href={shopBase(shop.slug) || '/'} target="_blank" className="btn sm">Boutique ↗</Link><ThemeButton /></header>
+        <InstallBar app="Zelvo" storeKey="zs-install" />
+        {tab === 'home' && <PasswordBox session={session} toast={toast} compact />}
         {reqs.length > 0 && tab !== 'team' && reqSeen !== reqs[0].id && <div className="zs-req"><button type="button" onClick={() => setTab('team')}>💰 {reqs[0].m?.display_name || 'Un closeur'} demande son paiement : {num(reqs[0].amount)} F{reqs.length > 1 ? ' (+' + (reqs.length - 1) + ' autre' + (reqs.length > 2 ? 's' : '') + ')' : ''} <b>Payer →</b></button><button type="button" className="x" aria-label="Masquer" onClick={() => setReqSeen(reqs[0].id)}>✕</button></div>}
         {tab !== 'home' && <h1 className="zs-title">{TITLES[tab]}</h1>}
         {tab === 'home' && <Cockpit shop={shop} toast={toast} onGo={setTab} pulse={pulse} />}
@@ -188,8 +300,10 @@ function Dashboard({ session }: { session: any }) {
         {tab === 'invoices' && <Invoices shop={shop} toast={toast} />}
         {tab === 'products' && <Products shop={shop} toast={toast} />}
         {tab === 'zones' && <Zones shop={shop} toast={toast} onSaved={loadShop} />}
+        {tab === 'markets' && <Markets shop={shop} toast={toast} onSaved={loadShop} onGo={setTab} />}
         {tab === 'team' && <Team shop={shop} toast={toast} />}
-        {tab === 'settings' && <Settings shop={shop} toast={toast} onSaved={loadShop} />}
+        {tab === 'settings' && <><PasswordBox session={session} toast={toast} /><Settings shop={shop} toast={toast} onSaved={loadShop} /></>}
+        {tab === 'owner' && access?.owner && <Owner toast={toast} onCount={setOwnerN} />}
       </main>
       <nav className="zs-tab" aria-label="Menu rapide">
         {([['home', 'Accueil'], ['orders', 'Commandes'], ['products', 'Produits'], ['clients', 'Clients']] as [string, string][]).map(([k, l]) => (
@@ -198,16 +312,17 @@ function Dashboard({ session }: { session: any }) {
       </nav>
       {sheet && <div className="zs-sheet" onClick={(e) => { if (e.target === e.currentTarget) setSheet(false); }}><div className="in" role="dialog" aria-label="Toutes les rubriques">
         <b>Toutes les rubriques</b>
-        <div className="gr">{NAV.flatMap(([, l]) => l).filter(([k]) => !['home', 'orders', 'products', 'clients'].includes(k)).map(([k, l]) => <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Ico k={k} />{l}</button>)}
-          <Link href="/" target="_blank"><Ico k="shop" />Voir la boutique</Link><button type="button" onClick={() => sb().auth.signOut()}><Ico k="out" />Quitter</button></div></div></div>}
+        <div className="gr">{nav.flatMap(([, l]) => l).filter(([k]) => !['home', 'orders', 'products', 'clients'].includes(k)).map(([k, l]) => <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Ico k={k} />{l}</button>)}
+          <Link href={shopBase(shop.slug) || '/'} target="_blank"><Ico k="shop" />Voir la boutique</Link><button type="button" onClick={() => sb().auth.signOut()}><Ico k="out" />Quitter</button></div></div></div>}
       {ring && tab !== 'orders' && <button type="button" className="zs-ring" onClick={() => { setRing(null); setTab('orders'); }}>🔔 Tching ! Nouvelle commande n° {ring.n} · {ring.name} <b>Voir →</b></button>}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </div>
   );
 }
 
-function CreateShop({ onDone, email }: { onDone: () => void; email?: string }) {
-  const [name, setName] = useState('BKO-STORE'); const [slug, setSlug] = useState(SHOP_SLUG); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+function CreateShop({ onDone, email, suggested }: { onDone: () => void; email?: string; suggested?: string }) {
+  const mk = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  const [name, setName] = useState(suggested || 'BKO-STORE'); const [slug, setSlug] = useState(suggested ? mk(suggested) : SHOP_SLUG); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   async function create(e: React.FormEvent) {
     e.preventDefault(); setErr('');
     if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(slug)) { setErr('Identifiant : lettres minuscules, chiffres et tirets (3 à 40 caractères).'); return; }
@@ -217,10 +332,11 @@ function CreateShop({ onDone, email }: { onDone: () => void; email?: string }) {
   return (
     <main className="wrap" style={{ maxWidth: 480 }}>
       <header className="bar"><ZelvoLogo /><ThemeButton /></header>
-      <section className="hero"><h1>Créer votre boutique</h1><p>Connecté avec {email}. Cette étape ne se fait qu’une fois.</p></section>
+      <section className="hero">{suggested && <span className="kicker">Demande acceptée</span>}<h1>Créer votre boutique</h1><p>Connecté avec {email}. Cette étape ne se fait qu’une fois.</p></section>
       <form className="panel" style={{ marginTop: 16 }} onSubmit={create}>
         <div className="field" style={{ marginTop: 0 }}><label htmlFor="sn">Nom de la boutique</label><input id="sn" value={name} onChange={(e) => setName(e.target.value)} /></div>
-        <div className="field"><label htmlFor="ss">Identifiant (dans l’adresse du site)</label><input id="ss" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} /></div>
+        <div className="field"><label htmlFor="ss">Identifiant (dans l’adresse du site)</label><input id="ss" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} />
+          <small className="muted" style={{ display: 'block', marginTop: 6, overflowWrap: 'anywhere' }}>Adresse de votre boutique : {typeof location !== 'undefined' ? location.host : ''}{shopBase(slug) || '/'}</small></div>
         {err && <p className="err">{err}</p>}
         <div style={{ marginTop: 12 }}><button className="btn primary wide" disabled={busy}>{busy ? 'Création…' : 'Créer la boutique'}</button></div>
       </form>

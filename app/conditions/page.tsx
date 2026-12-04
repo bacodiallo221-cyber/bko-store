@@ -1,9 +1,11 @@
-import { getStore } from '@/lib/supabase';
+import { base } from '@/lib/store';
+import { getStore } from '@/lib/store';
 import { Header, Footer, NotReady } from '@/components/Shell';
 
 export const dynamic = 'force-dynamic';
 
 export default async function Conditions() {
+  const B = base();
   const store = await getStore(); if (!store) return <NotReady />;
   const s = store.shop, d = s.refund_days || 2;
   return (
@@ -15,7 +17,7 @@ export default async function Conditions() {
         <h2>Livraison</h2><p>Bamako : 24 à 48 h. Autres villes : envoi par car, 24 à 72 h selon la ville. Si un produit manque, nous vous prévenons avant la livraison.</p>
         <h2>Satisfait ou remboursé : {d} jours</h2><p>Vous pouvez vérifier le colis devant le livreur avant de payer. Si le produit ne vous convient pas, prévenez-nous sur WhatsApp dans les {d} jours après réception. Rapportez-le complet, dans son emballage d’origine : nous vous remboursons sous 48 h, en espèces ou par Mobile Money.</p>
         <h2>Droit de rétractation</h2><p>Pour les achats à distance, la loi n° 2016-012 (art. 72) prévoit en plus un délai légal de 14 jours après réception. Les frais de retour restent alors à votre charge.</p>
-        <h2>Contact</h2><p>WhatsApp +223 {s.whatsapp}{s.phone2 ? ' · +223 ' + s.phone2 : ''}{s.email ? ' · ' + s.email : ''} · <a href="/contact">toutes nos coordonnées</a></p>
+        <h2>Contact</h2><p>WhatsApp +223 {s.whatsapp}{s.phone2 ? ' · +223 ' + s.phone2 : ''}{s.email ? ' · ' + s.email : ''} · <a href={B + '/contact'}>toutes nos coordonnées</a></p>
       </article>
       <Footer shop={s} /></main>
   );

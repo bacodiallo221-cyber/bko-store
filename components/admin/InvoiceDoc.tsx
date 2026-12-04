@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num, errText, enLettres } from '@/lib/format';
-import { waLink, fmtPhone } from '@/lib/phone';
+import { waLink, fmtPhone, showPhone } from '@/lib/phone';
 import { ThemeButton } from '../Brand';
 
 const d8 = (p?: string | null) => String(p || '').replace(/\D/g, '').slice(-8);
@@ -68,7 +68,7 @@ export function Paper({ inv, shop }: { inv: any; shop: any }) {
           <div className="pp-addr">
             {shop?.legal_name && <div>{shop.legal_name}</div>}
             {shop?.address && <div>{shop.address}</div>}
-            {phones[0] && <div>+223 {fmtPhone(phones[0])} (WhatsApp)</div>}
+            {phones[0] && <div>{showPhone(phones[0])} (WhatsApp)</div>}
             {phones.length > 1 && <div>+223 {phones.slice(1).map(fmtPhone).join(' · ')}</div>}
             {shop?.email && <div>{shop.email}</div>}
             {(shop?.rccm || shop?.nif) && <div>{shop.rccm ? 'RCCM ' + shop.rccm : ''}{shop.rccm && shop.nif ? ' · ' : ''}{shop.nif ? 'NIF ' + shop.nif : ''}</div>}

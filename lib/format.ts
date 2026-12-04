@@ -1,5 +1,5 @@
 export const num = (n: number) => Number(n || 0).toLocaleString('fr-FR');
-export const fmt = (n: number) => num(n) + ' FCFA';
+export const fmt = (n: number, cur?: string) => num(n) + (!cur || cur === 'XOF' || cur === 'XAF' ? ' FCFA' : ' ' + cur);
 
 export function promise(z: any) {
   if (!z) return '';
@@ -12,6 +12,10 @@ export const zoneName = (z: any) => (z ? (z.city === 'Bamako' ? 'Bamako, ' + z.l
 
 // Codes d'erreur renvoyés par la base -> message pour le client
 const ERR: Record<string, string> = {
+  PHONE_BANNED: 'Ce numéro a été bloqué par le propriétaire de l’application.', SELLER_NOT_ACCEPTED: 'Votre demande pour vendre n’a pas encore été acceptée.',
+  ONE_SHOP_ONLY: 'Vous avez déjà une boutique.', NO_PLACE_LEFT: 'Plus de place libre : augmentez le nombre de places ou libérez-en une.',
+  CANNOT_BAN_OWNER: 'Vous ne pouvez pas vous bloquer vous-même.', SHOP_SUSPENDED: 'Cette boutique est momentanément fermée.',
+  ALREADY_MEMBER: 'Ce numéro est déjà dans votre équipe.',
   BLOCKED: 'Ce numéro ne peut plus commander en ligne. Contactez-nous sur WhatsApp.',
   CLIENT_REQUIRED: 'Entrez le nom du client.', ITEMS_REQUIRED: 'Ajoutez au moins une ligne.', BAD_ITEM: 'Vérifiez les lignes : désignation, quantité (au moins 1) et prix.',
   shops_accent_chk: 'Couleur invalide.',

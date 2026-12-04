@@ -1,4 +1,4 @@
-import { getStore } from '@/lib/supabase';
+import { getStore } from '@/lib/store';
 import { Header, Footer, NotReady } from '@/components/Shell';
 
 export const dynamic = 'force-dynamic';

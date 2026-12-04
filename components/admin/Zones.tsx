@@ -19,7 +19,7 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
   const [editZ, setEditZ] = useState<any>(null); const [editD, setEditD] = useState<any>(null); const [base, setBase] = useState(false);
   const load = useCallback(async () => {
     const [z, d] = await Promise.all([
-      sb().from('delivery_zones').select('*').eq('shop_id', shop.id).order('city').order('label'),
+      sb().from('delivery_zones').select('*').eq('shop_id', shop.id).eq('country', shop.country_code || 'ML').order('city').order('label'),
       sb().from('transport_depots').select('*').eq('shop_id', shop.id).order('company'),
     ]);
     if (z.error) return toast(errText(z.error)); setZones(z.data || []); setDepots(d.data || []);

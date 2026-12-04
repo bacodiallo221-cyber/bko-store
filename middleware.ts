@@ -1,0 +1,31 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+// Boutiques des vendeurs : /b/<slug>/… affiche les mêmes pages que la racine, pour la boutique <slug>.
+// Pays affiché : ?pays=SN (retenu 6 mois), sinon le choix déjà fait, sinon le pays du visiteur (Vercel).
+const RE = /^\/b\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])(\/.*)?$/;
+export function middleware(req: NextRequest) {
+  const h = new Headers(req.headers);
+  h.delete('x-shop'); h.delete('x-market'); h.delete('x-geo-country'); h.delete('x-geo-city'); h.delete('x-market-auto');
+  // Localisation automatique du visiteur (fournie par Vercel à partir de sa connexion, sans rien lui demander).
+  const geoC = (req.headers.get('x-vercel-ip-country') || '').toUpperCase();
+  let geoCity = ''; try { geoCity = decodeURIComponent(req.headers.get('x-vercel-ip-city') || ''); } catch {}
+  if (/^[A-Z]{2}$/.test(geoC)) h.set('x-geo-country', geoC);
+  if (geoCity) h.set('x-geo-city', encodeURIComponent(geoCity.slice(0, 60)));
+  const q = (req.nextUrl.searchParams.get('pays') || '').toUpperCase();
+  const pick = /^[A-Z]{2}$/.test(q) ? q : '';
+  const chosen = pick || (req.cookies.get('mk')?.value || '').toUpperCase();
+  const mk = chosen || geoC;
+  if (/^[A-Z]{2}$/.test(mk)) h.set('x-market', mk);
+  if (!chosen) h.set('x-market-auto', '1');
+  const m = req.nextUrl.pathname.match(RE);
+  let res: NextResponse;
+  if (m) {
+    const url = req.nextUrl.clone();
+    url.pathname = m[2] || '/';
+    h.set('x-shop', m[1]);
+    res = NextResponse.rewrite(url, { request: { headers: h } });
+  } else res = NextResponse.next({ request: { headers: h } });
+  if (pick) res.cookies.set('mk', pick, { path: '/', maxAge: 60 * 60 * 24 * 180, sameSite: 'lax' });
+  return res;
+}
+export const config = { matcher: ['/((?!_next/|api/|favicon|icon-|apple-touch|manifest|robots|sitemap).*)'] };

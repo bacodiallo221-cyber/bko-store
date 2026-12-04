@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num, errText } from '@/lib/format';
-import { fmtPhone, waLink } from '@/lib/phone';
+import { fmtPhone, waLink, telHref } from '@/lib/phone';
 import { PERIODS, periodRange } from '@/lib/period';
 import { Sheet, copy, fullDate } from './ui';
 
@@ -203,7 +203,7 @@ export default function ClientFile({ shop, toast }: { shop: any; toast: (m: stri
                 <td>{r.driver || <span className="muted">—</span>}</td>
                 <td><span className={'cf2-pill t-' + t[0]}><i />{r.label}</span><Meta r={r} noDriver /></td>
                 <td className="act" onClick={(e) => e.stopPropagation()}>
-                  <a className="ib" href={'tel:+223' + r.phone} aria-label={'Appeler ' + r.customer_name}><Ic n="phone" /></a>
+                  <a className="ib" href={telHref(r.phone)} aria-label={'Appeler ' + r.customer_name}><Ic n="phone" /></a>
                   {(r.kind === 'panier' || RELANCE(r.label)) && <a className="ib wa" href={relaunch(r)} target="_blank" rel="noopener" aria-label={'Relancer ' + r.customer_name + ' sur WhatsApp'}><Ic n="chat" /></a>}
                 </td>
               </tr>);
@@ -220,7 +220,7 @@ export default function ClientFile({ shop, toast }: { shop: any; toast: (m: stri
               <p>{r.products} <span className="muted">· qté {r.quantity}</span></p>
               <div className="ln"><span className={'cf2-pill t-' + t[0]}><i />{r.label}</span><span className={'src s-' + (r.source || 'Direct').toLowerCase()}><i />{r.source || 'Direct'}</span><span className="muted">{r.city || ''}{r.place ? ' · ' + r.place : ''}</span></div>
               <Meta r={r} />
-              <footer onClick={(e) => e.stopPropagation()}><a className="cf2-btn ghost sm" href={'tel:+223' + r.phone}><Ic n="phone" /> Appeler</a>{(r.kind === 'panier' || RELANCE(r.label)) && <a className="cf2-btn wa sm" href={relaunch(r)} target="_blank" rel="noopener"><Ic n="chat" /> Relancer</a>}</footer>
+              <footer onClick={(e) => e.stopPropagation()}><a className="cf2-btn ghost sm" href={telHref(r.phone)}><Ic n="phone" /> Appeler</a>{(r.kind === 'panier' || RELANCE(r.label)) && <a className="cf2-btn wa sm" href={relaunch(r)} target="_blank" rel="noopener"><Ic n="chat" /> Relancer</a>}</footer>
             </article>);
         })}</div>
         {shown.length < list.length && <button type="button" className="cf2-more" onClick={() => setPage(page + 1)}>Afficher plus · {list.length - shown.length} restant{list.length - shown.length > 1 ? 's' : ''}</button>}
@@ -280,7 +280,7 @@ function Detail({ r, shop, toast, wa, onClose }: { r: Row; shop: any; toast: (m:
       {r.outcome_note && <p className={'cf2-note t-' + t[0]}>« {r.outcome_note} »</p>}
       <dl className="cf2-dl">{F.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <div className="cf2-da">
-        <a className="cf2-btn ink" href={'tel:+223' + r.phone}><Ic n="phone" /> Appeler</a>
+        <a className="cf2-btn ink" href={telHref(r.phone)}><Ic n="phone" /> Appeler</a>
         {wa && <a className="cf2-btn wa" href={wa} target="_blank" rel="noopener"><Ic n="chat" /> {r.kind === 'panier' || RELANCE(r.label) ? 'Relancer sur WhatsApp' : 'Écrire sur WhatsApp'}</a>}
         <button type="button" className="cf2-btn ghost" onClick={() => copy(r.phone, toast, 'Numéro copié')}><Ic n="copy" /> Copier le numéro</button>
         <button type="button" className="cf2-btn ghost" onClick={() => copy(fiche, toast, 'Fiche copiée')}><Ic n="file" /> Copier la fiche</button>

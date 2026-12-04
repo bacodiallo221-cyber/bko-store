@@ -1,12 +1,12 @@
 {
-  "name": "Zelvo",
+  "name": "Zelvo · Vendeur",
   "short_name": "Zelvo",
   "description": "Commandes, livraisons, factures.",
   "start_url": "/admin",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#0C0C0E",
-  "theme_color": "#0C0C0E",
+  "background_color": "#F4F2EC",
+  "theme_color": "#F4F2EC",
   "lang": "fr",
   "icons": [
     {
@@ -25,5 +25,7 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "/admin",
+  "orientation": "portrait"
 }

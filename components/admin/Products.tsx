@@ -2,7 +2,9 @@
 import { CATEGORY_GROUPS, ALL_CATEGORIES, groupIcon } from '@/lib/categories';
 import { norm } from '@/lib/places';
 import { useCallback, useEffect, useState } from 'react';
-import { sb } from '@/lib/supabase';
+import { country, curLabel, curShort, HOME, money, pageTemplate } from '@/lib/countries';
+import { GuideBox } from './Markets';
+import { sb, shopBase } from '@/lib/supabase';
 import { fmt, errText } from '@/lib/format';
 import { Sheet, copy, uploadFile } from './ui';
 
@@ -46,15 +48,15 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
       {catEdit && <CategoriesSheet shop={shop} cats={cats} toast={toast} onClose={() => setCatEdit(false)} onChanged={load} />}
       {edit && <ProductForm shop={shop} p={edit} all={list || []} cats={cats} onCats={load} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); toast('Produit enregistré'); }} />}
       {reviews && <Reviews shop={shop} p={reviews} toast={toast} onClose={() => setReviews(null)} />}
-      {adLink && <AdLink p={adLink} toast={toast} onClose={() => setAdLink(null)} />}
+      {adLink && <AdLink p={adLink} shop={shop} toast={toast} onClose={() => setAdLink(null)} />}
     </>
   );
 }
 
 const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
-function AdLink({ p, toast, onClose }: any) {
-  const base = location.origin + '/produit/' + p.id;
+function AdLink({ p, shop, toast, onClose }: any) {
+  const base = location.origin + shopBase(shop?.slug) + '/produit/' + p.id;
   const links = [
     ['Meta Ads (Facebook / Instagram)', base + '?utm_source=facebook&utm_medium=paid&utm_campaign=' + slug(p.name)],
     ['TikTok Ads', base + '?utm_source=tiktok&utm_medium=paid&utm_campaign=' + slug(p.name)],
@@ -89,8 +91,19 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     option_label: p.option_label || 'Couleur', options: (p.options || ['Standard']).join(', '), description: p.description || '', images: p.images || [],
     pack2: offer(2), pack3: offer(3), upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
     promo: toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
-    brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'),
+    brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'), home_on: p.home_on ?? true,
   });
+  // Pays de vente : prix, stock et livraison propres à chaque pays ouvert.
+  const [mks, setMks] = useState<any[]>([]); const [pms, setPms] = useState<Record<string, any>>({});
+  useEffect(() => {
+    (async () => {
+      const { data: m } = await sb().from('shop_markets').select('country,currency,city,km_on').eq('shop_id', shop.id).order('created_at');
+      setMks(m || []);
+      if (p.id) { const { data: x } = await sb().from('product_markets').select('*').eq('product_id', p.id);
+        setPms(Object.fromEntries((x || []).map((r: any) => [r.country, { on: r.active, price: String(r.price), compare: r.compare_price ? String(r.compare_price) : '', stock: String(r.stock), delivery: r.delivery }]))); }
+    })();
+  }, [shop.id, p.id]);
+  const pmSet = (cc: string, k: string, v: any) => setPms((x) => ({ ...x, [cc]: { on: true, price: '', compare: '', stock: '', delivery: 'gratuite', ...x[cc], [k]: v } }));
   const [newCat, setNewCat] = useState<string | null>(null);
   async function createCat(preset?: string) {
     const name = (preset || newCat || '').trim(); if (name.length < 2) return;
@@ -154,7 +167,8 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
       upsell_product_id: f.upsell || null, upsell_discount: Number(f.discount) || 0, active: !!f.active,
       promo_ends_at: f.promo ? new Date(f.promo).toISOString() : null, category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean,
       closer_brief: f.brief.trim() || null, closer_pitch: f.pitch.trim() || null,
-      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8) };
+      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on };
+    for (const m of mks) { const x = pms[m.country]; if (x?.on && !(Number(x.price) > 0)) return setErr('Indiquez le prix pour ' + country(m.country).name + '.'); }
     setBusy(true);
     const res = p.id ? await sb().from('products').update(row).eq('id', p.id).select().single() : await sb().from('products').insert(row).select().single();
     if (res.error) { setBusy(false); return setErr(errText(res.error)); }
@@ -162,6 +176,10 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     await sb().from('product_offers').delete().eq('product_id', id);
     const offers = [[2, f.pack2], [3, f.pack3]].filter(([, v]) => Number(v) > 0).map(([q, v], i) => ({ product_id: id, quantity: q, bundle_price: Number(v), free_shipping: true, highlight: i === 0 }));
     if (offers.length) { const o = await sb().from('product_offers').insert(offers); if (o.error) { setBusy(false); return setErr(errText(o.error)); } }
+    const rows = mks.filter((m) => pms[m.country]).map((m) => { const x = pms[m.country]; return { product_id: id, shop_id: shop.id, country: m.country,
+      price: Number(x.price) || 1, compare_price: Number(x.compare) > Number(x.price) ? Number(x.compare) : null, stock: Math.max(0, Number(x.stock) || 0),
+      delivery: x.delivery === 'km' ? 'km' : 'gratuite', active: !!x.on && Number(x.price) > 0 }; });
+    if (rows.length) { const r = await sb().from('product_markets').upsert(rows); if (r.error) { setBusy(false); return setErr(errText(r.error)); } }
     setBusy(false); onSaved();
   }
 
@@ -241,6 +259,24 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
         <div className="field"><label htmlFor="cpi">Ce que le closeur peut dire pour convaincre</label><textarea id="cpi" rows={6} maxLength={4000} value={f.pitch} onChange={set('pitch')} placeholder={'Phrases simples, une par ligne. Ex. :\n« Vous l’essayez devant le livreur, vous payez seulement s’il vous plaît. »\nC’est trop cher ? → « Le pack de 2 revient à … »'} />
           {(shop.has_ai ?? true) && <button type="button" className="link" disabled={aiPitch} onClick={writePitch}>{aiPitch ? 'Rédaction en cours…' : '✨ Rédiger avec l’IA (explication, arguments et réponses aux objections)'}</button>}</div>
         <div className="field"><label htmlFor="cv">Vidéos du produit (un lien par ligne)</label><textarea id="cv" rows={3} value={f.videos} onChange={set('videos')} placeholder={'https://www.tiktok.com/@…/video/…\nhttps://youtu.be/…\nhttps://www.facebook.com/…/videos/…'} /></div>
+        <p className="kicker" style={{ marginTop: 22 }}>6 · Pays de vente</p>
+        <label className="check"><input type="checkbox" checked={f.home_on} onChange={set('home_on')} /><span>{country(shop.country_code || HOME).flag} Vendu au {country(shop.country_code || HOME).name} (prix et stock ci-dessus)</span></label>
+        {!mks.length ? <p className="muted" style={{ fontSize: 13 }}>Pour vendre ce produit dans un autre pays d’Afrique, ouvrez d’abord le pays dans « Pays et marchés ».</p>
+          : mks.map((m) => { const c = country(m.country); const x = pms[m.country] || {}; return <div key={m.country} className={'pf-mk' + (x.on ? ' on' : '')}>
+            <label className="check"><input type="checkbox" checked={!!x.on} onChange={(e) => pmSet(m.country, 'on', e.target.checked)} /><span>{c.flag} Vendu au {c.name} · {curLabel(m.currency)}</span></label>
+            {x.on && <>
+              <div className="pf-mk-g">
+                <div className="field"><label>Prix ({curShort(m.currency)})</label><input inputMode="numeric" value={x.price || ''} onChange={(e) => pmSet(m.country, 'price', e.target.value.replace(/\D/g, ''))} /></div>
+                <div className="field"><label>Prix barré</label><input inputMode="numeric" value={x.compare || ''} onChange={(e) => pmSet(m.country, 'compare', e.target.value.replace(/\D/g, ''))} /></div>
+                <div className="field"><label>Stock sur place</label><input inputMode="numeric" value={x.stock || ''} onChange={(e) => pmSet(m.country, 'stock', e.target.value.replace(/\D/g, ''))} /></div>
+                <div className="field"><label>Livraison</label><select value={x.delivery || 'gratuite'} onChange={(e) => pmSet(m.country, 'delivery', e.target.value)}>
+                  <option value="gratuite">Gratuite (incluse dans le prix)</option><option value="km">Au kilomètre{m.km_on ? '' : ' (si le closeur l’active)'}</option></select></div>
+              </div>
+              <p className="muted" style={{ fontSize: 12.5, margin: '2px 0 6px' }}>{x.delivery === 'km' ? 'Le client paie la livraison selon la distance (si le closeur a activé le kilométrage).' : 'Livraison gratuite pour le client : comptez-la dans votre prix. Le closeur paie le livreur en espèces.'}</p>
+              <div className="ow-row"><button type="button" className="btn sm" onClick={() => setF({ ...f, description: (f.description.trim() ? f.description.trim() + '\n\n' : '') + pageTemplate(m.country, f.name || 'Votre produit', money(Number(x.price) || 0, m.currency)) })}>📝 Modèle de page {c.name}</button></div>
+              <GuideBox code={m.country} />
+            </>}
+          </div>; })}
         <label className="check"><input type="checkbox" checked={f.active} onChange={set('active')} /><span>Visible dans la boutique</span></label>
         {err && <p className="err" role="alert">{err}</p>}
         <div style={{ marginTop: 14, position: 'sticky', bottom: 0, background: 'var(--surface)', paddingBlock: 8 }}><button className="btn primary wide" disabled={busy || !!up}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>

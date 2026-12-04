@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { country } from '@/lib/countries';
 import { sb } from '@/lib/supabase';
 import { fmt, num, errText } from '@/lib/format';
 import { Sheet } from './ui';
@@ -25,17 +26,19 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 export default function Dashboard({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [p, setP] = useState('7d'); const [range, setRange] = useState<[string, string]>(preset('7d'));
   const [d, setD] = useState<any>(null); const [prev, setPrev] = useState<any>(null);
+  const [cc, setCc] = useState(''); const [mks, setMks] = useState<string[]>([]);
+  useEffect(() => { sb().from('shop_markets').select('country').eq('shop_id', shop.id).then(({ data }: any) => setMks((data || []).map((x: any) => x.country))); }, [shop.id]);
   const [integ, setInteg] = useState<any>(null); const [syncing, setSyncing] = useState(false); const [spend, setSpend] = useState<any>(null);
 
   const load = useCallback(async () => {
     const [from, to] = range; const len = daysBetween(from, to);
     const [a, b] = await Promise.all([
-      sb().rpc('dashboard', { p_shop: shop.id, p_from: from, p_to: to }),
-      p === 'all' ? Promise.resolve({ data: null }) : sb().rpc('dashboard', { p_shop: shop.id, p_from: addDays(from, -len), p_to: addDays(from, -1) }),
+      sb().rpc('dashboard', { p_shop: shop.id, p_from: from, p_to: to, p_country: cc || null }),
+      p === 'all' ? Promise.resolve({ data: null }) : sb().rpc('dashboard', { p_shop: shop.id, p_from: addDays(from, -len), p_to: addDays(from, -1), p_country: cc || null }),
     ]);
     if (a.error) return toast(errText(a.error));
     setD(a.data); setPrev(b.data);
-  }, [range, p, shop.id, toast]);
+  }, [range, p, shop.id, toast, cc]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { sb().from('shop_integrations').select('meta_account,last_sync_at,last_sync_note').eq('shop_id', shop.id).maybeSingle().then(({ data }: any) => setInteg(data)); }, [shop.id]);
 
@@ -68,6 +71,7 @@ export default function Dashboard({ shop, toast }: { shop: any; toast: (m: strin
     <>
       <div className="toolbar" style={{ alignItems: 'flex-end' }}>
         <div className="chips">{PRESETS.map(([key, l]) => <button key={key} type="button" className={'chip' + (p === key ? ' on' : '')} onClick={() => { setP(key); setRange(preset(key)); }}>{l}</button>)}</div>
+        {mks.length > 0 && <div className="chips">{['', shop.country_code || 'ML', ...mks].map((c) => <button key={c || 'all'} type="button" className={'chip' + (cc === c ? ' on' : '')} onClick={() => setCc(c)}>{c ? country(c).flag + ' ' + country(c).name : '🌍 Tous les pays'}</button>)}</div>}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <input type="date" className="blockin" style={{ width: 'auto' }} value={range[0]} max={range[1]} onChange={(e) => { setP('custom'); setRange([e.target.value, range[1]]); }} aria-label="Du" />
           <span className="muted">→</span>

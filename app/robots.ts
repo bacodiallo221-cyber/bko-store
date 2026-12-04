@@ -1,4 +1,6 @@
 import type { MetadataRoute } from 'next';
+import { siteUrl } from '@/lib/store';
+export const dynamic = 'force-dynamic';
 export default function robots(): MetadataRoute.Robots {
-  return { rules: [{ userAgent: '*', allow: '/', disallow: ['/admin', '/livreur', '/api', '/auth'] }], sitemap: (process.env.NEXT_PUBLIC_SITE_URL || 'https://bko-store.vercel.app') + '/sitemap.xml' };
+  return { rules: [{ userAgent: '*', allow: '/', disallow: ['/admin', '/livreur', '/api', '/auth'] }], sitemap: siteUrl() + '/sitemap.xml' };
 }

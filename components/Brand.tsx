@@ -1,5 +1,6 @@
 'use client';
 import { useEffect } from 'react';
+import { themeOf, themeCss, themeFontHref } from '@/lib/themes';
 
 // Logo Zelvo : carré plein, Z découpé, point citron.
 export function ZMark({ size = 28 }: { size?: number }) {
@@ -47,4 +48,18 @@ export function ThemeButton() {
 export function ShopAccent({ color }: { color?: string }) {
   const c = /^#[0-9A-Fa-f]{6}$/.test(color || '') ? color : '#169B45';
   return <style>{`:root:root:root{--brand:${c};--brand-t:${c};--brand-ink:#fff;--cta:${c};--cta-ink:#fff}`}</style>;
+}
+
+// Thème complet de la vitrine (couleurs, polices, coins). Remplace ShopAccent sur la vitrine.
+export function ShopTheme({ theme, color }: { theme?: string | null; color?: string | null }) {
+  const t = themeOf(theme);
+  const c = /^#[0-9A-Fa-f]{6}$/.test(color || '') ? (color as string) : t.accent;
+  const href = themeFontHref(t);
+  useEffect(() => {
+    if (t.id === 'classique') return;
+    // Le mode est fixé par le thème : icône et barre du téléphone suivent.
+    document.documentElement.setAttribute('data-mode', t.dark ? 'dark' : 'light');
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', t.bg);
+  }, [t.id, t.dark, t.bg]);
+  return <>{href && <link rel="stylesheet" href={href} />}<style dangerouslySetInnerHTML={{ __html: themeCss(t, c) }} /></>;
 }

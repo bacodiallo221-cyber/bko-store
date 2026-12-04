@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num } from '@/lib/format';
-import { waLink, smsLink } from '@/lib/phone';
+import { waLink, smsLink, telHref } from '@/lib/phone';
 
 // Page du délégué : une seule livraison, confiée par un livreur de la boutique avec un lien.
 // Il donne son nom et sa position, prévient le client, livre, puis indique le résultat. Ensuite la page se ferme.
@@ -66,7 +66,7 @@ export default function DelegateApp({ token }: { token: string }) {
         <p className="lv-prod">{items(v.items)}</p>
         {v.km && <p className="lv-earn">Trajet estimé : <b>{String(v.km).replace('.', ',')} km</b> depuis votre position</p>}
         <div className={'lv-step' + (told ? ' done' : '')}><b>1. Prévenez le client du changement de livreur</b>{wa && <a className="lv-btn wa" href={wa} target="_blank" rel="noopener" onClick={() => { log('whatsapp'); setTold(true); }}>{told ? '✓ Message envoyé' : 'Envoyer sur WhatsApp'}</a>}{sms && <a className="lv-btn ghost" href={sms} onClick={() => { log('whatsapp'); setTold(true); }}>Pas de WhatsApp ? Envoyer par SMS</a>}<span className="lv-mute sm">Sans réponse, appelez-le.</span></div>
-        <div className="lv-acts"><a className="lv-btn acc" href={'tel:+223' + v.customer_phone} onClick={() => { log('appel'); setTold(true); }}>📞 Appeler</a><a className="lv-btn ghost" href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(dest)} target="_blank" rel="noopener">🧭 Itinéraire</a></div>
+        <div className="lv-acts"><a className="lv-btn acc" href={telHref(v.customer_phone)} onClick={() => { log('appel'); setTold(true); }}>📞 Appeler</a><a className="lv-btn ghost" href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(dest)} target="_blank" rel="noopener">🧭 Itinéraire</a></div>
         <div className="lv-res">
           <button type="button" className="ok big" disabled={busy} onClick={() => setAsk('livree')}>✓ Livré et encaissé</button>
           <button type="button" disabled={busy} onClick={() => result('injoignable')}>Injoignable</button>
