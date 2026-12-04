@@ -1,4 +1,5 @@
 'use client';
+import { useShop } from '@/lib/shopctx';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fmt, num } from '@/lib/format';
@@ -6,6 +7,7 @@ import { fmt, num } from '@/lib/format';
 // Grand bandeau d'accueil : l'accroche de la boutique, puis les produits en photo.
 // Change seul toutes les 5 s, se touche à gauche/droite ou se glisse au doigt.
 export function HeroSlider({ items, shop }: { items: any[]; shop: any }) {
+  const { base: B } = useShop();
   const slides = [null, ...items]; const n = slides.length;
   const [i, setI] = useState(0); const [tick, setTick] = useState(0); const pause = useRef(false); const sx = useRef<number | null>(null);
   useEffect(() => { const t = setInterval(() => { if (!pause.current && !document.hidden) setI((x) => (x + 1) % n); }, 5000); return () => clearInterval(t); }, [n, tick]);
@@ -24,12 +26,12 @@ export function HeroSlider({ items, shop }: { items: any[]; shop: any }) {
       {n > 1 && <><button type="button" className="z-nx l" aria-label="Précédent" onClick={() => go(i - 1)} /><button type="button" className="z-nx r" aria-label="Suivant" onClick={() => go(i + 1)} /></>}
       <div className="z-tx" key={i}>{(() => {
         const p = slides[i];
-        if (!p) return <><span className="kicker z-k">{shop?.name || 'Votre boutique'} · Bamako</span><h1>Commandez.<br />On livre.<br /><em>Vous payez à la porte.</em></h1>
-          <p>Des produits utiles, livrés en {promise} à Bamako. Rien à payer avant d’avoir le colis en main.</p><Link href="/produits" className="btn z-w">Découvrir les produits →</Link></>;
+        if (!p) return <><span className="kicker z-k">{shop?.name || 'Votre boutique'} · {shop?.city_label || 'Bamako'}</span><h1>Commandez.<br />On livre.<br /><em>Vous payez à la porte.</em></h1>
+          <p>Des produits utiles, livrés {shop?.market ? 'rapidement' : 'en ' + promise} à {shop?.city_label || 'Bamako'}. Rien à payer avant d’avoir le colis en main.</p><Link href={B + '/produits'} className="btn z-w">Découvrir les produits →</Link></>;
         const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
         return <><span className="z-tag">{off >= 5 ? '−' + off + ' % aujourd’hui' : 'Nouveau'}</span><h1>{p.name}</h1>{p.tagline && <p>{p.tagline}</p>}
-          <div className="z-pr"><b>{fmt(p.price)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}</div>
-          <Link href={'/produit/' + p.id} className="btn z-w">Commander · payer à la livraison →</Link></>;
+          <div className="z-pr"><b>{fmt(p.price, p.cur)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}</div>
+          <Link href={B + '/produit/' + p.id} className="btn z-w">Commander · payer à la livraison →</Link></>;
       })()}</div>
     </section>
   );
@@ -37,10 +39,12 @@ export function HeroSlider({ items, shop }: { items: any[]; shop: any }) {
 
 // Les 4 promesses sous la photo : les chiffres comptent à l'arrivée à l'écran.
 export function Promises({ shop }: { shop: any }) {
-  const r = useRef<HTMLDivElement>(null); const [k, setK] = useState(0);
+  // Les vrais chiffres sont dans la page dès le départ (moteurs de recherche, téléphones lents) ; l'animation part de 0 seulement à l'écran.
+  const r = useRef<HTMLDivElement>(null); const [k, setK] = useState(1);
   useEffect(() => {
     const el = r.current; if (!el) return;
-    if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) { setK(1); return; }
+    if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    setK(0);
     const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); const t0 = performance.now();
       const step = (t: number) => { const x = Math.min(1, (t - t0) / 1100); setK(1 - Math.pow(1 - x, 3)); if (x < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }, { threshold: 0.3 });
     io.observe(el); return () => io.disconnect();
@@ -49,10 +53,10 @@ export function Promises({ shop }: { shop: any }) {
   const h = Number(String(shop?.delivery_promise || '24').match(/\d+/g)?.slice(-1)[0]) || 24;
   return (
     <div className={'z-prom' + (k > 0 ? ' in' : '')} ref={r}>
-      <div><b><span className="n">0</span> F avant livraison</b><span>Vous payez en main propre, au livreur.</span></div>
-      <div><b>Livré en moins de {c(h)} h</b><span>Chez vous, partout à Bamako.</span></div>
+      <div><b><span className="n">0</span> {shop?.market && shop?.cur && !['XOF', 'XAF'].includes(shop.cur) ? shop.cur : 'F'} avant livraison</b><span>Vous payez en main propre, au livreur.</span></div>
+      <div><b>{shop?.market ? 'Livré chez vous' : <>Livré en moins de {c(h)} h</>}</b><span>Partout à {shop?.city_label || 'Bamako'}.</span></div>
       <div><b>Ouvrez, vérifiez</b><span>Le colis ne vous plaît pas ? Vous ne payez pas.</span></div>
-      <div><b>Tout le Mali en {c(48)} h</b><span>Envoi par car, retrait à la gare.</span></div>
+      {shop?.market ? <div><b>Autres villes</b><span>Envoi du colis : détails donnés à l’appel.</span></div> : <div><b>Tout le Mali en {c(48)} h</b><span>Envoi par car, retrait à la gare.</span></div>}
     </div>
   );
 }
@@ -71,6 +75,7 @@ export function FilterGrid({ products, categories, loyalty = 0, start = '' }: { 
 
 // Petite bulle « vient d'être commandé », uniquement à partir des vraies commandes des 3 derniers jours.
 export function RecentToast({ recent, products }: { recent: any[]; products: any[] }) {
+  const { base: B } = useShop();
   const items = (recent || []).map((r) => ({ ...r, p: products.find((p) => p.id === r.product_id) })).filter((r) => r.p && r.place);
   const [k, setK] = useState(-1);
   useEffect(() => {
@@ -83,7 +88,7 @@ export function RecentToast({ recent, products }: { recent: any[]; products: any
   const r = items[Math.max(0, k)]; const m = Math.max(1, Math.round((Date.now() - +new Date(r.at)) / 60000));
   const ago = m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.round(m / 60) + ' h' : 'il y a ' + Math.round(m / 1440) + ' j';
   return (
-    <Link href={'/produit/' + r.p.id} className={'z-toast' + (k >= 0 ? ' on' : '')} aria-live="polite" tabIndex={k >= 0 ? 0 : -1}>
+    <Link href={B + '/produit/' + r.p.id} className={'z-toast' + (k >= 0 ? ' on' : '')} aria-live="polite" tabIndex={k >= 0 ? 0 : -1}>
       {r.p.images?.[0] && <img src={r.p.images[0]} alt="" />}<span><b>{r.p.name}</b>Commandé à {r.place} · {ago}</span>
     </Link>
   );
@@ -103,18 +108,19 @@ export function Reveal({ children, className = '', as: Tag = 'div' as any, delay
 
 // Carte produit : 2e photo au survol, badge, prix en gras.
 export function ProductCard({ p, i = 0, loyalty = 0 }: { p: any; i?: number; loyalty?: number }) {
+  const { base: B } = useShop();
   const out = p.stock <= 0; const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
   const isNew = p.created_at && Date.now() - +new Date(p.created_at) < 14 * 864e5;
   return (
     <Reveal as="div" delay={(i % 4) * 70} className="pc-wrap">
-      <Link href={'/produit/' + p.id} className={'pc' + (out ? ' out' : '')} aria-disabled={out}>
+      <Link href={B + '/produit/' + p.id} className={'pc' + (out ? ' out' : '')} aria-disabled={out}>
         <span className="pc-img">
           {p.images?.[0] ? <><img src={p.images[0]} alt="" loading="lazy" />{p.images[1] && <img className="pc-2" src={p.images[1]} alt="" loading="lazy" />}</> : <span className="pc-ph">{p.name.slice(0, 2).toUpperCase()}</span>}
           <span className="pc-tags">{out ? <span className="tag out">Épuisé</span> : <>{off >= 5 && <span className="tag off">−{off} %</span>}{isNew && <span className="tag new">Nouveau</span>}{p.stock <= 5 && <span className="tag low">Plus que {p.stock}</span>}</>}</span>
           {!out && <span className="pc-quick">Commander →</span>}
         </span>
         <span className="pc-n">{p.name}</span>
-        <span className="pc-p">{fmt(p.price)}{p.compare_price && <s>{num(p.compare_price)}</s>}</span>
+        <span className="pc-p">{fmt(p.price, p.cur)}{p.compare_price && <s>{num(p.compare_price)}</s>}</span>
         {loyalty > 0 && isNew && !out && <span className="pc-loy">Déjà client : −{loyalty} %</span>}
         <span className="z-add">{out ? 'Épuisé' : 'Commander'}</span>
       </Link>

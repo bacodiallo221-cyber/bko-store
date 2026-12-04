@@ -1,22 +1,24 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { sb, SHOP_SLUG } from '@/lib/supabase';
-import { mlPhone } from '@/lib/phone';
+import { sb } from '@/lib/supabase';
+import { useShop } from '@/lib/shopctx';
+import { anyPhoneInput } from '@/lib/phone';
 import { fmt } from '@/lib/format';
 
 const STEP: Record<string, number> = { a_appeler: 0, pas_reponse: 0, a_rappeler: 0, confirmee: 1, en_route: 2, livree: 3 };
 
 function Track() {
+  const { slug: SLUG } = useShop();
   const qs = useSearchParams();
   const [num, setNum] = useState(qs.get('n') || ''); const [phone, setPhone] = useState('');
   const [res, setRes] = useState<any>(null); const [msg, setMsg] = useState('');
   useEffect(() => { if (qs.get('n')) document.getElementById('t-phone')?.focus(); }, [qs]);
   async function go(e: React.FormEvent) {
     e.preventDefault(); setMsg(''); setRes(null);
-    const ph = mlPhone(phone);
-    if (!/^\d{3,6}$/.test(num.trim()) || !ph.ok) { setMsg('Entrez le n° de commande et le téléphone utilisé pour commander.'); return; }
-    const { data, error } = await sb().rpc('track_order', { p_slug: SHOP_SLUG, p_number: Number(num), p_phone: ph.digits });
+    const ph = anyPhoneInput(phone);
+    if (!/^\d{1,6}$/.test(num.trim()) || !ph) { setMsg('Entrez le n° de commande et le téléphone utilisé pour commander (hors du Mali : avec l’indicatif, ex. +221…).'); return; }
+    const { data, error } = await sb().rpc('track_order', { p_slug: SLUG, p_number: Number(num), p_phone: ph });
     if (error || !data) { setMsg('Aucune commande trouvée avec ces informations.'); return; }
     setRes(data);
   }

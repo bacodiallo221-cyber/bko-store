@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num, enLettres } from '@/lib/format';
-import { fmtPhone } from '@/lib/phone';
+import { fmtPhone, showPhone } from '@/lib/phone';
 import { accountText, frDate } from '@/lib/payout';
 
 // Reçu de paiement d'un closeur : visible par la boutique et par le closeur concerné. Imprimable en PDF.
@@ -34,11 +34,11 @@ export function ReceiptPaper({ d }: { d: any }) {
       <header className="pp-top">
         <div>
           {s.logo_url ? <img src={s.logo_url} alt={s.name} className="pp-logo" /> : <div className="pp-name">{s.name}</div>}
-          <div className="pp-addr">{s.legal_name && <div>{s.legal_name}</div>}{s.address && <div>{s.address}</div>}{s.whatsapp && <div>+223 {fmtPhone(s.whatsapp)}</div>}{s.email && <div>{s.email}</div>}</div>
+          <div className="pp-addr">{s.legal_name && <div>{s.legal_name}</div>}{s.address && <div>{s.address}</div>}{s.whatsapp && <div>{showPhone(s.whatsapp)}</div>}{s.email && <div>{s.email}</div>}</div>
         </div>
         <div className="pp-meta"><h1>REÇU DE PAIEMENT</h1><div>N° {p.number || '—'}</div><div>{frDate(p.paid_at)}</div></div>
       </header>
-      <section className="pp-client"><span>Payé à</span><strong>{d.closer.name}</strong>{d.closer.phone && <div>+223 {fmtPhone(d.closer.phone)}</div>}<div>Closeur · {s.name}</div></section>
+      <section className="pp-client"><span>Payé à</span><strong>{d.closer.name}</strong>{d.closer.phone && <div>{showPhone(d.closer.phone)}</div>}<div>Closeur · {s.name}</div></section>
       <table className="pp-table">
         <thead><tr><th>Commande</th><th>Client</th><th className="r">Date</th><th className="r">Montant</th></tr></thead>
         <tbody>{(d.lines || []).map((l: any) => <tr key={l.number}><td>n° {l.number}</td><td>{l.customer}</td><td className="r">{l.day ? new Date(l.day).toLocaleDateString('fr-FR') : ''}</td><td className="r">{num(l.amount)}</td></tr>)}</tbody>
