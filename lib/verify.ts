@@ -58,7 +58,12 @@ export function aiCode(m: string) {
   const t = m.toLowerCase();
   if (m === 'AI_TIMEOUT') return 'AI_TIMEOUT';
   if (/api key not valid|api_key_invalid|invalid api key|permission_denied|unauthenticated/.test(t)) return 'GEMINI_KEY_INVALID';
-  if (/quota|resource_exhausted|rate limit|too many requests/.test(t)) return 'GEMINI_QUOTA';
+  if (/quota|resource_exhausted|rate limit|too many requests/.test(t)) {
+    // « limit: 0 » = cette fonction n'est pas incluse dans l'offre gratuite de ce compte.
+    if (/limit:\s*0\b/.test(t)) return 'GEMINI_NO_FREE';
+    if (/per ?minute|perminute|per_minute|rpm/.test(t)) return 'GEMINI_QUOTA_MIN';
+    return 'GEMINI_QUOTA';
+  }
   if (/billing|free tier is not available|not available in your country|user location/.test(t)) return 'GEMINI_BILLING';
   if (/overloaded|unavailable|503|internal/.test(t)) return 'GEMINI_BUSY';
   return 'AI_ERROR';
