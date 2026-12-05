@@ -10,6 +10,8 @@ type Prod = { id?: string; name: string; price: string; old: string; badge: stri
 const AI_STYLES: [string, string, string][] = [['promo', 'Promo choc', '4:5'], ['prestige', 'Prestige', '4:5'], ['lifestyle', 'Lifestyle (personne)', '4:5'], ['story', 'Story TikTok', '9:16'], ['scene', 'Mise en scène sans texte', '4:5'], ['packshot', 'Détourage fond blanc', '1:1']];
 const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini (bouton « Clés IA »).', NO_PEXELS_KEY: 'Ajoutez votre clé Pexels (bouton « Clés IA »).', BAD_IMAGE: 'Choisissez d’abord une photo du produit.', NO_IMAGE: 'L’IA n’a pas pu créer cette image. Réessayez ou changez de style.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NOT_CONNECTED: 'Ajoutez vos clés IA (bouton « Clés IA »).',
   GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey et recollez-la (bouton « Clés IA »).',
+  GEMINI_QUOTA_MIN: 'Trop de demandes à Gemini en une minute (limite gratuite). Attendez 1 à 2 minutes puis réessayez.',
+  GEMINI_NO_FREE: 'Votre compte Google gratuit n’a pas accès à cette fonction de Gemini (quota gratuit à 0). Activez la facturation sur aistudio.google.com → « Get API key » → « Set up billing ». Les premiers usages restent très peu chers.',
   GEMINI_QUOTA: 'Quota gratuit de Gemini atteint. Réessayez plus tard, ou activez la facturation sur aistudio.google.com.',
   GEMINI_BILLING: 'La création d’images de Gemini demande la facturation activée sur votre compte Google (aistudio.google.com → Billing).',
   GEMINI_BUSY: 'Gemini est surchargé en ce moment. Réessayez dans quelques minutes.', AI_TIMEOUT: 'L’IA a mis trop de temps. Réessayez.' };
@@ -20,7 +22,7 @@ async function api(body: any) {
   const { data } = await sb().auth.getSession();
   const r = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: 'AI_ERROR' }));
-  if (!r.ok || j.error) { if (j.error === 'AI_ERROR' && j.detail) throw new Error('Gemini : ' + j.detail); throw new Error(ERR[j.error] || j.detail || 'Erreur'); }
+  if (!r.ok || j.error) { if (j.error === 'AI_ERROR' && j.detail) throw new Error('Gemini : ' + j.detail); throw new Error((ERR[j.error] || j.detail || 'Erreur') + (/^GEMINI_(QUOTA|NO_FREE|BILLING)/.test(j.error || '') && j.detail ? ' — Google : « ' + String(j.detail).slice(0, 160) + ' »' : '')); }
   return j;
 }
 // Photo réduite (≤ 1024 px) pour l'envoyer à l'IA
