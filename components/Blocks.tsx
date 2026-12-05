@@ -9,7 +9,12 @@ export default function Blocks({ blocks }: { blocks: any[] }) {
     <div className="blocks">
       {blocks.map((b, i) => {
         if (b.type === 'title') return <h2 key={i} className="b-title">{b.text}</h2>;
-        if (b.type === 'text') return <div key={i} className="b-text">{String(b.text || '').split(/\n\s*\n/).map((p: string, k: number) => <p key={k}>{p}</p>)}</div>;
+        if (b.type === 'text') return <div key={i} className="b-text">{String(b.text || '').split(/\n\s*\n/).map((p: string, k: number) => {
+          // Plusieurs lignes courtes à la suite = une liste de points (avant, elles se collaient en une seule phrase).
+          const lines = p.split('\n').map((x) => x.replace(/^\s*[-•*✓✔]\s*/, '').trim()).filter(Boolean);
+          if (lines.length >= 2 && lines.every((x) => x.length <= 140)) return <ul key={k} className="b-benefits">{lines.map((x, j) => <li key={j}>{x}</li>)}</ul>;
+          return <p key={k}>{p}</p>;
+        })}</div>;
         if (b.type === 'image') return <figure key={i} className="b-media"><img src={b.url} alt={b.caption || ''} loading="lazy" />{b.caption && <figcaption>{b.caption}</figcaption>}</figure>;
         if (b.type === 'video') {
           const id = yt(b.url);
