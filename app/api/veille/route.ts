@@ -2,14 +2,13 @@
 // Gemini avec la recherche Google (sources citées). La clé reste côté serveur et n'est lue qu'avec la session du vendeur.
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { geminiCall, textOf } from '@/lib/gemini';
 import { checkLinks as checkLinksRaw, stamp, proofsOk, reliab, margin, phoneOk, aiCode } from '@/lib/verify';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
-const MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
-const G = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta/models/'; // GEMINI_BASE : seulement pour les tests
 
 const clean = (s: any, n = 300) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const err = (code: string, status = 400, detail = '') => NextResponse.json({ error: code, detail }, { status });
@@ -23,15 +22,10 @@ async function ask(key: string, prompt: string, opts: { search?: boolean; url?: 
   if (left() < 8000) throw new Error('AI_TIMEOUT');
   const tools: any[] = []; if (opts.search !== false) tools.push({ google_search: {} }); if (opts.url) tools.push({ url_context: {} });
   const parts: any[] = opts.image ? [opts.image, { text: prompt }] : [{ text: prompt }];
-  const r = await fetch(G + MODEL + ':generateContent', {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, cache: 'no-store',
-    body: JSON.stringify({ contents: [{ role: 'user', parts }], tools, generationConfig: { temperature: 0.4 } }),
-    signal: AbortSignal.timeout(Math.max(5000, left() - 4000)),
-  }).catch((e) => { throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'AI_TIMEOUT' : 'Gemini injoignable : ' + (e?.message || '')); });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.error?.message || 'Erreur Gemini ' + r.status);
+  const { json: j } = await geminiCall('text', key, { contents: [{ role: 'user', parts }], tools }, AbortSignal.timeout(Math.max(5000, left() - 4000)))
+    .catch((e) => { throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'AI_TIMEOUT' : e?.message || 'Gemini injoignable'); });
   const c = j.candidates?.[0] || {};
-  const text = (c.content?.parts || []).map((x: any) => x.text || '').join('');
+  const text = textOf(j);
   const sources: Src[] = (c.groundingMetadata?.groundingChunks || []).map((g: any) => g.web).filter((w: any) => w?.uri).map((w: any) => ({ title: clean(w.title, 120), url: String(w.uri) }));
   try { return { data: parseJSON(text), sources }; }
   catch (e) { if (opts.retry === false || left() < 20000) throw e; return ask(key, prompt + '\nATTENTION : ta réponse précédente n\'était pas un JSON valide. Réponds uniquement avec le JSON.', { ...opts, retry: false }); }
