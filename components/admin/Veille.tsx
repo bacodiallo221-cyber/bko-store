@@ -8,8 +8,8 @@ import { FW_MALI } from '@/lib/forwarders';
 // Veille produits : radar des tendances (ce qui se vend en ce moment) + dossier produit 360° (marché par pays,
 // concurrence locale, fournisseurs Alibaba, transport, prix de revient, pub, plan d'action) + carnet des transitaires.
 
-type Item = { id: string; kind: 'radar' | 'dossier'; name: string; zone: string | null; country: string | null; score: number | null; status: string; saved: boolean; data: any; sources: { title: string; url: string }[]; created_at: string; updated_at: string };
-type Fw = { id?: string; name: string; country: string; city?: string | null; phone?: string | null; whatsapp?: string | null; email?: string | null; website?: string | null; china_office?: string | null; air_kg?: number | null; sea_cbm?: number | null; air_days?: string | null; sea_days?: string | null; sensitive?: boolean; door?: boolean; rating?: number | null; verified?: boolean; source?: string | null; notes?: string | null; seniority?: string | null; base?: string | null };
+type Item = { id: string; kind: 'radar' | 'dossier' | 'question'; name: string; zone: string | null; country: string | null; score: number | null; status: string; saved: boolean; data: any; sources: { title: string; url: string }[]; created_at: string; updated_at: string };
+type Fw = { id?: string; name: string; country: string; city?: string | null; phone?: string | null; whatsapp?: string | null; email?: string | null; website?: string | null; china_office?: string | null; air_kg?: number | null; sea_cbm?: number | null; air_days?: string | null; sea_days?: string | null; sensitive?: boolean; door?: boolean; rating?: number | null; verified?: boolean; source?: string | null; notes?: string | null; seniority?: string | null; base?: string | null; checks?: { phone: boolean; whatsapp: boolean; site: string | null; source: string | null }; trust?: string };
 
 export const ZONES: { k: string; l: string; c: [string, string, string?][] }[] = [
   { k: 'fr', l: 'Afrique francophone', c: [['Mali', 'ML'], ['Côte d’Ivoire', 'CI', 'jumia.ci'], ['Sénégal', 'SN', 'jumia.sn'], ['Burkina Faso', 'BF'], ['Guinée', 'GN'], ['Niger', 'NE'], ['Cameroun', 'CM'], ['Bénin', 'BJ'], ['Togo', 'TG'], ['Gabon', 'GA'], ['RD Congo', 'CD'], ['Maroc', 'MA', 'jumia.ma'], ['Tunisie', 'TN', 'jumia.com.tn']] },
@@ -20,13 +20,23 @@ export const ZONES: { k: string; l: string; c: [string, string, string?][] }[] =
 const ALLC = ZONES.flatMap((z) => z.c.map((c) => ({ name: c[0], iso: c[1], jumia: c[2], zone: z.l })));
 const CATS = ['Toutes', 'Maison et rangement', 'Cuisine', 'Beauté et soins', 'Bien-être et sport', 'Électronique et gadgets', 'Téléphone et accessoires', 'Auto et moto', 'Bébé et enfants', 'Mode et accessoires', 'Outils et bricolage', 'Bureau et école', 'Énergie solaire', 'Animaux'];
 const STATUS: [string, string, string][] = [['nouveau', 'Nouveau', 'mute'], ['suivi', 'Suivi', 'info'], ['go', 'Go', 'ok'], ['test', 'En test', 'vio'], ['gagnant', 'Gagnant', 'ok'], ['abandonne', 'Abandonné', 'bad']];
-const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.' };
+const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.', NO_QUESTION: 'Écrivez une question un peu plus précise.',
+  GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey (« Create API key ») et recollez-la ici.',
+  GEMINI_QUOTA: 'Quota gratuit de Gemini atteint. Réessayez dans une heure ou demain, ou activez la facturation sur aistudio.google.com.',
+  GEMINI_BILLING: 'Votre compte Google n’a pas accès à cette fonction de Gemini. Sur aistudio.google.com, ouvrez « Billing » et activez la facturation (le gratuit reste gratuit tant que vous restez sous les limites).',
+  GEMINI_BUSY: 'Gemini est surchargé en ce moment. Réessayez dans quelques minutes.',
+  AI_TIMEOUT: 'La recherche a pris trop de temps. Réessayez en choisissant une catégorie précise (plus rapide).',
+  TIMEOUT: 'Le serveur a mis trop de temps à répondre. Réessayez en choisissant une catégorie précise.' };
 
 async function api(body: any) {
   const { data } = await sb().auth.getSession();
   const r = await fetch('/api/veille', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({ error: 'AI_ERROR' }));
-  if (!r.ok || j.error) throw new Error(ERR[j.error] || j.detail || 'Erreur');
+  const j = await r.json().catch(() => ({ error: r.status === 504 || r.status === 408 ? 'TIMEOUT' : 'AI_ERROR', detail: 'Réponse du serveur : ' + r.status }));
+  if (!r.ok || j.error) {
+    // Pour une erreur inconnue, on montre le vrai message de Google : il dit quoi faire.
+    if (j.error === 'AI_ERROR' && j.detail) throw new Error('Gemini : ' + j.detail);
+    throw new Error(ERR[j.error] || j.detail || 'Erreur');
+  }
   return j;
 }
 const enc = encodeURIComponent;
@@ -40,6 +50,46 @@ const L = {
   jumia: (d: string, q: string) => `https://www.${d}/catalog/?q=${enc(q)}`,
   cc: 'https://ads.tiktok.com/business/creativecenter/top-products/pc/fr',
 };
+// Chercher partout : liens directs vers les recherches de chaque plateforme, adaptés au pays.
+const JIJI: Record<string, string> = { NG: 'jiji.ng', GH: 'jiji.com.gh', KE: 'jiji.co.ke', UG: 'jiji.ug', TZ: 'jiji.co.tz' };
+const site = (d: string, q: string) => L.google('site:' + d + ' ' + q);
+type Cn = { name: string; iso: string; jumia?: string };
+function everywhere(q: string, fr: string, C: Cn, zh?: string): [string, [string, string][]][] {
+  const tag = (fr || q).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const africa: [string, string][] = [
+    ['Pubs Facebook · ' + C.name, L.meta(fr, C.iso)], ['Facebook (pages, groupes)', L.fb(fr + ' ' + C.name)], ['TikTok · ' + C.name, L.tiktok(fr + ' ' + C.name)],
+    ...(C.jumia ? [['Jumia · ' + C.name, L.jumia(C.jumia, fr)] as [string, string]] : [['Jumia Côte d’Ivoire', L.jumia('jumia.ci', fr)], ['Jumia Sénégal', L.jumia('jumia.sn', fr)]] as [string, string][]),
+    ['Coin Afrique', site('coinafrique.com', fr + ' ' + C.name)],
+    JIJI[C.iso] ? ['Jiji', 'https://' + JIJI[C.iso] + '/search?query=' + enc(q)] : ['Jiji (Afrique)', site('jiji.ng', q)],
+    ['Telegram (chaînes)', site('t.me', fr + ' ' + C.name)], ['WhatsApp (chaînes)', site('whatsapp.com/channel', fr)],
+    ['Google Trends · ' + C.name, 'https://trends.google.com/trends/explore?date=today%203-m&geo=' + C.iso + '&q=' + enc(fr)],
+    ['Presse et blogs', L.google(fr + ' ' + C.name + ' prix')],
+  ];
+  const social: [string, string][] = [
+    ['TikTok (monde)', L.tiktok(q)], ['TikTok Creative Center', L.cc], ['Pubs Facebook (monde)', L.meta(q, 'ALL')], ['Instagram', 'https://www.instagram.com/explore/tags/' + enc(tag) + '/'],
+    ['YouTube Shorts', 'https://www.youtube.com/results?search_query=' + enc(q + ' #shorts')], ['Pinterest', 'https://www.pinterest.com/search/pins/?q=' + enc(q)], ['Snapchat', site('snapchat.com', q)],
+    ['X (Twitter)', 'https://x.com/search?q=' + enc(q) + '&f=live'], ['Reddit', 'https://www.reddit.com/search/?q=' + enc(q)],
+  ];
+  const shops: [string, string][] = [['Amazon', 'https://www.amazon.com/s?k=' + enc(q)], ['AliExpress', L.ali(q)], ['Temu', 'https://www.temu.com/search_result.html?search_key=' + enc(q)], ['Shein', site('shein.com', q)], ['Google Shopping', 'https://www.google.com/search?tbm=shop&q=' + enc(q)]];
+  const sup: [string, string][] = [['Alibaba', L.alibaba(q)], ...(zh ? [['1688 (Chine)', site('1688.com', zh)] as [string, string]] : []), ['Made-in-China', site('made-in-china.com', q)], ['DHgate', 'https://www.dhgate.com/wholesale/search.do?searchkey=' + enc(q)]];
+  return [['Afrique', africa], ['Réseaux sociaux', social], ['Boutiques du monde', shops], ['Fournisseurs', sup]];
+}
+// Une preuve, avec son état de vérification (fait côté serveur avant l'affichage).
+const VMARK: Record<string, [string, string]> = { source: ['✓ cité par Google', 'ok'], ok: ['✓ lien vérifié', 'ok'], 'non vérifié': ['non vérifié', 'mute'], 'sans lien': ['sans lien', 'mute'] };
+function Proofs({ list, big, k = 'proof' }: { list: any[]; big?: boolean; k?: string }) {
+  return <ul className={'vl-seen' + (big ? ' big' : '')}>{list.map((x: any, i: number) => { const m = x.v ? VMARK[x.v] : null; const body = <><b>{x.platform}</b><span>{x[k]}</span>{m && <em className={'vl-v ' + m[1]}>{m[0]}</em>}</>;
+    return <li key={i}>{x.url ? <a href={x.url} target="_blank" rel="noopener">{body} ↗</a> : body}</li>; })}</ul>;
+}
+function Reliab({ d }: { d: any }) {
+  if (!d?.reliability) return null; const n = d.proofs_ok || 0;
+  return <span className={'vl-pill ' + (d.reliability === 'forte' ? 'ok' : d.reliability === 'moyenne' ? 'warn' : 'bad')} title="Preuves dont le lien a été vérifié automatiquement (page citée par Google ou page qui répond)">Fiabilité {d.reliability} · {n} preuve{n > 1 ? 's' : ''} vérifiée{n > 1 ? 's' : ''}</span>;
+}
+function Everywhere({ q, fr, zh, C, open }: { q: string; fr: string; zh?: string; C: Cn; open?: boolean }) {
+  const g = everywhere(q, fr, C, zh); const n = g.reduce((a, x) => a + x[1].length, 0);
+  return <details className="vl-every" open={open}><summary>🌍 Chercher partout <small>{n} sites</small></summary>
+    {g.map(([t, l]) => <div key={t} className="vl-eg"><b>{t}</b><div>{l.map(([k, u]) => <a key={k} href={u} target="_blank" rel="noopener">{k} ↗</a>)}</div></div>)}
+  </details>;
+}
 const tone = (s: number | null | undefined) => (s == null ? 'mute' : s >= 75 ? 'ok' : s >= 55 ? 'warn' : 'bad');
 const lvl = (v: string) => (/(forte|élevé|courant)/i.test(v || '') ? 'bad' : /(moyen)/i.test(v || '') ? 'warn' : 'ok');
 const lvlInv = (v: string) => (/(forte)/i.test(v || '') ? 'ok' : /(moyen)/i.test(v || '') ? 'warn' : 'bad');
@@ -47,9 +97,9 @@ const arr = (x: any) => (Array.isArray(x) ? x : []);
 const usd = (x: any) => (Number(x) ? Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $' : '—');
 
 export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: string) => void; onGo: (t: string) => void }) {
-  const [tab, setTab] = useState<'radar' | 'dossiers' | 'carnet'>('radar');
+  const [tab, setTab] = useState<'radar' | 'ask' | 'dossiers' | 'carnet'>('radar');
   const [zone, setZone] = useState('fr'); const [country, setCountry] = useState('Mali');
-  const [cat, setCat] = useState('Toutes'); const [prefs, setPrefs] = useState<{ usd: number; budget: number }>({ usd: 600, budget: 300000 });
+  const [cat, setCat] = useState('Toutes'); const [prefs, setPrefs] = useState<{ usd: number; budget: number; air?: number; cpa?: number }>({ usd: 600, budget: 300000, air: 10000, cpa: 2500 });
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [items, setItems] = useState<Item[] | null>(null); const [fws, setFws] = useState<Fw[]>([]);
   const [busy, setBusy] = useState(''); const [open, setOpen] = useState<Item | null>(null);
@@ -65,11 +115,11 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
     if (error) { toast(errText(error)); setItems([]); } else setItems((it || []) as Item[]);
     setFws((fw || []) as Fw[]); setHasKey(!!ig?.gemini_key);
     const vp = (ig as any)?.veille_prefs || {};
-    setPrefs({ usd: Number(vp.usd) || 600, budget: Number(vp.budget) || 300000 });
+    setPrefs({ usd: Number(vp.usd) || 600, budget: Number(vp.budget) || 300000, air: Number(vp.air) || 10000, cpa: vp.cpa != null ? Number(vp.cpa) : 2500 });
     if (vp.country && ALLC.some((c) => c.name === vp.country)) { setCountry(vp.country); setZone(ZONES.find((z) => z.c.some((c) => c[0] === vp.country))!.k); }
   }, [shop.id, toast]);
   useEffect(() => { load(); }, [load]);
-  const savePrefs = async (p: any) => { await sb().from('shop_integrations').upsert({ shop_id: shop.id, veille_prefs: { usd: prefs.usd, budget: prefs.budget, country, ...p } }, { onConflict: 'shop_id' }); };
+  const savePrefs = async (p: any) => { await sb().from('shop_integrations').upsert({ shop_id: shop.id, veille_prefs: { usd: prefs.usd, budget: prefs.budget, air: prefs.air, cpa: prefs.cpa, country, ...p } }, { onConflict: 'shop_id' }); };
   const pickCountry = (c: string) => { setCountry(c); savePrefs({ country: c }); };
 
   const all = items || [];
@@ -82,13 +132,14 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
     return [...x].sort((a, b) => sort === 'marge' ? (b.data?.margin_fcfa || 0) - (a.data?.margin_fcfa || 0) : sort === 'hausse' ? (b.data?.trend === 'hausse' ? 1 : 0) - (a.data?.trend === 'hausse' ? 1 : 0) || (b.score || 0) - (a.score || 0) : (b.score || 0) - (a.score || 0));
   }, [radarAll, lastBatch, cat, calm, sort]);
   const season = radar[0]?.data?.season || radarAll[0]?.data?.season || [];
-  const dossiers = all.filter((i) => i.kind === 'dossier' || i.saved);
+  const dossiers = all.filter((i) => (i.kind === 'dossier' || i.saved) && i.kind !== 'question');
+  const questions = all.filter((i) => i.kind === 'question');
   const zoneObj = ZONES.find((z) => z.k === zone)!; const C = ALLC.find((c) => c.name === country) || ALLC[0];
 
   async function runRadar() {
     if (!hasKey) return setKeySheet(true);
     setBusy('radar');
-    try { await api({ action: 'radar', shop: shop.id, zone: zoneObj.l, country, category: cat === 'Toutes' ? '' : cat, budget: prefs.budget, usd: prefs.usd }); await load(); toast('Radar à jour'); }
+    try { const j = await api({ action: 'radar', shop: shop.id, zone: zoneObj.l, country, category: cat === 'Toutes' ? '' : cat, budget: prefs.budget, usd: prefs.usd, air_kg: prefs.air, cpa: prefs.cpa }); await load(); toast(j.partial ? 'Radar à jour, mais la recherche « ' + j.partial + ' » n’a pas répondu : relancez dans quelques minutes pour l’avoir aussi.' : 'Radar à jour : marges recalculées et liens vérifiés'); }
     catch (e: any) { toast(e.message); }
     setBusy('');
   }
@@ -108,7 +159,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
     <div className="vl">
       <header className="vl-top">
         <div className="vl-tabs" role="tablist" aria-label="Veille">
-          {([['radar', 'Radar des tendances'], ['dossiers', 'Mes dossiers'], ['carnet', 'Transitaires']] as const).map(([k, l]) => (
+          {([['radar', 'Radar des tendances'], ['ask', 'Question libre'], ['dossiers', 'Mes dossiers'], ['carnet', 'Transitaires']] as const).map(([k, l]) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{k === 'dossiers' && dossiers.length > 0 && <small>{dossiers.length}</small>}{k === 'carnet' && fws.length > 0 && <small>{fws.length}</small>}</button>))}
         </div>
         <button type="button" className="vl-btn ink" onClick={() => setAsk({})}><Ic n="spark" /> Analyser un produit</button>
@@ -124,12 +175,14 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
             <label className="vl-f"><span>Catégorie</span><select value={cat} onChange={(e) => setCat(e.target.value)}>{CATS.map((c) => <option key={c}>{c}</option>)}</select></label>
             <label className="vl-f"><span>Budget stock (F)</span><input inputMode="numeric" value={num(prefs.budget)} onChange={(e) => setPrefs({ ...prefs, budget: Number(e.target.value.replace(/\D/g, '')) || 0 })} onBlur={() => savePrefs({})} /></label>
             <label className="vl-f sm"><span>1 $ =</span><input inputMode="numeric" value={prefs.usd} onChange={(e) => setPrefs({ ...prefs, usd: Number(e.target.value.replace(/\D/g, '')) || 0 })} onBlur={() => savePrefs({})} /></label>
+            <label className="vl-f sm"><span>Avion F/kg</span><input inputMode="numeric" value={num(prefs.air || 0)} onChange={(e) => setPrefs({ ...prefs, air: Number(e.target.value.replace(/\D/g, '')) || 0 })} onBlur={() => savePrefs({})} /></label>
+            <label className="vl-f sm"><span>Pub / vente</span><input inputMode="numeric" value={num(prefs.cpa || 0)} onChange={(e) => setPrefs({ ...prefs, cpa: Number(e.target.value.replace(/\D/g, '')) || 0 })} onBlur={() => savePrefs({})} /></label>
             <button type="button" className="vl-btn lime big" disabled={busy === 'radar'} onClick={runRadar}>{busy === 'radar' ? <><i className="vl-spin" /> Recherche en cours…</> : <><Ic n="radar" /> Actualiser le radar</>}</button>
           </div>
           <p className="vl-mute">{lastBatch ? <>Dernière recherche : {fullDate(lastBatch)} · {radarAll.length} produits suivis pour {country}</> : <>Aucune recherche pour {country}. Lancez le radar : l’IA cherche sur le web ce qui se vend en ce moment et le note pour ce pays.</>}</p>
         </section>
 
-        {busy === 'radar' && <Progress steps={['Recherche des pubs qui tournent sur Facebook et TikTok', 'Meilleures ventes AliExpress, Amazon et Jumia', 'Concurrence et prix au ' + country, 'Calcul des marges et des notes']} />}
+        {busy === 'radar' && <Progress steps={['TikTok, Instagram, YouTube, Pinterest, Reddit : ce qui buzze dans le monde', 'Pubs Facebook qui tournent, Amazon, AliExpress, Temu', 'Afrique : pages et groupes Facebook, TikTok, Jumia, Jiji, Coin Afrique, Telegram', 'Concurrence et prix au ' + country, 'Fusion des deux recherches, marges et notes']} />}
 
         {season.length > 0 && <div className="vl-season">{season.map((s: any, i: number) => <div key={i}><Ic n="cal" /><b>{s.label}</b><span>{s.when}</span><p>{s.tip}</p></div>)}</div>}
 
@@ -141,12 +194,13 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
         </div>}
 
         {items === null ? <div className="cp-skel" style={{ height: 320 }} /> : !radar.length && busy !== 'radar' ? (
-          <div className="vl-empty"><Ic n="radar" /><b>Le radar est vide pour {country}</b><span>Cliquez sur « Actualiser le radar » : 12 produits gagnants, notés pour ce pays, en moins d’une minute.</span></div>
+          <div className="vl-empty"><Ic n="radar" /><b>Le radar est vide pour {country}</b><span>Cliquez sur « Actualiser le radar » : deux recherches en même temps, l’une sur les réseaux et boutiques du monde entier, l’autre sur les réseaux et marketplaces africains. Les produits vus des deux côtés passent en tête.</span></div>
         ) : (
-          <div className="vl-grid">{radar.map((it) => <RadarCard key={it.id} it={it} iso={C.iso} jumia={C.jumia} onSave={() => patch(it, { saved: !it.saved, status: it.saved ? 'nouveau' : 'suivi' })} onAnalyze={() => setAsk({ name: it.name, image: it.data?.image })} />)}</div>
+          <div className="vl-grid">{radar.map((it) => <RadarCard key={it.id} it={it} C={C} onSave={() => patch(it, { saved: !it.saved, status: it.saved ? 'nouveau' : 'suivi' })} onAnalyze={() => setAsk({ name: it.name, image: it.data?.image })} />)}</div>
         )}
       </>}
 
+      {tab === 'ask' && <Questions shop={shop} toast={toast} country={country} C={C} zone={zoneObj.l} prefs={prefs} hasKey={!!hasKey} onKey={() => setKeySheet(true)} list={questions} onAdd={(it) => setItems((l) => [it, ...(l || []).filter((x) => x.id !== it.id)])} onRemove={remove} />}
       {tab === 'dossiers' && <Dossiers list={dossiers} onOpen={setOpen} onNew={() => setAsk({})} />}
       {tab === 'carnet' && <Carnet shop={shop} toast={toast} list={fws} country={country} hasKey={!!hasKey} onKey={() => setKeySheet(true)} reload={load} />}
 
@@ -156,27 +210,83 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
   );
 }
 
-function RadarCard({ it, iso, jumia, onSave, onAnalyze }: { it: Item; iso: string; jumia?: string; onSave: () => void; onAnalyze: () => void }) {
-  const d = it.data || {}; const q = d.keywords_en || it.name;
+function RadarCard({ it, C, onSave, onAnalyze }: { it: Item; C: Cn; onSave: () => void; onAnalyze: () => void }) {
+  const d = it.data || {}; const q = d.keywords_en || it.name; const seen = arr(d.seen_on);
   return (
-    <article className="vl-card">
+    <article className={'vl-card' + (d.cross ? ' vl-cross' : '')}>
       <div className="vl-ch"><span className="vl-cat">{d.category || 'Produit'}</span>{d.trend === 'hausse' ? <span className="vl-pill ok">↑ En hausse</span> : d.trend === 'baisse' ? <span className="vl-pill bad">↓ En baisse</span> : <span className="vl-pill mute">Stable</span>}
         <button type="button" className={'vl-star' + (it.saved ? ' on' : '')} onClick={onSave} aria-pressed={it.saved} aria-label={it.saved ? 'Ne plus suivre' : 'Suivre ce produit'}><Ic n="star" /></button></div>
+      {d.cross ? <span className="vl-lens lx">🌍 Signal croisé : buzz mondial et ventes en Afrique</span> : arr(d.lenses)[0] === 'afrique' ? <span className="vl-lens la">Vu en Afrique</span> : arr(d.lenses)[0] === 'monde' ? <span className="vl-lens lw">Tendance mondiale</span> : null}
       <div className="vl-ct"><Thumb img={d.image} name={it.name} cat={d.category} size={60} /><div className="tt"><h3>{it.name}</h3><span className={'vl-sat t-' + lvl(d.saturation)}>Concurrence {d.saturation || '—'} au {it.country}</span></div><Ring v={it.score} size={50} /></div>
       <p className="vl-why">{d.why}</p>
       <div className="vl-kv">
         <div><span>Achat</span><b>{usd(d.buy_usd)}</b></div>
         <div><span>Vente conseillée</span><b>{d.sell_fcfa ? num(d.sell_fcfa) + ' F' : '—'}</b></div>
-        <div className="m"><span>Marge / pièce</span><b>{d.margin_fcfa != null ? '≈ ' + num(d.margin_fcfa) + ' F' : '—'}</b></div>
+        <div className="m" title={d.calc ? `Calcul : ${num(d.sell_fcfa)} F de vente − ${num(d.calc.buy)} F d’achat (1 $ = ${d.calc.usd} F) − ${num(d.calc.ship)} F d’avion (${num(d.calc.air)} F/kg) − ${num(d.calc.pub)} F de pub − ${num(d.calc.liv)} F de livraison` : 'Estimation de l’IA'}><span>Marge / pièce{d.calc ? ' (calculée)' : ''}</span><b className={d.margin_fcfa != null && d.margin_fcfa < 1000 ? 't-bad' : ''}>{d.margin_fcfa != null ? '≈ ' + num(d.margin_fcfa) + ' F' : '—'}</b></div>
       </div>
-      {arr(d.signals).length > 0 && <ul className="vl-sig">{arr(d.signals).map((s: string, i: number) => <li key={i}>{s}</li>)}</ul>}
-      <div className="vl-tags">{arr(d.platforms).map((p: string) => <span key={p} className={'vl-plat p-' + p.toLowerCase()}>{p}</span>)}{d.battery && <span className="vl-pill warn">Batterie</span>}{d.fragile && <span className="vl-pill warn">Fragile</span>}</div>
+      {seen.length > 0 ? <><Reliab d={d} /><Proofs list={seen} /></>
+        : arr(d.signals).length > 0 && <ul className="vl-sig">{arr(d.signals).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>}
+      <div className="vl-tags">{arr(d.platforms).map((p: string) => <span key={p} className={'vl-plat p-' + p.toLowerCase()}>Pub : {p}</span>)}{d.battery && <span className="vl-pill warn">Batterie</span>}{d.fragile && <span className="vl-pill warn">Fragile</span>}</div>
+      <Everywhere q={q} fr={it.name} zh={d.keywords_zh} C={C} />
       <div className="vl-cf">
-        <div className="vl-links"><a href={L.tiktok(q)} target="_blank" rel="noopener" title="Vidéos TikTok">TikTok</a><a href={L.meta(it.name, iso)} target="_blank" rel="noopener" title="Pubs Facebook actives">Pubs FB</a><a href={L.alibaba(q)} target="_blank" rel="noopener" title="Fournisseurs Alibaba">Alibaba</a>{jumia && <a href={L.jumia(jumia, it.name)} target="_blank" rel="noopener">Jumia</a>}</div>
+        <div className="vl-links"><a href={L.tiktok(q)} target="_blank" rel="noopener">TikTok</a><a href={L.meta(it.name, C.iso)} target="_blank" rel="noopener">Pubs FB</a><a href={L.alibaba(q)} target="_blank" rel="noopener">Alibaba</a>{C.jumia && <a href={L.jumia(C.jumia, it.name)} target="_blank" rel="noopener">Jumia</a>}</div>
         <button type="button" className="vl-btn ink sm" onClick={onAnalyze}>Analyser à fond</button>
       </div>
     </article>
   );
+}
+
+/* ===================== Question libre ===================== */
+function Questions({ shop, toast, country, C, zone, prefs, hasKey, onKey, list, onAdd, onRemove }: { shop: any; toast: (m: string) => void; country: string; C: Cn; zone: string; prefs: { usd: number; budget: number }; hasKey: boolean; onKey: () => void; list: Item[]; onAdd: (i: Item) => void; onRemove: (i: Item) => void }) {
+  const [q, setQ] = useState(''); const [busy, setBusy] = useState(false); const [cur, setCur] = useState<Item | null>(null);
+  const IDEAS = [
+    `Quels produits se vendent le mieux en ce moment au ${country} sur TikTok et Facebook ?`,
+    `Quels produits préparer pour la prochaine fête ou saison au ${country} ?`,
+    `Quel est le prix moyen d’un ventilateur rechargeable au ${country}, en ligne et au marché ?`,
+    `Qui sont les plus gros vendeurs en ligne de gadgets au ${country}, et comment font-ils leur pub ?`,
+    `Quelles taxes et quels papiers pour importer des produits de Chine au ${country} ?`,
+    `Quels produits viraux sur TikTok dans le monde ne sont pas encore vendus en Afrique de l’Ouest ?`,
+  ];
+  async function go(text = q) {
+    if (!hasKey) return onKey();
+    if (text.trim().length < 6) return toast('Écrivez une question un peu plus précise.');
+    setQ(text); setBusy(true); setCur(null);
+    try { const j = await api({ action: 'ask', shop: shop.id, question: text.trim(), country, zone, budget: prefs.budget, usd: prefs.usd }); setCur(j.item); if (!j.unsaved) onAdd(j.item); else toast('Réponse prête (non enregistrée : relancez le script Supabase à jour pour garder l’historique)'); }
+    catch (e: any) { toast(e.message); }
+    setBusy(false);
+  }
+  if (cur) return <Answer it={cur} C={C} toast={toast} onBack={() => setCur(null)} onAgain={() => go(cur.data?.question || q)} onRemove={cur.id.startsWith('tmp-') ? undefined : () => { onRemove(cur); setCur(null); }} />;
+  return <section className="vl-ask">
+    <div className="vl-askbox">
+      <h3>Posez n’importe quelle question</h3>
+      <p className="vl-mute">L’IA cherche la réponse sur Google, la presse, TikTok, Facebook, Instagram, YouTube, Pinterest, Snapchat, X, Reddit, Telegram, Amazon, AliExpress, Alibaba, Temu, Jumia, Jiji, Coin Afrique, Expat-Dakar… compare les sources, puis vous répond avec les liens. Pays : <b>{country}</b>.</p>
+      <textarea className="vl-in" rows={3} value={q} onChange={(e) => setQ(e.target.value)} placeholder={'Ex. ' + IDEAS[0]} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go(); }} />
+      <div className="vl-askrow"><button type="button" className="vl-btn lime big" disabled={busy || q.trim().length < 6} onClick={() => go()}>{busy ? <><i className="vl-spin" /> Recherche partout…</> : <><Ic n="search" /> Chercher partout</>}</button></div>
+      <div className="vl-ideas">{IDEAS.map((x) => <button key={x} type="button" onClick={() => go(x)} disabled={busy}>{x}</button>)}</div>
+    </div>
+    {busy && <Progress steps={['Google et presse locale', 'TikTok, Facebook, Instagram, YouTube, X, Reddit', 'Jumia, Jiji, Coin Afrique, Amazon, AliExpress, Alibaba', 'Comparaison des sources et réponse']} />}
+    {list.length > 0 && <><h4 className="vl-h4">Questions déjà posées</h4><div className="vl-dlist">{list.map((i) => <button key={i.id} type="button" className="vl-drow" onClick={() => setCur(i)}>
+      <span className="vl-thumb" style={{ width: 44, height: 44 }} aria-hidden="true"><Ic n="search" /></span>
+      <div className="t"><b>{i.name}</b><span>{i.data?.question} · {i.country} · {fullDate(i.created_at)}</span></div></button>)}</div></>}
+  </section>;
+}
+function Answer({ it, C, toast, onBack, onAgain, onRemove }: { it: Item; C: Cn; toast: (m: string) => void; onBack: () => void; onAgain: () => void; onRemove?: () => void }) {
+  const d = it.data || {}; const top = useRef<HTMLElement>(null);
+  useEffect(() => { top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, [it.id]);
+  const text = () => [d.title, d.answer, ...arr(d.points).map((x: string) => '• ' + x), ...arr(d.by_platform).map((x: any) => x.platform + ' : ' + x.finding + (x.url ? ' ' + x.url : '')), ...arr(d.actions).map((x: string, i: number) => i + 1 + '. ' + x)].join('\n');
+  return <section className="vl-ans" ref={top} style={{ scrollMarginTop: 80 }}>
+    <div className="vl-ansh"><button type="button" className="vl-btn ghost" onClick={onBack}>← Retour</button><span className={'vl-pill ' + (d.confidence === 'haute' ? 'ok' : d.confidence === 'faible' ? 'bad' : 'warn')}>Fiabilité {d.confidence || 'moyenne'}</span>{d.sources_n != null && <span className="vl-pill mute">{d.sources_n} source{d.sources_n > 1 ? 's' : ''} Google · {d.proofs_ok || 0} lien{(d.proofs_ok || 0) > 1 ? 's' : ''} vérifié{(d.proofs_ok || 0) > 1 ? 's' : ''}</span>}
+      <span style={{ flex: 1 }} /><button type="button" className="vl-btn ghost" onClick={() => copy(text(), toast, 'Réponse copiée')}><Ic n="copy" /> Copier</button><button type="button" className="vl-btn ghost" onClick={onAgain}>↻ Relancer</button>{onRemove && <button type="button" className="vl-btn ghost" onClick={onRemove} aria-label="Supprimer"><Ic n="trash" /></button>}</div>
+    <p className="vl-q">« {d.question} »</p>
+    <h2>{d.title}</h2>
+    <p className="vl-lead">{d.answer}</p>
+    {arr(d.points).length > 0 && <div className="vl-box"><h4>À retenir</h4><ul className="vl-list check">{arr(d.points).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>}
+    {arr(d.by_platform).length > 0 && <><h4 className="vl-h4">Ce qu’on trouve, plateforme par plateforme</h4><Proofs list={arr(d.by_platform)} k="finding" big /></>}
+    {arr(d.products).length > 0 && <div className="vl-box"><h4>Produits cités</h4><ul className="vl-list">{arr(d.products).map((x: any, i: number) => <li key={i}><b>{x.name}</b>{x.price_fcfa ? ' · ' + num(x.price_fcfa) + ' F' : ''} : {x.why} <Everywhere q={x.name} fr={x.name} C={C} /></li>)}</ul></div>}
+    {arr(d.actions).length > 0 && <div className="vl-box vl-offer"><h4>Quoi faire maintenant</h4><ol className="vl-list">{arr(d.actions).map((x: string, i: number) => <li key={i}>{x}</li>)}</ol></div>}
+    {d.caveat && <p className="vl-mute">⚠️ {d.caveat}</p>}
+    {it.sources?.length > 0 && <><h4 className="vl-h4">Sources consultées</h4><ul className="vl-src">{it.sources.map((x, i) => <li key={i}><a href={x.url} target="_blank" rel="noopener">{x.title || x.url} ↗</a></li>)}</ul></>}
+  </section>;
 }
 
 function Dossiers({ list, onOpen, onNew }: { list: Item[]; onOpen: (i: Item) => void; onNew: () => void }) {
@@ -267,6 +377,8 @@ function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo,
             <Fact k="Cible" v={d.market?.target} /><Fact k="Meilleure période" v={d.market?.season} />
           </div>
           {arr(d.market?.evidence).length > 0 && <div className="vl-box"><h4>Preuves trouvées</h4><ul className="vl-list">{arr(d.market.evidence).map((e: string, i: number) => <li key={i}>{e}</li>)}</ul></div>}
+          {arr(d.seen_on).length > 0 && <div className="vl-box"><h4>Où on l’a vu <Reliab d={d} /></h4><Proofs list={arr(d.seen_on)} big /></div>}
+          <Everywhere q={s.product?.keywords_en || it.name} fr={it.name} zh={s.product?.keywords_zh} C={ALLC.find((c) => c.name === it.country) || ALLC[0]} />
         </Sec>
 
         <Sec id="concu" title="Concurrence et disponibilité" sub={'Ce qui existe déjà au ' + it.country + ' et comment faire mieux.'}>
@@ -325,7 +437,9 @@ function RadarDetail({ it }: { it: Item }) {
   const d = it.data || {};
   return <Sec id="resume" title="Ce que dit le radar" sub="Résumé rapide. Le dossier complet ajoute l’analyse par pays, les fournisseurs, le transport, le prix de revient et le plan pub.">
     <div className="vl-facts"><Fact k="Pourquoi ça marche" v={d.why} /><Fact k="Concurrence" v={d.saturation} /><Fact k="Prix d’achat estimé" v={d.buy_usd ? usd(d.buy_usd) : null} /><Fact k="Prix de vente conseillé" v={d.sell_fcfa ? num(d.sell_fcfa) + ' F' : null} /><Fact k="Marge estimée par pièce" v={d.margin_fcfa != null ? num(d.margin_fcfa) + ' F' : null} /><Fact k="Plateformes" v={arr(d.platforms).join(', ')} /></div>
-    {arr(d.signals).length > 0 && <div className="vl-box"><h4>Signaux</h4><ul className="vl-list">{arr(d.signals).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>}
+    {arr(d.seen_on).length > 0 ? <div className="vl-box"><h4>Où on l’a vu <Reliab d={d} /></h4><Proofs list={arr(d.seen_on)} big /></div>
+      : arr(d.signals).length > 0 && <div className="vl-box"><h4>Signaux</h4><ul className="vl-list">{arr(d.signals).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>}
+    <Everywhere q={d.keywords_en || it.name} fr={it.name} zh={d.keywords_zh} C={ALLC.find((c) => c.name === it.country) || ALLC[0]} open />
   </Sec>;
 }
 
@@ -355,7 +469,7 @@ function Sourcing({ it, d, s, toast, shop, setData }: { it: Item; d: any; s: any
             <td><b>{x.name || 'Fournisseur'}</b>{x.mine && <span className="vl-pill info">Ajouté par vous</span>}{best === x && <span className="vl-pill ok">Meilleur choix</span>}<span className="vl-mute sm">{x.years ? x.years + ' ans · ' : ''}{x.note}</span></td>
             <td><div className="vl-checks">{c.map((z) => <span key={z.k} className={z.v ? 'y' : 'n'}>{z.v ? '✓' : '✕'} {z.k}</span>)}</div>{!okAll && <span className="vl-mute sm">Ne respecte pas tous vos critères</span>}</td>
             <td className="n">{x.moq ?? '—'}</td><td className="n"><b>{usd(x.price_usd)}</b></td><td className="n">{x.rating ? String(x.rating).replace('.', ',') + ' ★' : '—'}</td>
-            <td className="n">{x.url ? <a className="vl-btn ghost sm" href={x.url} target="_blank" rel="noopener">Voir ↗</a> : <span className="vl-mute sm">lien non trouvé</span>}</td>
+            <td className="n">{x.url ? <><a className="vl-btn ghost sm" href={x.url} target="_blank" rel="noopener">Voir ↗</a>{x.v && VMARK[x.v] && <em className={'vl-v ' + VMARK[x.v][1]}>{VMARK[x.v][0]}</em>}</> : <span className="vl-mute sm">{x.v ? 'lien introuvable, retiré' : 'lien non trouvé'}</span>}</td>
           </tr>); }) : <tr><td colSpan={6} className="vl-mute">Aucun fournisseur trouvé automatiquement. Cherchez avec les liens ci-dessous puis collez la fiche du vendeur choisi.</td></tr>}</tbody>
       </table></div>
       <div className="vl-paste">
@@ -492,7 +606,9 @@ function Carnet({ shop, toast, list, country, hasKey, onKey, reload }: { shop: a
     setBusy(false);
   }
   async function save(f: Fw) {
-    const row = { ...f, shop_id: shop.id, updated_at: new Date().toISOString() }; delete (row as any).id;
+    const row: any = { ...f, shop_id: shop.id, updated_at: new Date().toISOString() }; delete row.id; delete row.checks; delete row.trust;
+    // Le résultat des contrôles automatiques reste écrit dans les notes du carnet.
+    if (f.checks && !f.id) row.notes = [f.notes, 'Contrôle auto du ' + new Date().toLocaleDateString('fr-FR') + ' : ' + [f.checks.phone || f.checks.whatsapp ? 'numéro valide' : 'numéro non valide', f.checks.site === 'ok' || f.checks.site === 'source' ? 'site joignable' : 'site non vérifié', f.checks.source === 'ok' || f.checks.source === 'source' ? 'source vérifiée' : 'source non vérifiée'].join(', ') + '.'].filter(Boolean).join(' ').slice(0, 600);
     const q = f.id ? sb().from('forwarders').update(row).eq('id', f.id) : sb().from('forwarders').insert(row);
     const { error } = await q; if (error) return toast(errText(error));
     toast(f.id ? 'Transitaire mis à jour' : 'Ajouté au carnet'); setEdit(null); reload();
@@ -530,6 +646,7 @@ function FwCard({ f, toast, onAdd, onEdit, onDel, onVerify }: { f: Fw; toast: (m
         {f.email && <button type="button" onClick={() => copy(f.email!, toast, 'E-mail copié')}><Ic n="mail" />{f.email}</button>}
         {f.website && <a href={/^https?:/.test(f.website) ? f.website : 'https://' + f.website} target="_blank" rel="noopener">Site ↗</a>}
       </div>
+      {f.checks && <div className="vl-checks fw"><span className={f.trust === 'forte' ? 'y' : 'n'}>Fiabilité {f.trust}</span><span className={f.checks.phone || f.checks.whatsapp ? 'y' : 'n'}>{f.checks.phone || f.checks.whatsapp ? '✓' : '✕'} numéro valide</span><span className={f.checks.site === 'ok' || f.checks.site === 'source' ? 'y' : 'n'}>{f.checks.site === 'ok' || f.checks.site === 'source' ? '✓' : '✕'} site joignable</span><span className={f.checks.source === 'ok' || f.checks.source === 'source' ? 'y' : 'n'}>{f.checks.source === 'ok' || f.checks.source === 'source' ? '✓' : '✕'} source vérifiée</span></div>}
       {f.notes && <p className="vl-note">{f.notes}</p>}
       <div className="f">{f.source && <a className="vl-mute sm" href={f.source} target="_blank" rel="noopener">Source ↗</a>}<span style={{ flex: 1 }} />{onAdd && <button type="button" className="vl-btn ink sm" onClick={onAdd}>Ajouter au carnet</button>}{onEdit && <button type="button" className="vl-btn ghost sm" onClick={onEdit}>Modifier</button>}{onDel && <button type="button" className="vl-btn ghost sm icon" onClick={onDel} aria-label="Retirer"><Ic n="trash" /></button>}</div>
     </article>
