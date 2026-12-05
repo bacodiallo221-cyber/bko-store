@@ -2,33 +2,39 @@
 // Gemini avec la recherche Google (sources citées). La clé reste côté serveur et n'est lue qu'avec la session du vendeur.
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { checkLinks as checkLinksRaw, stamp, proofsOk, reliab, margin, phoneOk, aiCode } from '@/lib/verify';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
 const MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
-const G = 'https://generativelanguage.googleapis.com/v1beta/models/';
+const G = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta/models/'; // GEMINI_BASE : seulement pour les tests
 
 const clean = (s: any, n = 300) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
 const err = (code: string, status = 400, detail = '') => NextResponse.json({ error: code, detail }, { status });
 const int = (v: any, lo: number, hi: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null; };
 
 type Src = { title: string; url: string };
+// Vercel coupe la fonction à 60 s : chaque appel Gemini s'arrête avant, avec un message clair.
+let DEADLINE = 0;
+const left = () => DEADLINE - Date.now();
 async function ask(key: string, prompt: string, opts: { search?: boolean; url?: boolean; image?: any; retry?: boolean } = {}): Promise<{ data: any; sources: Src[] }> {
+  if (left() < 8000) throw new Error('AI_TIMEOUT');
   const tools: any[] = []; if (opts.search !== false) tools.push({ google_search: {} }); if (opts.url) tools.push({ url_context: {} });
   const parts: any[] = opts.image ? [opts.image, { text: prompt }] : [{ text: prompt }];
   const r = await fetch(G + MODEL + ':generateContent', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, cache: 'no-store',
     body: JSON.stringify({ contents: [{ role: 'user', parts }], tools, generationConfig: { temperature: 0.4 } }),
-  });
+    signal: AbortSignal.timeout(Math.max(5000, left() - 4000)),
+  }).catch((e) => { throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'AI_TIMEOUT' : 'Gemini injoignable : ' + (e?.message || '')); });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error?.message || 'Erreur Gemini ' + r.status);
   const c = j.candidates?.[0] || {};
   const text = (c.content?.parts || []).map((x: any) => x.text || '').join('');
   const sources: Src[] = (c.groundingMetadata?.groundingChunks || []).map((g: any) => g.web).filter((w: any) => w?.uri).map((w: any) => ({ title: clean(w.title, 120), url: String(w.uri) }));
   try { return { data: parseJSON(text), sources }; }
-  catch (e) { if (opts.retry === false) throw e; return ask(key, prompt + '\nATTENTION : ta réponse précédente n\'était pas un JSON valide. Réponds uniquement avec le JSON.', { ...opts, retry: false }); }
+  catch (e) { if (opts.retry === false || left() < 20000) throw e; return ask(key, prompt + '\nATTENTION : ta réponse précédente n\'était pas un JSON valide. Réponds uniquement avec le JSON.', { ...opts, retry: false }); }
 }
 // Photo d'illustration (Pexels) pour un mot-clé anglais.
 async function pexels(pk: string | null, q: string) {
@@ -54,16 +60,33 @@ function parseJSON(t: string) {
   if (a < 0 || b <= a) throw new Error('Réponse illisible, réessayez.');
   return JSON.parse(s.slice(a, b + 1));
 }
+const checkLinks = (urls: (string | null | undefined)[], src: Src[]) => checkLinksRaw(urls, src, left);
 const uniq = (l: Src[]) => { const seen = new Set<string>(); return l.filter((x) => (seen.has(x.title + x.url) ? false : (seen.add(x.title + x.url), true))).slice(0, 30); };
 function imgPart(dataUrl: string) {
   const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
   if (!m || m[2].length > 4_000_000) return null; return { inline_data: { mime_type: m[1], data: m[2] } };
 }
 
+// Où chercher dans chaque pays (marketplaces et annonces locales connues).
+const LOCAL: Record<string, string> = {
+  'Mali': 'Coin Afrique Mali, Facebook Marketplace et groupes Facebook « Vente Bamako », Jumia Côte d’Ivoire et Jumia Sénégal (Jumia n’est pas au Mali)',
+  'Sénégal': 'Jumia Sénégal, Expat-Dakar, Coin Afrique Sénégal, Facebook Marketplace Dakar',
+  'Côte d’Ivoire': 'Jumia Côte d’Ivoire, Coin Afrique Côte d’Ivoire, Facebook Marketplace Abidjan',
+  'Burkina Faso': 'Coin Afrique Burkina, groupes Facebook de vente à Ouagadougou',
+  'Guinée': 'Coin Afrique Guinée, groupes Facebook de vente à Conakry',
+  'Niger': 'Coin Afrique Niger, groupes Facebook de vente à Niamey',
+  'Cameroun': 'Coin Afrique Cameroun, Jumia, groupes Facebook de vente à Douala et Yaoundé',
+  'Bénin': 'Coin Afrique Bénin, groupes Facebook de vente à Cotonou', 'Togo': 'Coin Afrique Togo, groupes Facebook de vente à Lomé',
+  'Gabon': 'Coin Afrique Gabon, groupes Facebook de vente à Libreville', 'RD Congo': 'Coin Afrique RDC, groupes Facebook de vente à Kinshasa',
+  'Maroc': 'Jumia Maroc, Avito.ma', 'Tunisie': 'Jumia Tunisie, Tayara.tn',
+  'Nigeria': 'Jumia Nigeria, Jiji.ng, Konga', 'Ghana': 'Jumia Ghana, Jiji.com.gh, Tonaton', 'Kenya': 'Jumia Kenya, Jiji.co.ke, Kilimall',
+  'Ouganda': 'Jumia Ouganda, Jiji.ug', 'Tanzanie': 'Jiji.co.tz, Kilimall', 'Afrique du Sud': 'Takealot, Makro, Gumtree',
+};
 const RULES = `Règles : appuie-toi sur des recherches web récentes (moins de 6 mois quand c'est possible). N'invente jamais un nom d'entreprise, un numéro, un lien ou un chiffre précis : si tu ne l'as pas trouvé, mets null ou une estimation marquée comme telle dans le texte. Les prix sont en francs CFA (FCFA) et en dollars US quand c'est demandé. Français simple, phrases courtes. Réponds UNIQUEMENT avec un objet JSON valide, sans texte autour.`;
 const ctx = (b: any) => `Vendeur : boutique e-commerce en paiement à la livraison basée à Bamako (Mali), vend sur Facebook, TikTok et WhatsApp. Pays visé : ${clean(b.country, 40) || 'Mali'}. Zone : ${clean(b.zone, 40) || 'Afrique francophone'}. Budget de stock de départ : ${int(b.budget, 0, 1e9) || 300000} FCFA. Taux utilisé : 1 USD = ${int(b.usd, 300, 1500) || 600} FCFA.`;
 
 export async function POST(req: Request) {
+  DEADLINE = Date.now() + 56000;
   const auth = req.headers.get('authorization') || '';
   if (!auth.startsWith('Bearer ')) return err('AUTH_REQUIRED', 401);
   const b = await req.json().catch(() => ({}));
@@ -74,34 +97,108 @@ export async function POST(req: Request) {
   if (!integ.gemini_key) return err('NO_GEMINI_KEY');
   const key = integ.gemini_key; const pk = (integ as any).pexels_key || null;
   try {
-    // ---------- Radar : produits qui marchent en ce moment ----------
+    // ---------- Radar : deux recherches en parallèle (le monde et l'Afrique), puis fusion ----------
     if (b.action === 'radar') {
-      const cat = clean(b.category, 60);
-      const prompt = `Tu es un expert de la veille produit e-commerce (dropshipping et vente en paiement à la livraison) en Afrique et dans le monde.
+      const cat = clean(b.category, 60); const country = clean(b.country, 40) || 'Mali';
+      const SHAPE = `JSON attendu : {"season":[{"label":"événement ou saison à venir dans le pays","when":"période","tip":"quoi vendre"}] (3 max),
+"products":[8 objets {"name":"nom simple en français","category":"catégorie","why":"pourquoi ça marche, 1 à 2 phrases","trend":"hausse|stable|baisse","score":0-100 pour le pays « ${country} »,"saturation":"faible|moyenne|forte" (concurrence dans ce pays),"buy_usd":prix d'achat unitaire estimé sur Alibaba en USD,"sell_fcfa":prix de vente conseillé dans ce pays en FCFA,"margin_fcfa":marge nette estimée par pièce après transport et pub en FCFA,
+"seen_on":[{"platform":"nom exact de la plateforme où tu as vu la preuve (TikTok, Facebook, Instagram, YouTube, Pinterest, Snapchat, X, Reddit, Telegram, WhatsApp, Amazon, AliExpress, Temu, Shein, Alibaba, Jumia, Jiji, Konga, Kilimall, Coin Afrique, Expat-Dakar, Avito, Google Trends…)","proof":"preuve courte et datée si possible (ex. 12 M de vues, pub active depuis 3 mois, n°1 des ventes)","url":"lien exact trouvé dans tes recherches, sinon null"}] (2 à 5),
+"platforms":["où faire la pub pour ce pays : TikTok|Facebook|Instagram|WhatsApp|Snapchat|Google"],"keywords_en":"mots-clés anglais pour Alibaba","keywords_zh":"mots-clés chinois","battery":true si batterie lithium,"fragile":true si fragile,"weight_kg":poids estimé emballé}]}
+Classe du meilleur score au moins bon. Évite les produits de marque (contrefaçon), les médicaments, les armes et les produits interdits à l'import.`;
+      const world = `Tu es un chasseur de produits gagnants pour l'e-commerce (dropshipping et paiement à la livraison).
 ${ctx(b)}
-Cherche sur le web les produits physiques qui se vendent très bien EN CE MOMENT en e-commerce dans la zone « ${clean(b.zone, 40)} » ${cat ? `dans la catégorie « ${cat} »` : ''} : pubs Facebook et TikTok qui tournent depuis longtemps, vidéos virales TikTok (TikTok Made Me Buy It), meilleures ventes AliExpress/Amazon/Jumia, tendances Google, groupes de dropshippers africains.
-Puis note chaque produit pour le pays « ${clean(b.country, 40)} » (pouvoir d'achat, besoin réel, climat et saison, concurrence locale, facilité de livraison, prix possible en paiement à la livraison).
-Évite les produits de marque (contrefaçon), les médicaments, les armes, les produits interdits à l'import.
-JSON attendu : {"season":[{"label":"événement ou saison à venir dans le pays","when":"période","tip":"quoi vendre"}] (3 max),
-"products":[12 objets {"name":"nom simple en français","category":"catégorie","why":"pourquoi ça marche, 1 à 2 phrases","trend":"hausse|stable|baisse","score":0-100 pour ce pays,"saturation":"faible|moyenne|forte" (concurrence dans ce pays),"buy_usd":prix d'achat unitaire estimé sur Alibaba en USD,"sell_fcfa":prix de vente conseillé dans ce pays en FCFA,"margin_fcfa":marge nette estimée par pièce après transport et pub en FCFA,"platforms":["TikTok"|"Facebook"|"Instagram"|"WhatsApp"|"Snapchat"|"Google"],"signals":["preuve courte (ex. pub active depuis 3 mois, 12 M de vues TikTok)"] (3 max),"keywords_en":"mots-clés anglais pour Alibaba","keywords_zh":"mots-clés chinois","battery":true si batterie lithium,"fragile":true si fragile,"weight_kg":poids estimé emballé}]}
-Classe les produits du meilleur score au moins bon. ${RULES}`;
-      const { data, sources } = await ask(key, prompt);
-      const list = (Array.isArray(data.products) ? data.products : []).slice(0, 15).map((p: any) => ({
+Mission : trouver ce qui explose EN CE MOMENT dans le monde${cat ? ` dans la catégorie « ${cat} »` : ''}, puis juger si ça peut marcher au ${country}.
+Fouille ces sources une par une : TikTok (#TikTokMadeMeBuyIt, TikTok Shop, TikTok Creative Center « top products »), Instagram Reels, YouTube Shorts, Pinterest Trends, Snapchat Spotlight, X, Reddit (r/shutupandtakemymoney, r/dropship), la Bibliothèque publicitaire Meta (pubs actives depuis longtemps), Amazon Best Sellers et Movers & Shakers, AliExpress (meilleures ventes, commandes), Temu, Shein, Google Trends.
+Pour chaque produit, cite les plateformes où tu as vraiment vu la preuve.
+${SHAPE} ${RULES}`;
+      const africa = `Tu es un expert du commerce en ligne en Afrique, surtout en Afrique de l'Ouest francophone.
+${ctx(b)}
+Mission : trouver les produits physiques qui se vendent très bien EN CE MOMENT en Afrique${cat ? ` dans la catégorie « ${cat} »` : ''}, en priorité au ${country} et dans les pays voisins.
+Fouille ces sources une par une : pages et groupes Facebook de vente du pays et de la région (et Facebook Marketplace), comptes TikTok et Instagram de vendeurs africains, chaînes WhatsApp et Telegram de vente et de dropshipping africain, ${LOCAL[country] || 'les sites d’annonces et marketplaces du pays (Coin Afrique, Jiji, Jumia quand ils existent)'}, Jumia des pays voisins, Jiji, Konga, Kilimall, Coin Afrique, Expat-Dakar, Avito, la Bibliothèque publicitaire Meta filtrée sur les pays africains, et les articles de presse locale sur les tendances d'achat.
+Tiens compte des fêtes et saisons locales (Ramadan, Tabaski, rentrée, saison des pluies, chaleur, fin d'année).
+Pour chaque produit, cite les plateformes où tu as vraiment vu la preuve.
+${SHAPE} ${RULES}`;
+      const got = await Promise.allSettled([ask(key, world), ask(key, africa)]);
+      const okRes = got.map((g) => (g.status === 'fulfilled' ? g.value : null));
+      if (!okRes[0] && !okRes[1]) throw (got[0] as PromiseRejectedResult).reason;
+      const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !['pour', 'avec', 'sans', 'des', 'les', 'une'].includes(w));
+      const same = (a: string, c: string) => { const A = new Set(norm(a)), B = norm(c); if (!A.size || !B.length) return false; const n = B.filter((w) => A.has(w)).length; return n >= Math.min(2, Math.min(A.size, B.length)); };
+      const one = (p: any, lens: 'monde' | 'afrique') => ({
         name: clean(p.name, 120), category: clean(p.category, 60), why: clean(p.why, 400), trend: ['hausse', 'stable', 'baisse'].includes(p.trend) ? p.trend : 'stable',
         score: int(p.score, 0, 100) ?? 50, saturation: ['faible', 'moyenne', 'forte'].includes(p.saturation) ? p.saturation : 'moyenne',
         buy_usd: Number(p.buy_usd) || null, sell_fcfa: int(p.sell_fcfa, 0, 1e8), margin_fcfa: int(p.margin_fcfa, -1e8, 1e8),
-        platforms: (Array.isArray(p.platforms) ? p.platforms : []).slice(0, 4).map((x: any) => clean(x, 20)), signals: (Array.isArray(p.signals) ? p.signals : []).slice(0, 3).map((x: any) => clean(x, 140)),
+        platforms: (Array.isArray(p.platforms) ? p.platforms : []).slice(0, 4).map((x: any) => clean(x, 20)),
+        seen_on: (Array.isArray(p.seen_on) ? p.seen_on : []).slice(0, 5).map((x: any) => ({ platform: clean(x?.platform, 30), proof: clean(x?.proof, 140), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform),
+        signals: [] as string[], lenses: [lens],
         keywords_en: clean(p.keywords_en, 80), keywords_zh: clean(p.keywords_zh, 60), battery: !!p.battery, fragile: !!p.fragile, weight_kg: Number(p.weight_kg) || null,
-      })).filter((p: any) => p.name.length >= 2);
-      const pics = await Promise.all(list.map((p: any) => pexels(pk, p.keywords_en || p.name)));
-      list.forEach((p: any, i: number) => { if (pics[i]) p.image = pics[i]; });
-      const season = (Array.isArray(data.season) ? data.season : []).slice(0, 3).map((s: any) => ({ label: clean(s.label, 60), when: clean(s.when, 40), tip: clean(s.tip, 160) }));
-      const src = uniq(sources);
+      });
+      const list: any[] = [];
+      (['monde', 'afrique'] as const).forEach((lens, k) => {
+        for (const p of (Array.isArray(okRes[k]?.data?.products) ? okRes[k]!.data.products : [])) {
+          const x = one(p, lens); if (x.name.length < 2) continue;
+          const twin = list.find((y) => same(y.name, x.name));
+          if (twin) { // Vu dans le monde ET en Afrique : signal croisé, note relevée.
+            if (!twin.lenses.includes(lens)) twin.lenses.push(lens);
+            twin.seen_on = [...twin.seen_on, ...x.seen_on].filter((v: any, i: number, a: any[]) => a.findIndex((w) => w.platform.toLowerCase() === v.platform.toLowerCase()) === i).slice(0, 7);
+            twin.score = Math.min(100, Math.max(twin.score, x.score) + 6);
+          } else list.push(x);
+        }
+      });
+      list.forEach((p) => { p.signals = p.seen_on.slice(0, 3).map((s: any) => s.platform + ' : ' + s.proof); p.cross = p.lenses.length > 1; });
+      list.sort((a, c) => c.score - a.score);
+      const allSrc = [...(okRes[0]?.sources || []), ...(okRes[1]?.sources || [])];
+      const [pics, st] = await Promise.all([Promise.all(list.map((p: any) => pexels(pk, p.keywords_en || p.name))), checkLinks(list.flatMap((p: any) => p.seen_on.map((x: any) => x.url)), allSrc)]);
+      list.forEach((p: any, i: number) => {
+        if (pics[i]) p.image = pics[i];
+        p.seen_on = stamp(p.seen_on, st); p.proofs_ok = proofsOk(p.seen_on); p.reliability = reliab(p.proofs_ok);
+        p.signals = p.seen_on.slice(0, 3).map((s: any) => s.platform + ' : ' + s.proof);
+        const m = margin(p, b); if (m) { p.calc = m; p.margin_ai = p.margin_fcfa; p.margin_fcfa = m.margin; }
+      });
+      // Les produits sans aucune preuve vérifiée passent après ceux qui en ont, à note égale.
+      list.sort((a, c) => (c.score + Math.min(c.proofs_ok, 3) * 3) - (a.score + Math.min(a.proofs_ok, 3) * 3));
+      const season = [...(okRes[1]?.data?.season || []), ...(okRes[0]?.data?.season || [])].slice(0, 3).map((s: any) => ({ label: clean(s.label, 60), when: clean(s.when, 40), tip: clean(s.tip, 160) }));
+      const src = uniq([...(okRes[1]?.sources || []), ...(okRes[0]?.sources || [])]);
       await db.from('veille_items').delete().eq('shop_id', shop).eq('kind', 'radar').eq('saved', false).lt('created_at', new Date(Date.now() - 7 * 864e5).toISOString());
-      const rows = list.map((p: any) => ({ shop_id: shop, kind: 'radar', name: p.name, zone: clean(b.zone, 40), country: clean(b.country, 60), score: p.score, data: { ...p, season }, sources: src }));
+      const rows = list.slice(0, 16).map((p: any) => ({ shop_id: shop, kind: 'radar', name: p.name, zone: clean(b.zone, 40), country, score: p.score, data: { ...p, season }, sources: src }));
       const { data: saved, error } = rows.length ? await db.from('veille_items').insert(rows).select() : { data: [], error: null };
       if (error) return err('DB_ERROR', 500, error.message);
-      return NextResponse.json({ items: saved, season, sources: src });
+      return NextResponse.json({ items: saved, season, sources: src, partial: !okRes[0] ? 'monde' : !okRes[1] ? 'afrique' : null });
+    }
+
+    // ---------- Question libre : n'importe quelle recherche, sur toutes les plateformes ----------
+    if (b.action === 'ask') {
+      const q = clean(b.question, 600); const country = clean(b.country, 40) || 'Mali';
+      if (q.length < 6) return err('NO_QUESTION');
+      const prompt = `Tu es l'assistant de veille d'un vendeur e-commerce africain : marché, produits, concurrents, prix, pub, tendances, fournisseurs, transport, réglementation, habitudes des clients.
+${ctx(b)}
+Question du vendeur : « ${q} »
+Cherche la réponse partout où elle peut se trouver, dans le monde et surtout en Afrique : Google, presse locale et internationale, TikTok, Facebook (pages, groupes, Marketplace, Bibliothèque publicitaire Meta), Instagram, YouTube, Pinterest, Snapchat, X, Reddit, LinkedIn, Telegram et WhatsApp (chaînes publiques), Amazon, AliExpress, Alibaba, 1688, Temu, Shein, Jumia, Jiji, Konga, Kilimall, Coin Afrique, Expat-Dakar, Avito, Google Trends, sites officiels (douanes, ministères, banques centrales). Compare plusieurs sources avant de conclure.
+JSON attendu : {"title":"titre court de la réponse","answer":"réponse directe en 2 à 4 phrases","points":["faits importants, chiffrés quand c'est possible"] (3 à 8),
+"by_platform":[{"platform":"nom de la plateforme ou du site","finding":"ce que tu y as trouvé","url":"lien exact trouvé, sinon null"}] (3 à 10),
+"products":[{"name":"produit cité","why":"pourquoi","price_fcfa":prix constaté ou conseillé dans le pays, sinon null}] (0 à 6, seulement si la question porte sur des produits),
+"actions":["ce que le vendeur peut faire concrètement dès maintenant"] (2 à 5),
+"confidence":"haute|moyenne|faible","caveat":"limite de la réponse en une phrase, sinon null"}
+${RULES}`;
+      const { data, sources } = await ask(key, prompt, { url: /https?:\/\//.test(q) });
+      const out = {
+        title: clean(data.title || q, 140), answer: clean(data.answer, 900), question: q,
+        points: (Array.isArray(data.points) ? data.points : []).slice(0, 8).map((x: any) => clean(x, 300)),
+        by_platform: (Array.isArray(data.by_platform) ? data.by_platform : []).slice(0, 10).map((x: any) => ({ platform: clean(x?.platform, 40), finding: clean(x?.finding, 300), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform && x.finding),
+        products: (Array.isArray(data.products) ? data.products : []).slice(0, 6).map((x: any) => ({ name: clean(x?.name, 100), why: clean(x?.why, 200), price_fcfa: int(x?.price_fcfa, 0, 1e9) })).filter((x: any) => x.name),
+        actions: (Array.isArray(data.actions) ? data.actions : []).slice(0, 5).map((x: any) => clean(x, 240)),
+        confidence: ['haute', 'moyenne', 'faible'].includes(data.confidence) ? data.confidence : 'moyenne', caveat: data.caveat ? clean(data.caveat, 240) : null,
+      };
+      const st = await checkLinks(out.by_platform.map((x: any) => x.url), sources);
+      out.by_platform = stamp(out.by_platform, st);
+      (out as any).proofs_ok = proofsOk(out.by_platform); (out as any).sources_n = uniq(sources).length;
+      // La fiabilité annoncée par l'IA est plafonnée par ce qu'on a pu vérifier.
+      const nSrc = uniq(sources).length, nOk = (out as any).proofs_ok;
+      if (nSrc === 0 && nOk === 0) out.confidence = 'faible';
+      else if (out.confidence === 'haute' && (nSrc < 2 || nOk < 2)) out.confidence = 'moyenne';
+      const src = uniq(sources);
+      const { data: row, error } = await db.from('veille_items').insert({ shop_id: shop, kind: 'question', name: clean(out.title, 140).padEnd(2, '·'), zone: clean(b.zone, 40), country, saved: true, status: 'suivi', data: out, sources: src }).select().single();
+      // Ancienne base (script pas relancé) : on montre quand même la réponse, sans l'enregistrer.
+      return NextResponse.json({ item: error ? { id: 'tmp-' + Date.now(), kind: 'question', name: out.title, country, data: out, sources: src, created_at: new Date().toISOString(), saved: false, status: 'suivi', score: null } : row, unsaved: !!error });
     }
 
     // ---------- Dossier 360° d'un produit ----------
@@ -113,11 +210,12 @@ Classe les produits du meilleur score au moins bon. ${RULES}`;
       const p1 = `Tu es consultant senior en e-commerce et en marketing digital en Afrique (paiement à la livraison).
 ${ctx({ ...b, country: countries[0] })}
 ${what}
-Fais l'étude de marché et le plan marketing de ce produit. Cherche sur le web : demande et tendance, pubs actives (Bibliothèque pub Meta, TikTok), vendeurs déjà présents dans chaque pays (pages Facebook, comptes TikTok, Jumia, Coin Afrique, marketplaces locales, boutiques), prix pratiqués, habitudes d'achat en ligne, taux de livraison réussie en paiement à la livraison, moyens de paiement (Orange Money, Wave, Moov…).
+Fais l'étude de marché et le plan marketing de ce produit. Cherche partout, dans le monde et surtout en Afrique : TikTok, Facebook (pages, groupes, Marketplace), Instagram, YouTube, Pinterest, Snapchat, X, Reddit, chaînes Telegram et WhatsApp publiques, Amazon, AliExpress, Temu, Jumia, Jiji, Konga, Kilimall, Coin Afrique, Expat-Dakar, Avito, Google Trends et la presse locale. Relève : demande et tendance, pubs actives (Bibliothèque pub Meta, TikTok Creative Center), vendeurs déjà présents dans chaque pays (pages Facebook, comptes TikTok, Jumia, Coin Afrique, marketplaces locales, boutiques), prix pratiqués, habitudes d'achat en ligne, taux de livraison réussie en paiement à la livraison, moyens de paiement (Orange Money, Wave, Moov…).
 JSON attendu :
 {"name":"nom commercial conseillé","summary":"résumé en 2 phrases","verdict":"go|tester|non","score":0-100 pour le pays principal,
 "countries":[pour chaque pays {"country","score":0-100,"demand":"faible|moyenne|forte","competition":"faible|moyenne|forte","purchasing_power":"note courte","cod":"habitude du paiement à la livraison et taux de livraison réussie estimé","delivery":"facilité de livraison","price_fcfa":prix de vente conseillé en FCFA,"notes":"ce qui change dans ce pays"}],
-"market":{"why":"pourquoi ça se vend","problem":"problème résolu","target":"cible (âge, sexe, profil)","season":"meilleure période","trend":"hausse|stable|baisse","evidence":["preuves trouvées"]},
+"market":{"why":"pourquoi ça se vend","problem":"problème résolu","target":"cible (âge, sexe, profil)","season":"meilleure période","trend":"hausse|stable|baisse","evidence":["preuves trouvées, avec la plateforme"]},
+"seen_on":[{"platform":"plateforme","proof":"preuve courte","url":"lien exact trouvé, sinon null"}] (3 à 8),
 "local":{"availability":"absent|rare|courant","where":[{"channel":"où on le trouve déjà (Facebook, TikTok, Jumia, marché…)","detail":"qui, à quel prix"}],"competitor_price_fcfa":prix moyen constaté,"gap":"ce qui manque aux concurrents"},
 "improvements":["améliorations du produit, du pack ou de l'offre pour se démarquer"],
 "offer":{"price_fcfa":prix conseillé,"old_price_fcfa":prix barré crédible,"bundle":"offre pack","bonus":"cadeau ou bonus","guarantee":"garantie"},
@@ -141,7 +239,13 @@ ${RULES}`;
       const [a, c] = await Promise.all([ask(key, p1, { url: !!link, image: photo }), ask(key, p2, { url: !!link, image: photo })]);
       const up = /^https:\/\//.test(String(b.image_url || '')) ? { url: clean(b.image_url, 500), by: clean(b.image_by, 60) || 'Votre photo', page: null } : null;
       const image = up || (link ? await ogImage(link) : null) || await pexels(pk, c.data?.product?.keywords_en || name);
-      const data = { ...a.data, sourcing: c.data, countries_asked: countries, link: link || null, image };
+      // Vérification des liens : preuves, fournisseurs. Un lien mort est retiré.
+      const sup = Array.isArray(c.data?.suppliers) ? c.data.suppliers : [];
+      const seen = Array.isArray(a.data?.seen_on) ? a.data.seen_on.slice(0, 8).map((x: any) => ({ platform: clean(x?.platform, 30), proof: clean(x?.proof, 160), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform) : [];
+      const st = await checkLinks([...seen.map((x: any) => x.url), ...sup.map((x: any) => x?.url)], [...a.sources, ...c.sources]);
+      const seenV = stamp(seen, st);
+      if (c.data && sup.length) c.data.suppliers = stamp(sup.filter((x: any) => x && x.name), st);
+      const data = { ...a.data, seen_on: seenV, proofs_ok: proofsOk(seenV), reliability: reliab(proofsOk(seenV)), sourcing: c.data, countries_asked: countries, link: link || null, image, checked_at: new Date().toISOString() };
       const score = int(a.data.score, 0, 100);
       const src = uniq([...a.sources, ...c.sources]);
       const { data: row, error } = await db.from('veille_items').insert({ shop_id: shop, kind: 'dossier', name: clean(a.data.name || name || 'Produit', 140), zone: clean(b.zone, 40), country: countries[0] || 'Mali', score, status: a.data.verdict === 'go' ? 'go' : 'suivi', saved: true, data, sources: src }).select().single();
@@ -162,7 +266,18 @@ Ne mets que des entreprises réellement trouvées, avec leurs coordonnées exact
         website: clean(f.website, 300) || null, china_office: clean(f.china_office, 120) || null, air_kg: int(f.air_fcfa_kg, 0, 1e6), sea_cbm: int(f.sea_fcfa_cbm, 0, 1e8),
         air_days: clean(f.air_days, 30) || null, sea_days: clean(f.sea_days, 30) || null, sensitive: !!f.sensitive, door: !!f.door, notes: clean(f.notes, 600) || null, source: clean(f.source, 300) || null, seniority: clean(f.seniority, 60) || 'Non publiée', base: ['local', 'chine', 'international'].includes(f.base) ? f.base : null,
       })).filter((f: any) => f.name.length >= 2);
-      return NextResponse.json({ forwarders: list, sources: uniq(sources) });
+      const st = await checkLinks(list.flatMap((f: any) => [f.website, f.source]), sources);
+      const checked = list.map((f: any) => {
+        const ph = phoneOk(f.phone, country), wa = phoneOk(f.whatsapp, country);
+        const site = f.website ? st[f.website] || 'non vérifié' : null, srcv = f.source ? st[f.source] || 'non vérifié' : null;
+        const checks = { phone: ph.ok, whatsapp: wa.ok, site, source: srcv };
+        const score = (ph.ok || wa.ok ? 2 : 0) + (site === 'ok' || site === 'source' ? 1 : 0) + (srcv === 'ok' || srcv === 'source' ? 1 : 0) + (f.email && /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(f.email) ? 1 : 0);
+        return { ...f, phone: ph.v, whatsapp: wa.v, website: site === 'mort' ? null : f.website, source: srcv === 'mort' ? null : f.source, checks, trust: score >= 3 ? 'forte' : score >= 2 ? 'moyenne' : 'faible' };
+      })
+        // Aucun moyen de contact valide et aucune source qui répond : on ne le montre pas.
+        .filter((f: any) => f.checks.phone || f.checks.whatsapp || f.website || (f.email && /@/.test(f.email)))
+        .sort((a: any, c: any) => ['forte', 'moyenne', 'faible'].indexOf(a.trust) - ['forte', 'moyenne', 'faible'].indexOf(c.trust));
+      return NextResponse.json({ forwarders: checked, sources: uniq(sources), dropped: list.length - checked.length });
     }
 
     // ---------- Lire la fiche d'un fournisseur (lien collé) ----------
@@ -176,6 +291,7 @@ Relève exactement ce qui est affiché (ne devine pas). JSON attendu : {"name":"
     }
     return err('BAD_ACTION');
   } catch (e: any) {
-    return err('AI_ERROR', 502, clean(e?.message, 200));
+    const m = String(e?.message || '');
+    return err(aiCode(m), 502, clean(m, 200));
   }
 }
