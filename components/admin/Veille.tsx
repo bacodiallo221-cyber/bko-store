@@ -22,6 +22,8 @@ const CATS = ['Toutes', 'Maison et rangement', 'Cuisine', 'Beauté et soins', 'B
 const STATUS: [string, string, string][] = [['nouveau', 'Nouveau', 'mute'], ['suivi', 'Suivi', 'info'], ['go', 'Go', 'ok'], ['test', 'En test', 'vio'], ['gagnant', 'Gagnant', 'ok'], ['abandonne', 'Abandonné', 'bad']];
 const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.', NO_QUESTION: 'Écrivez une question un peu plus précise.',
   GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey (« Create API key ») et recollez-la ici.',
+  GEMINI_QUOTA_MIN: 'Trop de demandes à Gemini en une minute (limite gratuite). Attendez 1 à 2 minutes puis réessayez.',
+  GEMINI_NO_FREE: 'Votre compte Google gratuit n’a pas accès à cette fonction de Gemini (quota gratuit à 0). Activez la facturation sur aistudio.google.com → « Get API key » → « Set up billing ». Les premiers usages restent très peu chers.',
   GEMINI_QUOTA: 'Quota gratuit de Gemini atteint. Réessayez dans une heure ou demain, ou activez la facturation sur aistudio.google.com.',
   GEMINI_BILLING: 'Votre compte Google n’a pas accès à cette fonction de Gemini. Sur aistudio.google.com, ouvrez « Billing » et activez la facturation (le gratuit reste gratuit tant que vous restez sous les limites).',
   GEMINI_BUSY: 'Gemini est surchargé en ce moment. Réessayez dans quelques minutes.',
@@ -35,7 +37,7 @@ async function api(body: any) {
   if (!r.ok || j.error) {
     // Pour une erreur inconnue, on montre le vrai message de Google : il dit quoi faire.
     if (j.error === 'AI_ERROR' && j.detail) throw new Error('Gemini : ' + j.detail);
-    throw new Error(ERR[j.error] || j.detail || 'Erreur');
+    throw new Error((ERR[j.error] || j.detail || 'Erreur') + (/^GEMINI_(QUOTA|NO_FREE|BILLING)/.test(j.error || '') && j.detail ? ' — Google : « ' + String(j.detail).slice(0, 160) + ' »' : ''));
   }
   return j;
 }
