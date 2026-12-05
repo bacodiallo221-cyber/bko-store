@@ -1,15 +1,24 @@
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
 import { ShopProvider } from '@/lib/shopctx';
-import { currentSlug } from '@/lib/store';
+import { currentSlug, getStore, siteUrl } from '@/lib/store';
 
-export const metadata: Metadata = {
-  title: { default: 'BKO-STORE', template: '%s · BKO-STORE' },
-  description: 'Commandez en ligne, payez à la livraison.',
-  manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, title: 'Zelvo', statusBarStyle: 'default' },
-  icons: { icon: '/icon-192.png', apple: '/apple-touch-icon.png' },
-};
+// Titre, description et aperçu de lien (WhatsApp, Facebook) au nom de la boutique ouverte.
+export async function generateMetadata(): Promise<Metadata> {
+  const st: any = await getStore().catch(() => null);
+  const name = st?.shop?.name || 'Zelvo';
+  const desc = 'Commandez en ligne, payez à la livraison. ' + (st?.shop?.announcement || '');
+  let mb: URL | undefined; try { mb = new URL(siteUrl()); } catch {}
+  return {
+    metadataBase: mb,
+    title: { default: name, template: '%s · ' + name },
+    description: desc.trim(),
+    manifest: '/manifest.webmanifest',
+    appleWebApp: { capable: true, title: 'Zelvo', statusBarStyle: 'default' },
+    icons: { icon: '/icon-192.png', apple: '/apple-touch-icon.png' },
+    openGraph: { type: 'website', locale: 'fr_FR', siteName: name, title: name, description: desc.trim(), images: st?.shop?.logo_url ? [st.shop.logo_url] : ['/icon-512.png'] },
+  };
+}
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#F4F2EC' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
