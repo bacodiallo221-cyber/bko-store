@@ -3,14 +3,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { aiCode } from '@/lib/verify';
+import { geminiCall, textOf } from '@/lib/gemini';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
-const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
-const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
-const G = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
 const clean = (s: any, n = 300) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ').slice(0, n);
 const err = (code: string, status = 400, detail = '') => NextResponse.json({ error: code, detail }, { status });
@@ -28,11 +26,10 @@ const STYLES: Record<string, (p: any) => string> = {
   packshot: (p) => `Clean e-commerce packshot of the product in the photo: remove the background, product centered on a pure white background with a soft natural shadow, sharp details, high resolution. Keep the product EXACTLY as in the photo. No text, no watermark.`,
 };
 
-async function gemini(model: string, key: string, parts: any[], cfg: any) {
-  const r = await fetch(G + model + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: cfg }), cache: 'no-store' });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j?.error?.message || 'Erreur Gemini ' + r.status);
-  return j;
+async function gemini(kind: 'text' | 'image', key: string, parts: any[], cfg: any) {
+  const { json } = await geminiCall(kind, key, { contents: [{ role: 'user', parts }], generationConfig: cfg }, AbortSignal.timeout(55000))
+    .catch((e) => { throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'AI_TIMEOUT' : e?.message || 'Gemini injoignable'); });
+  return json;
 }
 function imgPart(dataUrl: string) {
   const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
@@ -63,7 +60,7 @@ export async function POST(req: Request) {
       const ip = imgPart(b.image); if (!ip) return err('BAD_IMAGE');
       const style = STYLES[b.style] ? b.style : 'promo';
       const ratio = ['1:1', '4:5', '9:16', '3:4', '16:9'].includes(b.ratio) ? b.ratio : style === 'story' ? '9:16' : '4:5';
-      const j = await gemini(IMAGE_MODEL, integ.gemini_key, [ip, { text: STYLES[style](p) }], { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: ratio } });
+      const j = await gemini('image', integ.gemini_key, [ip, { text: STYLES[style](p) }], { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: ratio } });
       const part = (j.candidates?.[0]?.content?.parts || []).find((x: any) => x.inlineData || x.inline_data);
       const d = part?.inlineData || part?.inline_data; if (!d) return err('NO_IMAGE', 502, j.candidates?.[0]?.finishReason || '');
       return NextResponse.json({ image: 'data:' + (d.mimeType || d.mime_type || 'image/png') + ';base64,' + d.data });
@@ -75,9 +72,10 @@ export async function POST(req: Request) {
     else if (b.action === 'pitch') prompt = `Tu formes un closeur (vendeur au téléphone) d'une boutique en paiement à la livraison au Mali. Il appelle des clients qui ont commandé sur le site pour confirmer la commande. Écris en français très simple, phrases courtes, ton respectueux et chaleureux, sans promesse fausse ni médicale, sans inventer de caractéristique que le vendeur n'a pas donnée.\n${productText(p)}\nRéponds en JSON : {"brief": explication du produit en 3 à 5 phrases (à quoi il sert, comment on l'utilise, pour qui), "pitch": 5 phrases que le closeur peut dire au client pour le rassurer et le convaincre (paiement à la livraison, essai devant le livreur, pack, livraison rapide), "objections": 4 objets {"q": ce que dit le client (ex. c'est trop cher, je ne suis pas disponible, je vais réfléchir, ça marche vraiment ?), "a": réponse courte du closeur}}`;
     else if (b.action === 'keywords') prompt = `Donne des mots-clés pour trouver ce produit chez les fournisseurs et des pubs d'inspiration.\n${productText(p)}\nRéponds en JSON : {"fr": mots-clés en français (≤ 5 mots), "en": en anglais (≤ 5 mots), "zh": en chinois simplifié pour 1688, "pexels": 2 à 3 mots anglais génériques pour des photos d'ambiance libres de droits}`;
     else return err('BAD_ACTION');
-    const j = await gemini(TEXT_MODEL, integ.gemini_key, ip ? [ip, { text: prompt }] : [{ text: prompt }], { responseMimeType: 'application/json', temperature: 0.8 });
-    const txt = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || '').join('');
-    return NextResponse.json({ data: JSON.parse(txt) });
+    const j = await gemini('text', integ.gemini_key, ip ? [ip, { text: prompt }] : [{ text: prompt }], { responseMimeType: 'application/json' });
+    const txt = textOf(j).replace(/```(?:json)?/gi, '').trim();
+    let data: any; try { data = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)); } catch { return err('AI_ERROR', 502, 'Réponse illisible, réessayez.'); }
+    return NextResponse.json({ data });
   } catch (e: any) {
     const m = String(e?.message || ''); return err(aiCode(m), 502, clean(m, 200));
   }
