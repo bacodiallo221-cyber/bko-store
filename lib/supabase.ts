@@ -3,6 +3,10 @@ import { createClient } from '@supabase/supabase-js';
 
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
+// Fournisseurs de connexion activés dans Supabase (pour n'afficher que les boutons qui marchent).
+export async function authProviders(): Promise<Record<string, boolean>> {
+  try { const r = await fetch(URL + '/auth/v1/settings', { headers: { apikey: KEY } }); const j = await r.json(); return j.external || {}; } catch { return {}; }
+}
 export const SHOP_SLUG = process.env.NEXT_PUBLIC_SHOP_SLUG || 'bko-store';
 
 // Navigateur : garde la session du vendeur ou du livreur.
