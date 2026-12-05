@@ -283,7 +283,7 @@ legend{margin-bottom:7px}
 .thumb img{display:block}
 .blocks{max-width:720px;margin:36px auto 0;display:grid;gap:18px}
 .b-title{font-size:clamp(20px,4vw,28px);letter-spacing:-.02em;margin-top:8px}
-.b-text p{margin:0 0 10px;font-size:16px;line-height:1.65}
+.b-text p{margin:0 0 10px;font-size:16px;line-height:1.65;white-space:pre-line}
 .b-media{margin:0}
 .b-media img,.b-media video{width:100%;display:block;background:var(--surface-2)}
 .b-media figcaption{font-size:13px;color:var(--muted);margin-top:6px}
@@ -2212,3 +2212,42 @@ textarea.vl-in{resize:vertical;font-family:var(--font-body)}
 .th-cta{display:inline-block;justify-self:start;font-size:11px;font-weight:600;padding:3px 8px;margin-top:2px}
 .th-name{font-weight:600;font-size:14px;margin-top:4px}.th-name small{color:var(--muted);font-weight:500}
 .th-hint{color:var(--muted);font-size:12px;line-height:1.35}
+.b-text .b-benefits{margin:4px 0 14px}
+
+/* Veille : partout, preuves par plateforme, question libre */
+.vl-lens{position:static;align-self:flex-start;justify-self:start;width:auto;height:auto;font:700 11px var(--font-body);letter-spacing:.02em;padding:4px 10px;border-radius:999px;background:var(--surface-2);color:var(--muted)}
+.vl-lens.lx{background:linear-gradient(90deg,#C8F031,#2FD67E);color:#0C0C0E}.vl-lens.la{background:var(--warn-bg);color:var(--warn)}.vl-lens.lw{background:var(--info-bg);color:var(--info)}
+.vl-card.vl-cross{box-shadow:0 0 0 2px #C8F031,var(--sh)}
+.vl-seen{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.vl-seen li>a,.vl-seen li{font-size:12.5px;color:var(--fg);text-decoration:none;line-height:1.4}
+.vl-seen li>a{display:block}.vl-seen li>a:hover span{text-decoration:underline}
+.vl-seen b{display:inline-block;font:700 11px var(--font-body);padding:2px 8px;border-radius:999px;background:var(--surface-2);margin-right:6px}
+.vl-seen span{color:var(--muted)}
+.vl-seen.big li{padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--bg);font-size:13.5px}
+.vl-every{border:1px solid var(--ln);border-radius:14px;background:var(--bg);margin-top:2px}
+.vl-every summary{cursor:pointer;list-style:none;padding:9px 12px;font:600 13px var(--font-body);display:flex;align-items:center;gap:8px}
+.vl-every summary::-webkit-details-marker{display:none}.vl-every summary small{margin-left:auto;color:var(--muted);font-weight:500}
+.vl-every[open] summary{border-bottom:1px dashed var(--ln)}
+.vl-eg{padding:8px 12px;display:grid;gap:6px}.vl-eg b{font:700 11px var(--font-body);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.vl-eg div{display:flex;flex-wrap:wrap;gap:6px}
+.vl-eg a{font:500 12.5px var(--font-body);padding:5px 10px;border-radius:999px;border:1px solid var(--ln);background:var(--surface);color:var(--fg);text-decoration:none;white-space:nowrap}
+.vl-eg a:hover{border-color:var(--fg)}
+.vl-ask{display:grid;gap:16px;margin-top:14px}
+.vl-askbox{border:1px solid var(--ln);border-radius:var(--r);background:var(--surface);padding:18px;display:grid;gap:10px;box-shadow:var(--sh)}
+.vl-askbox h3{margin:0;font:700 20px var(--font-display)}
+.vl-askrow{display:flex;gap:8px;flex-wrap:wrap}
+.vl-ideas{display:flex;flex-wrap:wrap;gap:6px}
+.vl-ideas button{border:1px dashed var(--line);background:var(--bg);color:var(--fg);font:500 12.5px var(--font-body);padding:7px 11px;border-radius:12px;cursor:pointer;text-align:left;max-width:100%}
+.vl-ideas button:hover{border-style:solid;border-color:var(--fg)}
+.vl-h4{margin:6px 0 0;font:600 15px var(--font-display)}
+.vl-ans{display:grid;gap:14px;margin-top:14px;max-width:860px}
+.vl-ansh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.vl-ans h2{margin:0;font:700 clamp(22px,3vw,28px)/1.15 var(--font-display)}
+.vl-q{margin:0;color:var(--muted);font-style:italic}
+.vl-lead{margin:0;font-size:16px;line-height:1.55}
+.vl-ans .vl-list .vl-every{margin:6px 0 4px}
+
+.vl-v{font-style:normal;font:600 10.5px var(--font-body);margin-left:6px;padding:1px 6px;border-radius:999px;white-space:nowrap}
+.vl-v.ok{background:var(--ok-bg);color:var(--ok)}.vl-v.mute{background:var(--surface-2);color:var(--muted)}
+.vl-checks.fw{margin:2px 0 0}
+.vl-kv b.t-bad{color:var(--bad)}
