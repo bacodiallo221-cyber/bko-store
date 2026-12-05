@@ -260,7 +260,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
             <>
               <div className="ck-fld" style={{ position: 'relative' }}><label className="ck-lbl" htmlFor="ck-q">🏘️ Votre quartier</label>
                 <div className={'ck-box' + (errs.lm ? ' bad' : hit ? ' ok' : '')}><span className="ic">📍</span><input id="ck-q" autoComplete="off" value={quart} onChange={(e) => onQuart(e.target.value)} onFocus={() => quart && !hit && onQuart(quart)} onBlur={() => setTimeout(() => setSug([]), 350)} placeholder="Ex. Médina Coura, Kati Coco…" /></div>
-                {sug.length > 0 && <div className="ck-sug">{sug.map(([sc, x]: any) => { const d = km(base, { lat: x[1], lng: x[2] }); return <button type="button" key={x[0]} {...tap(() => pickQuart(x[0]))}>{x[0]}{sc < 60 && <em> vouliez-vous dire ?</em>}<small>{Math.round(d)} km · {num(tier(tiers, d))} F</small></button>; })}</div>}
+                {sug.length > 0 && <div className="ck-sug">{sug.map(([sc, x]: any) => { const d = km(base, { lat: x[1], lng: x[2] }); return <button type="button" key={x[0]} {...tap(() => pickQuart(x[0]))}>{x[0]}{sc < 60 && <em> vouliez-vous dire ?</em>}<small>{Math.round(d)} km · {free ? 'livraison offerte' : num(tier(tiers, d)) + ' F'}</small></button>; })}</div>}
                 {errs.lm && <p className="err">{errs.lm}</p>}</div>
               <div className={'ck-loc ' + gpsSt}>
                 {gpsSt === 'ok' ? <>
@@ -279,7 +279,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                   <div className="rt-p"><b>{free ? 'Offerte' : num(zoneFee || 0) + ' F'}</b><small>{free ? 'grâce à votre pack 🎁' : 'frais de livraison'}</small></div></div>
                   <svg className="rt-svg" viewBox="0 0 300 58" preserveAspectRatio="none" aria-hidden="true"><path d="M12 44 C 80 6, 150 58, 210 22 S 280 18, 288 14" fill="none" stroke="var(--ok)" strokeWidth="3" /><rect x="5" y="37" width="14" height="14" fill="var(--fg)" /><circle cx="288" cy="14" r="8" fill="var(--ok)" /><circle cx="288" cy="14" r="3" fill="var(--surface)" /></svg>
                   <div className="rt-ends"><span><em>Départ</em><b>{base.name}</b></span><span style={{ textAlign: 'right' }}><em>Arrivée</em><b>{dest.name}</b></span></div></div>
-              ) : quart.trim().length >= 3 && <div className="ck-unk"><b>Quartier non reconnu</b> Choisissez-le dans la liste ou partagez votre position. Sinon, le prix de livraison ({num(distZone.fee)} F de base) vous est confirmé par appel.</div>}
+              ) : quart.trim().length >= 3 && !sug.length && <div className="ck-unk"><b>Quartier non reconnu</b> Choisissez-le dans la liste ou partagez votre position. Sinon, le prix de livraison ({num(distZone.fee)} F de base) vous est confirmé par appel.</div>}
             </>
           ) : (
             <div className="ck-fld"><label className="ck-lbl" htmlFor="ck-z">🏘️ Commune / quartier</label>
@@ -299,7 +299,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                     <span className="lg" style={{ background: COLORS[i % COLORS.length] }}>{initials(z.carrier || z.label)}</span>
                     <span><b>{z.carrier || z.label}</b><small>📦 Colis pour {town.name}{norm(town.name) !== norm(z.city) ? ' (via ' + z.city + ')' : ''}</small></span>
                     <span className="p">{z.fee_official && z.fee != null ? num(z.fee) + ' F' : <em className="ck-after">Frais après l’envoi</em>}<small>⏱ {z.delay_days <= 1 ? '24 h' : z.delay_days + ' jours'}</small></span></button>))}</div>
-                  : city.trim().length >= 3 ? <div className="ck-unk"><b>{town ? 'Pas encore de compagnie enregistrée pour ' + town.name : 'Ville hors de notre liste'}</b> Pas de souci : nous vous appelons pour choisir la compagnie qui dessert votre ville et vous donner le prix d’envoi.</div>
+                  : city.trim().length >= 3 && (town || !csug.length) ? <div className="ck-unk"><b>{town ? 'Pas encore de compagnie enregistrée pour ' + town.name : 'Ville hors de notre liste'}</b> Pas de souci : nous vous appelons pour choisir la compagnie qui dessert votre ville et vous donner le prix d’envoi.</div>
                   : <p className="ck-hint">Tapez votre ville pour voir les compagnies qui la desservent.</p>}
                 {busAfter ? <div className="ck-busnote" role="note"><b>📦 Frais d’envoi du colis</b><span>Les frais de la compagnie de car seront ajoutés au prix du produit. Vous les payez après l’envoi, au retrait de votre colis. Nous vous envoyons la photo du reçu comme preuve du montant.</span></div>
                   : <p className="ck-hint">Vous récupérez votre colis à la gare de votre ville ; nous vous envoyons le ticket et la photo du reçu du car.</p>}</div>
