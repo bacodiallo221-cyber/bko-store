@@ -2,6 +2,7 @@ import { getStore } from '@/lib/store';
 import { Header, Footer, NotReady } from '@/components/Shell';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Politique de confidentialité' };
 
 export default async function Privacy() {
   const store = await getStore(); if (!store) return <NotReady />;
