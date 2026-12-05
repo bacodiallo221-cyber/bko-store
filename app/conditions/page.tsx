@@ -3,6 +3,7 @@ import { getStore } from '@/lib/store';
 import { Header, Footer, NotReady } from '@/components/Shell';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Conditions de vente' };
 
 export default async function Conditions() {
   const B = base();
