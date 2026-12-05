@@ -2,6 +2,7 @@ import { getStore } from '@/lib/store';
 import { Header, Footer, NotReady } from '@/components/Shell';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Mentions légales' };
 const V = ({ v }: { v?: string }) => (v ? <>{v}</> : <>—</>);
 
 export default async function Mentions() {
