@@ -2,6 +2,7 @@
 // photos et vidéos libres de droits avec Pexels. Les clés restent côté serveur et ne sont lues qu'avec la session du vendeur.
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { aiCode } from '@/lib/verify';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -78,6 +79,6 @@ export async function POST(req: Request) {
     const txt = (j.candidates?.[0]?.content?.parts || []).map((x: any) => x.text || '').join('');
     return NextResponse.json({ data: JSON.parse(txt) });
   } catch (e: any) {
-    return err('AI_ERROR', 502, clean(e?.message, 200));
+    const m = String(e?.message || ''); return err(aiCode(m), 502, clean(m, 200));
   }
 }
