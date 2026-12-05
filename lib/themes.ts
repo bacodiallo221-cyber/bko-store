@@ -46,7 +46,8 @@ export function themeCss(t: Theme, accent: string) {
     + `--brand:${accent};--brand-t:${accent};--brand-ink:${ink};--cta:${accent};--cta-ink:${ink};`
     + (t.dark ? STATUS_DARK : STATUS_LIGHT)
     + `--font-display:'${t.display}',system-ui,sans-serif;--font-body:'${t.body}',system-ui,-apple-system,'Segoe UI',sans-serif;color-scheme:${st}}`
-    + `body{background:${t.bg};color:${t.fg}}`;
+    + `body{background:${t.bg};color:${t.fg}}`
+    + `.z-tx h1 em{color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.35)}`;
   if (t.round) css += `.card,.pic,.pp .pic,.thumbs img,.trust,.btn,.empty,.help,.info-line,.offer,.consent,.z-hero,.z-cat,.cardx{border-radius:14px}`
     + `.btn,.z-add,.pc-quick,.bar2-wa,.mk-pick summary,.theme-btn{border-radius:12px}.pc-img{border-radius:14px}.z-chips button{border-radius:999px}.tag,.pc-tags .tag{border-radius:999px}.mark{border-radius:8px}.shoplogo{border-radius:10px}`
     + `.ck{border:1px solid var(--line);border-radius:20px;box-shadow:0 14px 40px -24px rgba(0,0,0,.35)}`;
