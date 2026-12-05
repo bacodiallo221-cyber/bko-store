@@ -5,7 +5,7 @@ import InstallBar from '@/components/InstallBar';
 import Owner from './Owner';
 import Markets from './Markets';
 import { RequestAccess, Suspended, type Access } from './Access';
-import { sb, SHOP_SLUG, shopBase } from '@/lib/supabase';
+import { sb, SHOP_SLUG, shopBase, authProviders } from '@/lib/supabase';
 import { errText, num } from '@/lib/format';
 import Orders from './Orders';
 import Products from './Products';
@@ -44,6 +44,8 @@ export function Login({ after }: { after?: string }) {
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const [sent, setSent] = useState(false); const [code, setCode] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { try { const e = localStorage.getItem('zs-email'); if (e) setEmail(e); } catch {} }, []);
+  const [hasGoogle, setHasGoogle] = useState(false);
+  useEffect(() => { authProviders().then((x) => setHasGoogle(!!x.google)); }, []);
   const redirect = () => location.origin + '/auth/callback' + (after ? '?next=' + encodeURIComponent(after) : '');
   const done = (em: string) => { try { localStorage.setItem('zs-email', em); } catch {} if (after) location.replace(after); };
   const team = (k: string) => { location.href = '/equipe?r=' + k; };
@@ -106,7 +108,7 @@ export function Login({ after }: { after?: string }) {
           </form>
           <div className="cx-alt">
             <button type="button" className="btn wide" onClick={() => { setMode('code'); setErr(''); setMsg(''); }}>Pas de mot de passe ou oublié ? Recevoir un code</button>
-            <button type="button" className="btn wide" onClick={google}>Continuer avec Google</button>
+            {hasGoogle && <button type="button" className="btn wide" onClick={google}>Continuer avec Google</button>}
           </div>
         </> : !sent ? <form onSubmit={mail}>
             <div className="field" style={{ marginTop: 0 }}><label htmlFor="em">Votre e-mail</label>
