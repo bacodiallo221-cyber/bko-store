@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({ params }: { params: { id: string } }) {
   const store = await getStore(); const p = store?.products.find((x: any) => x.id === params.id);
-  return p ? { title: p.name, description: p.tagline || p.description?.slice(0, 150), openGraph: { title: p.name, images: p.images?.slice(0, 1) } } : {};
+  return p ? { title: p.name, description: p.tagline || p.description?.slice(0, 150), openGraph: { title: p.name, description: p.tagline || p.description?.slice(0, 150), images: p.images?.slice(0, 1), type: 'website' } } : {};
 }
 
 export default async function ProductPage({ params }: { params: { id: string } }) {
