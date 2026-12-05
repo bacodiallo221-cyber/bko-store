@@ -8,7 +8,11 @@ import { Sheet, copy, uploadFile } from './ui';
 // Studio IA : l'assistant en un clic (tout générer) + l'atelier par outils (affiches, fiche, photos et vidéos, idée de vidéo).
 type Prod = { id?: string; name: string; price: string; old: string; badge: string; notes: string; image: string; images?: string[] };
 const AI_STYLES: [string, string, string][] = [['promo', 'Promo choc', '4:5'], ['prestige', 'Prestige', '4:5'], ['lifestyle', 'Lifestyle (personne)', '4:5'], ['story', 'Story TikTok', '9:16'], ['scene', 'Mise en scène sans texte', '4:5'], ['packshot', 'Détourage fond blanc', '1:1']];
-const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini (bouton « Clés IA »).', NO_PEXELS_KEY: 'Ajoutez votre clé Pexels (bouton « Clés IA »).', BAD_IMAGE: 'Choisissez d’abord une photo du produit.', NO_IMAGE: 'L’IA n’a pas pu créer cette image. Réessayez ou changez de style.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NOT_CONNECTED: 'Ajoutez vos clés IA (bouton « Clés IA »).' };
+const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini (bouton « Clés IA »).', NO_PEXELS_KEY: 'Ajoutez votre clé Pexels (bouton « Clés IA »).', BAD_IMAGE: 'Choisissez d’abord une photo du produit.', NO_IMAGE: 'L’IA n’a pas pu créer cette image. Réessayez ou changez de style.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NOT_CONNECTED: 'Ajoutez vos clés IA (bouton « Clés IA »).',
+  GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey et recollez-la (bouton « Clés IA »).',
+  GEMINI_QUOTA: 'Quota gratuit de Gemini atteint. Réessayez plus tard, ou activez la facturation sur aistudio.google.com.',
+  GEMINI_BILLING: 'La création d’images de Gemini demande la facturation activée sur votre compte Google (aistudio.google.com → Billing).',
+  GEMINI_BUSY: 'Gemini est surchargé en ce moment. Réessayez dans quelques minutes.', AI_TIMEOUT: 'L’IA a mis trop de temps. Réessayez.' };
 const fnum = (s: string) => Number(String(s).replace(/\D/g, '')) || 0;
 const priceTxt = (s: string) => (fnum(s) ? num(fnum(s)) + ' F' : '');
 
@@ -16,7 +20,7 @@ async function api(body: any) {
   const { data } = await sb().auth.getSession();
   const r = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: 'AI_ERROR' }));
-  if (!r.ok || j.error) throw new Error(ERR[j.error] || j.detail || 'Erreur');
+  if (!r.ok || j.error) { if (j.error === 'AI_ERROR' && j.detail) throw new Error('Gemini : ' + j.detail); throw new Error(ERR[j.error] || j.detail || 'Erreur'); }
   return j;
 }
 // Photo réduite (≤ 1024 px) pour l'envoyer à l'IA
