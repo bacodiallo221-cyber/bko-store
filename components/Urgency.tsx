@@ -47,7 +47,7 @@ export function Gallery({ images, name, badge }: { images: string[]; name: strin
           <div className="gal-dots">{images.map((_, k) => <button key={k} type="button" aria-label={'Photo ' + (k + 1)} className={k === i ? 'on' : ''} onClick={() => to(k)} />)}</div></>}
       </div>
       {images.length > 1 && <>
-        <div className="thumbs">{images.map((u, k) => <button key={u} type="button" className={'thumb' + (k === i ? ' on' : '')} onClick={() => to(k)} aria-label={'Photo ' + (k + 1)}><img src={u} alt="" loading="lazy" /></button>)}</div></>}
+        <div className="thumbs">{images.map((u, k) => <button key={u} type="button" className={'thumb' + (k === i ? ' on' : '')} onClick={() => to(k)} aria-label={'Photo ' + (k + 1)}><img src={u} alt="" loading={k < 6 ? "eager" : "lazy"} /></button>)}</div></>}
     </div>
   );
 }
