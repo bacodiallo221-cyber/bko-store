@@ -1,4 +1,5 @@
 'use client';
+import { enhancePhoto } from '@/lib/enhance';
 import { CATEGORY_GROUPS, ALL_CATEGORIES, groupIcon } from '@/lib/categories';
 import { norm } from '@/lib/places';
 import { useCallback, useEffect, useState } from 'react';
@@ -115,6 +116,13 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
   }
   const [blocks, setBlocks] = useState<Block[]>(p.blocks || []);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [up, setUp] = useState(''); const [aiPitch, setAiPitch] = useState(false);
+  const [aiBusy, setAiBusy] = useState(''); const [aiMsg, setAiMsg] = useState(''); const [aiStyle, setAiStyle] = useState<'hd' | 'packshot' | 'scene' | 'lifestyle'>('hd');
+  async function enhance(u: string) {
+    setAiBusy(u); setAiMsg('L’IA retouche la photo… (15 à 40 secondes)');
+    try { const nu = await enhancePhoto(shop.id, u, aiStyle, f.name); setF((x: any) => { const im = [...x.images]; im.splice(im.indexOf(u) + 1, 0, nu); return { ...x, images: im }; }); setAiMsg('✓ Photo IA ajoutée juste après l’originale : gardez la meilleure, puis enregistrez la fiche.'); }
+    catch (e: any) { setAiMsg(e.message); }
+    setAiBusy('');
+  }
   async function writePitch() {
     if (!f.name.trim()) return setErr('Indiquez d’abord le nom du produit.');
     setAiPitch(true); setErr('');
@@ -214,7 +222,8 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
           <div className="field"><label htmlFor="po">Choix (séparés par des virgules)</label><input id="po" value={f.options} onChange={set('options')} placeholder="Noir, Blanc" /></div></div>
         <div className="field"><label htmlFor="pi">Photos de la galerie (photos ou GIF)</label><input id="pi" type="file" accept="image/*" multiple onChange={upload} />
           {up === 'photos' && <span className="muted">Envoi en cours…</span>}
-          {f.images.length > 0 && <div className="thumbs">{f.images.map((u: string, i: number) => <span key={u} style={{ position: 'relative' }}><img src={u} alt="" />{i === 0 && <span className="badge t-ok" style={{ position: 'absolute', left: 2, bottom: 2 }}>Principale</span>}<button type="button" className="x" style={{ position: 'absolute', top: -6, right: -6, width: 24, height: 24, fontSize: 14 }} aria-label="Retirer la photo" onClick={() => setF({ ...f, images: f.images.filter((x: string) => x !== u) })}>×</button></span>)}</div>}</div>
+          {f.images.length > 0 && <div className="thumbs">{f.images.map((u: string, i: number) => <span key={u} style={{ position: 'relative' }}><img src={u} alt="" />{i === 0 && <span className="badge t-ok" style={{ position: 'absolute', left: 2, bottom: 2 }}>Principale</span>}<button type="button" className="x" style={{ position: 'absolute', top: -6, right: -6, width: 24, height: 24, fontSize: 14 }} aria-label="Retirer la photo" onClick={() => setF({ ...f, images: f.images.filter((x: string) => x !== u) })}>×</button><button type="button" className="ia" disabled={!!aiBusy} title="Améliorer cette photo avec l’IA" onClick={() => enhance(u)}>{aiBusy === u ? '…' : '✨'}</button></span>)}</div>}
+          {f.images.length > 0 && <div className="ia-row"><span>✨ Photo pro avec l’IA :</span><select value={aiStyle} onChange={(e) => setAiStyle(e.target.value as any)} aria-label="Style"><option value="hd">Même photo, ultra nette et pro</option><option value="packshot">Fond blanc (catalogue)</option><option value="scene">Mise en scène réaliste</option><option value="lifestyle">Portée par une personne</option></select><small>{aiMsg || 'Touchez ✨ sur une photo : la version IA s’ajoute juste après, gardez la meilleure.'}</small></div>}</div>
         <div className="field"><label htmlFor="pd">Description courte</label><textarea id="pd" rows={3} value={f.description} onChange={set('description')} /></div>
 
         <p className="kicker" style={{ marginTop: 22 }}>2 · Urgence</p>

@@ -36,7 +36,23 @@ export const when = (t: string) => {
 };
 
 // Envoi d'un fichier dans le dossier de la boutique (photos, GIF, vidéos courtes).
-export async function uploadFile(sb: any, shopId: string, file: File, folder = 'media') {
+// Photos allégées avant l'envoi (1 600 px max, WebP ou JPEG) : la page s'ouvre vite même en 3G et consomme peu de données.
+export async function shrink(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 250_000 || typeof document === 'undefined') return file;
+  try {
+    const bmp: any = typeof createImageBitmap === 'function' ? await createImageBitmap(file) : await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); });
+    const w0 = bmp.width, h0 = bmp.height; const k = Math.min(1, 1600 / Math.max(w0, h0));
+    const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+    const g = c.getContext('2d'); if (!g) return file; g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height);
+    const enc = (t: string, q: number) => new Promise<Blob | null>((r) => c.toBlob(r, t, q));
+    let b = await enc('image/webp', 0.82); if (!b || b.type !== 'image/webp') b = await enc('image/jpeg', 0.85);
+    if (!b || b.size >= file.size) return file;
+    const ext = b.type === 'image/webp' ? '.webp' : '.jpg';
+    return new File([b], file.name.replace(/\.[^.]+$/, '') + ext, { type: b.type });
+  } catch { return file; }
+}
+export async function uploadFile(sb: any, shopId: string, file0: File, folder = 'media') {
+  const file = await shrink(file0);
   const path = shopId + '/' + folder + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '-' + file.name.replace(/[^a-zA-Z0-9.]/g, '_').slice(-40);
   const { error } = await sb.storage.from('produits').upload(path, file, { upsert: false, contentType: file.type });
   if (error) throw error;

@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
+import { Launchpad, ReviewQueue } from './Launchpad';
 import { num, errText } from '@/lib/format';
 import { fmtPhone, telHref } from '@/lib/phone';
 
@@ -119,6 +120,8 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
           <div><h1>{hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir'} 👋</h1><p>{today.charAt(0).toUpperCase() + today.slice(1)} · {shop.name}</p></div></div>
         <div className="cp-pills" role="tablist">{PER.map(([key, l]) => <button key={key} role="tab" aria-selected={per === key} className={per === key ? 'on' : ''} onClick={() => choose(key)}>{l}</button>)}</div>
       </div>
+      <Launchpad shop={shop} onGo={onGo} toast={toast} />
+      <ReviewQueue shop={shop} toast={toast} />
 
       <section className="cp-hero">
         <div className="cp-hero-top">

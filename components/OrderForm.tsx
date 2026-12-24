@@ -167,7 +167,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     try { if (sessionStorage.getItem('zv-exit') === '1') { const r = await sb().rpc('apply_exit_offer', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (Number(r.data) > 0) { dataX = { ...dataX, total: dataX.total - Number(r.data) }; sessionStorage.removeItem('zv-exit'); } } } catch { /* facultatif */ }
     if (bump && data.upsell) { const r = await sb().rpc('add_upsell', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (!r.error && r.data) { dataX = { ...dataX, total: r.data.total, upsell: null, bumped: data.upsell.name }; setUpsellState('added'); } }
     setDone({ ...dataX, at: Date.now(), phone: ph.digits, items: [qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : ''), ...(dataX.bumped ? ['1 × ' + dataX.bumped] : [])] });
-    try { (window as any).fbq?.('track', 'Purchase', { value: data.total, currency: 'XOF' }); (window as any).ttq?.track?.('CompletePayment', { value: data.total, currency: 'XOF' }); } catch {}
+    try { const w = window as any; const eid = SLUG + '-' + data.number; w.fbq?.('track', 'Purchase', { value: dataX.total, currency: 'XOF', content_ids: [product.id], content_type: 'product', num_items: qty }, { eventID: eid }); w.ttq?.track?.('CompletePayment', { value: dataX.total, currency: 'XOF', content_id: product.id, content_type: 'product', quantity: qty }, { event_id: eid }); } catch {}
   }
 
   async function addUpsell() {

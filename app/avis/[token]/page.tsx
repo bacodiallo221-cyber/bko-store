@@ -1,5 +1,6 @@
 'use client';
 // Page d'avis du client : lien personnel reçu après la livraison. Un seul avis par commande, marqué « Achat vérifié ».
+import { shrink } from '@/components/admin/ui';
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 
@@ -19,9 +20,10 @@ export default function ReviewPage({ params }: { params: { token: string } }) {
     setErr(''); if (!rating) return setErr('Touchez les étoiles pour donner une note.');
     setBusy(true);
     let image: string | null = null;
-    if (file && file.size < 8_000_000 && /^image\//.test(file.type)) {
-      const path = d.shop_id + '/avis/' + token + '/' + Date.now() + '.' + (file.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
-      const up = await sb().storage.from('produits').upload(path, file, { contentType: file.type, upsert: false });
+    if (file && file.size < 15_000_000 && /^image\//.test(file.type)) {
+      const file2 = await shrink(file);
+      const path = d.shop_id + '/avis/' + token + '/' + Date.now() + '.' + (file2.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg');
+      const up = await sb().storage.from('produits').upload(path, file2, { contentType: file2.type, upsert: false });
       if (!up.error) image = sb().storage.from('produits').getPublicUrl(path).data.publicUrl;
     }
     const { error } = await sb().rpc('review_submit', { p_token: token, p_rating: rating, p_body: body.trim(), p_author: name.trim(), p_city: city.trim(), p_image: image });

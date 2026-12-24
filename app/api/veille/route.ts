@@ -39,8 +39,19 @@ async function pexels(pk: string | null, q: string) {
   } catch { return null; }
 }
 // Image principale d'une page produit (balise og:image), si le site la laisse lire.
+// Adresse publique seulement : le serveur ne doit jamais aller chercher une adresse interne (localhost, réseau privé).
+function publicUrl(u: string) {
+  try {
+    const x = new URL(u); if (x.protocol !== 'https:' || x.username || x.password) return false;
+    const h = x.hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || !h.includes('.')) return false;
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) { const [a, b] = h.split('.').map(Number); if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false; }
+    if (h.startsWith('[') || h.includes(':')) return false;
+    return true;
+  } catch { return false; }
+}
 async function ogImage(link: string, ms = 5000) {
-  if (!/^https:\/\//.test(link)) return null;
+  if (!publicUrl(link)) return null;
   try {
     const r = await fetch(link, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZelvoBot/1.0)', accept: 'text/html' }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(ms) });
     const h = (await r.text()).slice(0, 300000);
@@ -73,6 +84,7 @@ async function commons(q: string) {
 }
 // Copie la photo dans le stockage de la boutique : elle s'affiche toujours (pas de lien qui expire ni de site qui bloque).
 async function keepImg(db: any, shop: string, id: string, c: { url: string; by: string; page: string | null }) {
+  if (!publicUrl(c.url)) return null;
   try {
     const res = await fetch(c.url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZelvoBot/1.0; +https://zelvo-afrique.vercel.app)', accept: 'image/avif,image/webp,image/jpeg,image/png,image/*' }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(5000) });
     const ct = (res.headers.get('content-type') || '').split(';')[0].trim(); if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(ct)) return null;

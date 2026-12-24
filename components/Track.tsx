@@ -9,7 +9,7 @@ import { fmt } from '@/lib/format';
 const STEP: Record<string, number> = { a_appeler: 0, pas_reponse: 0, a_rappeler: 0, confirmee: 1, en_route: 2, livree: 3 };
 
 function Track() {
-  const { slug: SLUG } = useShop();
+  const { slug: SLUG, base: B } = useShop();
   const qs = useSearchParams();
   const [num, setNum] = useState(qs.get('n') || ''); const [phone, setPhone] = useState('');
   const [res, setRes] = useState<any>(null); const [msg, setMsg] = useState('');
@@ -39,6 +39,7 @@ function Track() {
           {res.status === 'refusee' || res.status === 'annulee'
             ? <p className="info-line t-bad">Commande {res.status === 'refusee' ? 'refusée' : 'annulée'}.</p>
             : <ol className="steps">{['Reçue', 'Confirmée', 'En route', 'Livrée'].map((s, i) => <li key={s} className={i <= k ? 'on' : ''}>{s}</li>)}</ol>}
+          {res.status === 'livree' && res.review && <a className="tk-rev" href={B + '/avis/' + res.review}><b>⭐ Vous êtes content(e) de votre achat ?</b><span>Donnez votre avis en 30 secondes, il aide les autres clients.</span></a>}
           {res.delegate && res.status === 'en_route' && <div className="tk-bus"><b>🛵 {res.delegate.name} vous apporte votre colis</b><span>Il livre à la place de notre livreur habituel{res.delegate.km ? ', il était à environ ' + String(res.delegate.km).replace('.', ',') + ' km de chez vous' : ''}.</span><span className="muted">Le montant à payer ne change pas. Un doute ? Appelez la boutique avant de payer.</span></div>}
           {res.by_bus && res.handed_at && <div className="tk-bus">
             <b>🚌 Votre colis est dans le car</b>

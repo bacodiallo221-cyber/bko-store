@@ -1,4 +1,5 @@
 'use client';
+import { enhancePhoto } from '@/lib/enhance';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb, shopBase } from '@/lib/supabase';
 import { num, errText } from '@/lib/format';
@@ -114,7 +115,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
   const [busy, setBusy] = useState(''); const [open, setOpen] = useState<Item | null>(null);
   const [ask, setAsk] = useState<{ name?: string; image?: any } | null>(null); const [keySheet, setKeySheet] = useState(false);
   const [sort, setSort] = useState<'verdict' | 'score' | 'marge' | 'hausse'>('verdict'); const [calm, setCalm] = useState(false);
-  const [durable, setDurable] = useState(false); const [inBudget, setInBudget] = useState(false); const [launchIt, setLaunchIt] = useState<Item | null>(null);
+  const [durable, setDurable] = useState(false); const [cfg, setCfg] = useState(false); const [inBudget, setInBudget] = useState(false); const [launchIt, setLaunchIt] = useState<Item | null>(null);
 
   // Photos des fiches du radar : cherchées après coup (vraie photo sur les pages du produit, sinon banque d'images libre),
   // pour ne pas ralentir le radar. Une seule tentative par fiche.
@@ -234,6 +235,11 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
       {hasKey && !hasSerper && <div className="vl-key"><Ic n="img" /><div><b>Vraies photos et annonces locales précises : branchez Google</b><span>Gratuit (2 500 recherches, sans carte). Zelvo trouve alors les vraies photos des produits sur Amazon, AliExpress, Alibaba… et les vraies annonces au pays (Coin Afrique, Facebook), avec les prix.</span></div><button type="button" className="vl-btn lime" onClick={() => setSerperSheet(true)}>Brancher Google</button></div>}
       {tab === 'radar' && <>
         <section className="vl-market">
+          {radarAll.length > 0 && !cfg ? <div className="vl-sum">
+            <div><b>{country}</b><span>{cat === 'Toutes' ? 'Toutes catégories' : cat} · budget {num(prefs.budget)} F · 1 $ = {prefs.usd} F · pub {num(prefs.cpa || 0)} F/vente</span></div>
+            <button type="button" className="vl-btn ghost sm" onClick={() => setCfg(true)}>⚙ Modifier</button>
+            <button type="button" className="vl-btn lime" disabled={busy === 'radar'} onClick={runRadar}>{busy === 'radar' ? <><i className="vl-spin" /> Recherche…</> : <><Ic n="radar" /> Actualiser le radar</>}</button>
+          </div> : <>
           <div className="vl-zones" role="group" aria-label="Zone">{ZONES.map((z) => <button key={z.k} type="button" className={zone === z.k ? 'on' : ''} onClick={() => { setZone(z.k); pickCountry(z.c[0][0]); }}>{z.l}</button>)}</div>
           <div className="vl-mrow">
             <label className="vl-f"><span>Pays de vente</span><select value={country} onChange={(e) => pickCountry(e.target.value)}>{zoneObj.c.map((c) => <option key={c[0]}>{c[0]}</option>)}</select></label>
@@ -243,7 +249,8 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
             <label className="vl-f sm"><span>Avion F/kg</span><input inputMode="numeric" value={num(prefs.air || 0)} onChange={(e) => setPrefs({ ...prefs, air: Number(e.target.value.replace(/\D/g, '')) || 0 })} onBlur={() => savePrefs({})} /></label>
             <label className="vl-f sm"><span>Pub / vente</span><input inputMode="numeric" value={num(prefs.cpa || 0)} onChange={(e) => setPrefs({ ...prefs, cpa: Number(e.target.value.replace(/\D/g, '')) || 0 })} onBlur={() => savePrefs({})} /></label>
             <button type="button" className="vl-btn lime big" disabled={busy === 'radar'} onClick={runRadar}>{busy === 'radar' ? <><i className="vl-spin" /> Recherche en cours…</> : <><Ic n="radar" /> Actualiser le radar</>}</button>
-          </div>
+            {radarAll.length > 0 && <button type="button" className="vl-btn ghost" onClick={() => setCfg(false)}>Fermer</button>}
+          </div></>}
           {lastBatch && Date.now() - +new Date(lastBatch) > 7 * 864e5 && <p className="vl-stale">Ce radar date de {Math.floor((Date.now() - +new Date(lastBatch)) / 864e5)} jours : les tendances bougent vite, actualisez-le avant de choisir.</p>}
           <p className="vl-mute">{lastBatch ? <>Dernière recherche : {fullDate(lastBatch)} · {radarAll.length} produits suivis pour {country}</> : <>Aucune recherche pour {country}. Lancez le radar : l’IA cherche sur le web ce qui se vend en ce moment et le note pour ce pays.</>}</p>
         </section>
@@ -254,12 +261,16 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
 
         {radarAll.length > 0 && <div className="vl-filters">
           <div className="vl-seg">{([['verdict', 'À tester d’abord'], ['score', 'Meilleure note'], ['marge', 'Plus grosse marge'], ['hausse', 'En hausse']] as const).map(([k, l]) => <button key={k} type="button" className={sort === k ? 'on' : ''} onClick={() => setSort(k)}>{l}</button>)}</div>
-          <label className="vl-tg"><input type="checkbox" checked={calm} onChange={(e) => setCalm(e.target.checked)} /> Peu de concurrence au {country}</label>
-          <label className="vl-tg"><input type="checkbox" checked={durable} onChange={(e) => setDurable(e.target.checked)} /> Durables seulement</label>
-          <label className="vl-tg" title="10 pièces de test, transport compris, dans votre budget stock"><input type="checkbox" checked={inBudget} onChange={(e) => setInBudget(e.target.checked)} /> Dans mon budget</label>
+          <div className="vl-chips">
+          <label className="vl-chip"><input type="checkbox" checked={calm} onChange={(e) => setCalm(e.target.checked)} /> Peu de concurrence au {country}</label>
+          <label className="vl-chip"><input type="checkbox" checked={durable} onChange={(e) => setDurable(e.target.checked)} /> Durables seulement</label>
+          <label className="vl-chip" title="10 pièces de test, transport compris, dans votre budget stock"><input type="checkbox" checked={inBudget} onChange={(e) => setInBudget(e.target.checked)} /> Dans mon budget</label>
+          </div>
+          <div className="vl-tools">
           <button type="button" className="vl-ln" disabled={picBusy} onClick={() => askPics(radar, true)}>{picBusy ? 'Recherche des vraies photos…' : '📷 Chercher les vraies photos'}</button>
           <a className="vl-ln" href={L.cc} target="_blank" rel="noopener">TikTok Creative Center ↗</a>
           <a className="vl-ln" href={L.meta('livraison gratuite paiement à la livraison', C.iso)} target="_blank" rel="noopener">Pubs actives au {country} ↗</a>
+          </div>
         </div>}
 
         {items === null ? <div className="cp-skel" style={{ height: 320 }} /> : !radar.length && radarAll.length > 0 && busy !== 'radar' ? (
@@ -300,7 +311,7 @@ function radarVerdict(d: any, score: number | null): ['go' | 'watch' | 'no', str
   return ['watch', 'À surveiller', minus.join(', ') || 'note moyenne'];
 }
 const CA = ['ML', 'SN', 'CI', 'BJ', 'TG', 'BF', 'CM', 'GN', 'NE', 'GA', 'CG', 'CD'];
-function LocalBox({ it, C, shopId, onData }: { it: Item; C: Cn; shopId: string; onData: (d: any) => void }) {
+function LocalBox({ it, C, shopId, onData, compact }: { it: Item; C: Cn; shopId: string; onData: (d: any) => void; compact?: boolean }) {
   const d = it.data || {}; const name = it.name; const lc = d.local_check; const city = lc?.city || ({ ML: 'Bamako', BF: 'Ouagadougou', SN: 'Dakar', CI: 'Abidjan', GN: 'Conakry', NE: 'Niamey', BJ: 'Cotonou', TG: 'Lomé', CM: 'Douala', GA: 'Libreville', CG: 'Brazzaville', CD: 'Kinshasa', MR: 'Nouakchott', MA: 'Casablanca', TD: 'N’Djamena' } as Record<string, string>)[C.iso] || C.name;
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   const status = lc?.status;
@@ -311,7 +322,15 @@ function LocalBox({ it, C, shopId, onData }: { it: Item; C: Cn; shopId: string; 
     try { const j: any = await api({ action: 'local', shop: shopId, item: it.id }); onData(j.data); } catch (e: any) { setErr(e.message); }
     setBusy(false);
   }
+  const [open, setOpen] = useState(false);
+  if (compact && !open) {
+    const prices = (lc?.listings || []).map((x: any) => x.price_fcfa).filter(Boolean).sort((a: number, b: number) => a - b);
+    const line = status === 'oui' ? `${lc.listings.length} annonce${lc.listings.length > 1 ? 's' : ''} à ${city}${prices.length ? ' · ' + (prices.length > 1 && prices[0] !== prices[prices.length - 1] ? num(prices[0]) + ' – ' + num(prices[prices.length - 1]) : num(prices[0])) + ' F' : ''}` : status === 'non' ? 'Aucune annonce trouvée : peu de concurrence' : busy ? 'Vérification…' : 'Cliquez pour vérifier';
+    return <button type="button" className={'vc-loc l-' + st[0]} onClick={() => setOpen(true)}>
+      <b>{status === 'oui' ? '📍 Déjà vendu sur place' : status === 'non' ? '✈️ À importer' : '❓ Vendu sur place ?'}</b><span>{line}</span><i>›</i></button>;
+  }
   return <div className={'vl-local l-' + st[0]}>
+    {compact && <button type="button" className="vc-x" onClick={() => setOpen(false)} aria-label="Réduire">×</button>}
     <b>{st[1]}</b>
     {lc?.summary ? <span>{lc.summary}</span> : !lc && d.local_source ? <span>Piste de la veille : {d.local_source}</span> : null}
     {lc?.listings?.length > 0 && <ul className="vl-lst">{lc.listings.map((x: any, i: number) => <li key={i}>
@@ -380,33 +399,44 @@ const unitCost = (d: any, usd: number, air: number) => d.calc ? (d.calc.buy || 0
 
 function RadarCard({ it, C, onSave, onAnalyze, onLaunch, onOpen, onPhoto, onData, shopId }: { it: Item; C: Cn; onSave: () => void; onAnalyze: () => void; onLaunch: () => void; onOpen: () => void; onPhoto: () => void; onData: (d: any) => void; shopId: string }) {
   const d = it.data || {}; const q = d.keywords_en || it.name; const seen = arr(d.seen_on); const v = radarVerdict(d, it.score);
+  const [more, setMore] = useState(false);
+  const url = d.image?.url;
   return (
-    <article className={'vl-card' + (d.cross ? ' vl-cross' : '')}>
-      <div className={'vl-vd v-' + v[0]}><b>{v[0] === 'go' ? '✓' : v[0] === 'no' ? '✕' : '~'} {v[1]}</b><span>{v[2]}</span></div>
-      <div className="vl-ch"><span className="vl-cat">{d.category || 'Produit'}</span>{d.trend === 'hausse' ? <span className="vl-pill ok">↑ En hausse</span> : d.trend === 'baisse' ? <span className="vl-pill bad">↓ En baisse</span> : <span className="vl-pill mute">Stable</span>}
-        <button type="button" className={'vl-star' + (it.saved ? ' on' : '')} onClick={onSave} aria-pressed={it.saved} aria-label={it.saved ? 'Ne plus suivre' : 'Suivre ce produit'}><Ic n="star" /></button></div>
-      {d.cross ? <span className="vl-lens lx">🌍 Signal croisé : buzz mondial et ventes en Afrique</span> : arr(d.lenses)[0] === 'afrique' ? <span className="vl-lens la">Vu en Afrique</span> : arr(d.lenses)[0] === 'monde' ? <span className="vl-lens lw">Tendance mondiale</span> : null}
-      <div className="vl-ct"><button type="button" className="vl-phbtn" onClick={onPhoto} title="Choisir la photo" aria-label="Choisir la photo"><Thumb img={d.image} name={it.name} cat={d.category} size={60} /><i>{d.image ? 'Changer' : '+ Photo'}</i></button><div className="tt"><h3>{it.name}</h3><span className={'vl-sat t-' + lvl(d.saturation)}>Concurrence {d.saturation || '—'} au {it.country}</span></div><Ring v={it.score} size={50} /></div>
-      <p className="vl-why">{d.why}</p>
-      {(d.lasting || d.offer) && <div className="vl-win">
-        {d.lasting && LASTING[d.lasting] && <span className={'vl-pill ' + LASTING[d.lasting][1]} title={d.lasting_why || ''}>{LASTING[d.lasting][0]}</span>}
-        {d.offer && <p><b>Offre :</b> {d.offer}</p>}
-      </div>}
-      <LocalBox it={it} C={C} shopId={shopId} onData={onData} />
-      <div className="vl-kv">
-        <div><span>Achat</span><b>{usd(d.buy_usd)}</b></div>
-        <div><span>Vente conseillée</span><b>{d.sell_fcfa ? num(d.sell_fcfa) + ' F' : '—'}</b></div>
-        <div className="m" title={d.calc ? `Calcul : ${num(d.sell_fcfa)} F de vente − ${num(d.calc.buy)} F d’achat (1 $ = ${d.calc.usd} F) − ${num(d.calc.ship)} F d’avion (${num(d.calc.air)} F/kg) − ${num(d.calc.pub)} F de pub − ${num(d.calc.liv)} F de livraison` : 'Estimation de l’IA'}><span>Marge / pièce{d.calc ? ' (calculée)' : ''}</span><b className={d.margin_fcfa != null && d.margin_fcfa < 1000 ? 't-bad' : ''}>{d.margin_fcfa != null ? '≈ ' + num(d.margin_fcfa) + ' F' : '—'}</b></div>
+    <article className={'vc v-' + v[0]}>
+      {/* Photo en grand, verdict et note par-dessus */}
+      <div className="vc-ph">
+        {url ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="vc-noph"><Thumb img={null} name={it.name} cat={d.category} size={64} /><span>Pas encore de photo</span></div>}
+        <span className={'vc-vd v-' + v[0]}>{v[0] === 'go' ? '✓' : v[0] === 'no' ? '✕' : '~'} {v[1]}</span>
+        <span className="vc-sc" title="Note sur 100">{it.score ?? '—'}</span>
+        <button type="button" className="vc-chg" onClick={onPhoto}>{url ? '📷 Changer' : '📷 Ajouter'}</button>
+        <button type="button" className={'vc-star' + (it.saved ? ' on' : '')} onClick={onSave} aria-pressed={it.saved} aria-label={it.saved ? 'Ne plus suivre' : 'Suivre ce produit'}><Ic n="star" /></button>
       </div>
-      {seen.length > 0 ? <><Reliab d={d} /><Proofs list={seen} /></>
-        : arr(d.signals).length > 0 && <ul className="vl-sig">{arr(d.signals).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>}
-      <div className="vl-tags">{d.video?.url && <a className="vl-pill ok" href={d.video.url} target="_blank" rel="noopener">▶ Vidéo {d.video.platform}</a>}{arr(d.platforms).map((p: string) => <span key={p} className={'vl-plat p-' + p.toLowerCase()}>Pub : {p}</span>)}{d.battery && <span className="vl-pill warn">Batterie</span>}{d.fragile && <span className="vl-pill warn">Fragile</span>}</div>
-      <Everywhere q={q} fr={it.name} zh={d.keywords_zh} C={C} />
-      <div className="vl-links"><a href={L.tiktok(q)} target="_blank" rel="noopener">TikTok</a><a href={L.meta(it.name, C.iso)} target="_blank" rel="noopener">Pubs FB</a><a href={L.alibaba(q)} target="_blank" rel="noopener">Alibaba</a>{C.jumia && <a href={L.jumia(C.jumia, it.name)} target="_blank" rel="noopener">Jumia</a>}</div>
-      <div className="vl-cf">
-        <button type="button" className="vl-btn ghost sm" onClick={onAnalyze}>Analyser à fond</button>
-        {d.launched?.product_id ? <button type="button" className="vl-btn ghost sm" onClick={onOpen}>✓ Déjà en test</button>
-          : <button type="button" className={'vl-btn sm ' + (v[0] === 'no' ? 'ghost' : 'lime')} onClick={onLaunch}>🚀 Tester</button>}
+      <div className="vc-bd">
+        <div className="vc-meta"><span>{d.category || 'Produit'}</span>{d.trend === 'hausse' ? <em className="ok">↑ En hausse</em> : d.trend === 'baisse' ? <em className="bad">↓ En baisse</em> : <em>Stable</em>}{d.lasting && LASTING[d.lasting] && <em className={LASTING[d.lasting][1]}>{LASTING[d.lasting][0]}</em>}</div>
+        <h3>{it.name}</h3>
+        <p className="vc-why">{v[2].charAt(0).toUpperCase() + v[2].slice(1)}.</p>
+        {/* Les 3 chiffres qui comptent */}
+        <div className="vc-kpi">
+          <div><span>Prix conseillé</span><b>{d.sell_fcfa ? num(d.sell_fcfa) + ' F' : '—'}</b></div>
+          <div title={d.calc ? `Calcul : ${num(d.sell_fcfa)} F − ${num(d.calc.buy)} F d’achat − ${num(d.calc.ship)} F d’avion − ${num(d.calc.pub)} F de pub − ${num(d.calc.liv)} F de livraison` : 'Estimation de l’IA'}><span>Marge / pièce</span><b className={d.margin_fcfa != null && d.margin_fcfa < 1000 ? 't-bad' : d.margin_fcfa >= 3000 ? 't-ok' : ''}>{d.margin_fcfa != null ? num(d.margin_fcfa) + ' F' : '—'}</b></div>
+          <div><span>Concurrence</span><b className={'t-' + lvl(d.saturation)}>{d.saturation ? d.saturation.charAt(0).toUpperCase() + d.saturation.slice(1) : '—'}</b></div>
+        </div>
+        <LocalBox it={it} C={C} shopId={shopId} onData={onData} compact />
+        <div className="vc-act">
+          {d.launched?.product_id ? <button type="button" className="vl-btn ghost" onClick={onOpen}>✓ Déjà en test</button>
+            : <button type="button" className={'vl-btn ' + (v[0] === 'no' ? 'ghost' : 'lime')} onClick={onLaunch}>🚀 Tester ce produit</button>}
+          <button type="button" className="vl-btn ghost" onClick={() => setMore((x) => !x)} aria-expanded={more}>{more ? 'Moins' : 'Détails'}</button>
+        </div>
+        {more && <div className="vc-more">
+          {d.why && <p>{d.why}</p>}
+          {d.offer && <p><b>Offre conseillée :</b> {d.offer}</p>}
+          <div className="vc-kpi sm"><div><span>Achat Chine</span><b>{usd(d.buy_usd)}</b></div><div><span>Signal</span><b>{d.cross ? 'Afrique + monde' : arr(d.lenses)[0] === 'afrique' ? 'Vu en Afrique' : 'Tendance mondiale'}</b></div><div><span>Risque transport</span><b>{d.battery ? 'Batterie' : d.fragile ? 'Fragile' : 'Faible'}</b></div></div>
+          {seen.length > 0 ? <><Reliab d={d} /><Proofs list={seen} /></> : arr(d.signals).length > 0 && <ul className="vl-sig">{arr(d.signals).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>}
+          <div className="vl-tags">{d.video?.url && <a className="vl-pill ok" href={d.video.url} target="_blank" rel="noopener">▶ Vidéo {d.video.platform}</a>}{arr(d.platforms).map((p: string) => <span key={p} className={'vl-plat p-' + p.toLowerCase()}>Pub : {p}</span>)}</div>
+          <Everywhere q={q} fr={it.name} zh={d.keywords_zh} C={C} />
+          <div className="vl-links"><a href={L.tiktok(q)} target="_blank" rel="noopener">TikTok</a><a href={L.meta(it.name, C.iso)} target="_blank" rel="noopener">Pubs FB</a><a href={L.alibaba(q)} target="_blank" rel="noopener">Alibaba</a>{C.jumia && <a href={L.jumia(C.jumia, it.name)} target="_blank" rel="noopener">Jumia</a>}</div>
+          <button type="button" className="vl-btn ink sm" onClick={onAnalyze}>Analyse complète (fournisseurs, transport, plan)</button>
+        </div>}
       </div>
     </article>
   );
@@ -1016,6 +1046,16 @@ function LaunchSheet({ it, d, shop, prefs, toast, onClose, onDone, onGo }: { it:
     if (error) return toast(errText(error)); setLive(true); toast('Page en ligne : copiez le lien pour votre pub.');
   }
   const url = res ? (typeof window !== 'undefined' ? location.origin : '') + shopBase(shop.slug) + '/produit/' + res.product.id : '';
+  const [ai, setAi] = useState('');
+  // Photos pro avec l'IA : chaque photo est retouchée (même produit, plus nette, lumière studio) et passe devant l'originale.
+  async function proPhotos() {
+    const { data: pr } = await sb().from('products').select('images,name').eq('id', res.product.id).single(); const src: string[] = (pr?.images || []).slice(0, 4);
+    if (!src.length) return toast('Ajoutez d’abord une photo dans la fiche.');
+    const out: string[] = [];
+    for (let i = 0; i < src.length; i++) { setAi('Photo ' + (i + 1) + ' sur ' + src.length + '…'); try { out.push(await enhancePhoto(shop.id, src[i], 'hd', pr?.name || '')); } catch (e: any) { toast(e.message); break; } }
+    if (out.length) { const { error } = await sb().from('products').update({ images: [...out, ...(pr?.images || [])] }).eq('id', res.product.id); if (error) toast(errText(error)); else { setRes((r: any) => ({ ...r, product: { ...r.product, images: [...out, ...(r.product.images || [])] } })); toast(out.length + ' photo' + (out.length > 1 ? 's' : '') + ' pro ajoutée' + (out.length > 1 ? 's' : '') + ' en tête de la page'); } }
+    setAi('');
+  }
 
   if (res) {
     const pr = res.product; const todo = [!res.videos && 'Ajoutez 1 ou 2 vidéos du produit (dans la fiche, bloc « Vidéo »)', web && webCount > 0 && 'Remplacez les photos du web par les vôtres dès que vous avez le produit', 'Relisez le texte et la garantie', !live && 'Mettez la page en ligne, puis lancez la pub'].filter(Boolean) as string[];
@@ -1030,6 +1070,7 @@ function LaunchSheet({ it, d, shop, prefs, toast, onClose, onDone, onGo }: { it:
         <div className="ls-todo"><b>Il vous reste :</b><ol>{todo.map((t) => <li key={t}>{t}</li>)}</ol></div>
         <div className="ls-acts">
           <a className="vl-btn ink" href={shopBase(shop.slug) + '/produit/' + pr.id + (live ? '' : '?apercu=' + pr.preview_token)} target="_blank" rel="noopener">👁 {live ? 'Voir la page' : 'Voir l’aperçu'}</a>
+          <button type="button" className="vl-btn ghost" disabled={!!ai} onClick={proPhotos}>{ai ? <><i className="vl-spin" /> {ai}</> : '✨ Photos pro (IA)'}</button>
           <button type="button" className="vl-btn ghost" onClick={() => { onClose(); onGo('products'); }}>✏️ Ouvrir la fiche</button>
           {live ? <button type="button" className="vl-btn lime" onClick={() => copy(url, toast, 'Lien copié : collez-le dans votre pub')}>🔗 Copier le lien pour la pub</button>
             : <button type="button" className="vl-btn lime" onClick={goLive}>🚀 Mettre en ligne maintenant</button>}

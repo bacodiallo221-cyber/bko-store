@@ -327,7 +327,18 @@ function AgentKeys({ shop, toast }: { shop: any; toast: (m: string) => void }) {
         <code>{url}</code>
         <div className="stack" style={{ flexDirection: 'row', flexWrap: 'wrap' }}><button type="button" className="btn sm primary" onClick={() => cp(url, 'Adresse copiée')}>Copier l’adresse</button><button type="button" className="btn sm" onClick={() => cp(fresh.key, 'Clé copiée')}>Copier la clé seule</button></div>
         <details open><summary>Avec Claude (claude.ai, appli ordinateur ou téléphone)</summary><ol><li>Ouvrez <b>Personnaliser → Connecteurs</b>, puis <b>Ajouter un connecteur personnalisé</b>.</li><li>Collez l’adresse ci-dessus dans « URL du serveur MCP », choisissez <b>Sans connexion</b>, puis <b>Ajouter</b>.</li><li>Dans une discussion, activez le connecteur avec le bouton <b>+</b> → Connecteurs, puis demandez par exemple : « Combien de commandes livrées cette semaine et quel bénéfice ? »</li></ol></details>
+        <details open><summary>Exemples de demandes à Claude, une fois connecté</summary><ul className="ag-ex">
+          <li>« Lis la fiche du produit Ventilateur et écris-moi 3 scripts de pub TikTok de 30 secondes sur les formats qui marchent le mieux en e-commerce (problème → solution, démonstration, avant/après, réaction client), avec les plans à filmer. »</li>
+          <li>« Avec la fiche du Ventilateur, prépare le storyboard d’une vidéo UGC, puis génère la voix off et les images avec mes autres outils connectés. »</li>
+          <li>« Réécris l’accroche et la description du Correcteur de posture pour qu’elles vendent mieux, montre-moi avant de modifier. »</li>
+          <li>« Quels produits ont le plus de refus ce mois-ci, et pourquoi d’après les commandes ? »</li>
+          <li>« Crée un brouillon pour une lampe solaire à 12 900 F avec une description, et donne-moi le lien d’aperçu. »</li>
+        </ul><p className="muted">Claude ne peut pas filmer : il écrit les scripts et, si vous avez connecté un outil de vidéo ou de voix (par exemple ElevenLabs), il peut s’en servir avec les données de votre boutique.</p></details>
         <details><summary>Avec Claude Code</summary><code>claude mcp add --transport http bko-store {url}</code></details>
+        <details><summary>Avec ChatGPT (GPT personnalisé), Gemini ou une autre IA</summary><ol>
+          <li><b>Si l’IA accepte MCP</b> (ChatGPT en mode développeur, Cursor, Windsurf…) : donnez-lui l’adresse ci-dessus.</li>
+          <li><b>Sinon, avec des « Actions » OpenAPI</b> (GPT personnalisé de ChatGPT, Gemini, n8n, Make, Zapier) : importez le schéma <code>{origin + '/api/agent/openapi'}</code>, authentification <b>Clé API · Bearer</b>, et collez la clé seule.</li>
+          <li>Les mêmes protections s’appliquent à toutes les IA : seulement votre boutique, rien de secret, tout est noté dans le journal.</li></ol></details>
         <details><summary>Avec une autre IA ou un outil d’automatisation (ChatGPT, n8n, Make…)</summary><p>Si elle accepte un serveur MCP, donnez-lui la même adresse. Sinon, en HTTP simple :</p><code>{'POST ' + origin + '/api/agent\nAuthorization: Bearer ' + fresh.key + '\n{"tool": "commandes", "args": {"periode": "semaine"}}'}</code><p>Liste des outils : ouvrez {origin}/api/agent dans un navigateur.</p></details>
         <p className="muted" style={{ fontSize: 12.5 }}>Cette adresse donne accès à votre boutique : ne la partagez pas, ne la collez pas dans une discussion publique. En cas de doute, révoquez-la.</p>
       </div>}

@@ -1,5 +1,6 @@
 // Page de vente « conversion » : une seule page qui raconte le produit, rassure et pousse à commander.
 // Quatre modèles (vente, impact, luxe, doux) sur la même structure ; couleurs propres au produit.
+import Pixels from '@/components/Pixels';
 import Link from 'next/link';
 import { fmt, num } from '@/lib/format';
 import { Header, Footer } from '@/components/Shell';
@@ -76,7 +77,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       {FONTS[style] && <link rel="stylesheet" href={FONTS[style]} />}
       <LandingFx auto={!pal} image={imgs[0]} />
       <Header shop={shop} categories={store.categories} active={cat ? 'c:' + cat.slug : 'all'} />
-      <Consent />
+      <Consent />{!preview && <Pixels meta={shop.pixel_meta} tiktok={shop.pixel_tiktok} product={{ id: p.id, name: p.name, price: p.price }} />}
       {preview && <div className="lp-preview" role="status"><b>Aperçu</b> Cette page est en brouillon : les clients ne la voient pas encore. Le formulaire s’activera quand vous la mettrez en ligne.</div>}
       <nav className="crumb2" aria-label="Fil d’Ariane"><Link href={B || '/'}>Accueil</Link> / {cat ? <Link href={B + '/collection/' + cat.slug}>{cat.name}</Link> : <Link href={B + '/produits'}>Produits</Link>}</nav>
 

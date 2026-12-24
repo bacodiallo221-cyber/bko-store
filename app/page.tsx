@@ -1,3 +1,4 @@
+import Pixels from '@/components/Pixels';
 import { base } from '@/lib/store';
 import Link from 'next/link';
 import { getStore } from '@/lib/store';
@@ -25,7 +26,7 @@ export default async function Home() {
   return (
     <main className="wrap">
       <Header shop={shop} categories={categories} active="home" />
-      <Consent />
+      <Consent /><Pixels meta={shop.pixel_meta} tiktok={shop.pixel_tiktok} />
       <HeroSlider items={featured} shop={shop} />
       <Promises shop={shop} />
 

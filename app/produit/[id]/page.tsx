@@ -1,3 +1,4 @@
+import Pixels from '@/components/Pixels';
 import { base } from '@/lib/store';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -18,7 +19,10 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata({ params, searchParams }: { params: { id: string }; searchParams?: { apercu?: string } }) {
   if (searchParams?.apercu) return { title: 'Aperçu', robots: { index: false, follow: false } };
   const store = await getStore(); const p = store?.products.find((x: any) => x.id === params.id);
-  return p ? { title: p.name, description: p.tagline || p.description?.slice(0, 150), openGraph: { title: p.name, description: p.tagline || p.description?.slice(0, 150), images: p.images?.slice(0, 1), type: 'website' } } : {};
+  if (!p) return {};
+  // Aperçu WhatsApp / Facebook : le prix et « paiement à la livraison » se voient avant même d'ouvrir le lien.
+  const d = [Number(p.price) ? Number(p.price).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' F' : '', 'Paiement à la livraison', p.tagline || p.description?.slice(0, 110)].filter(Boolean).join(' · ');
+  return { title: p.name, description: d, openGraph: { title: p.name, description: d, images: p.images?.slice(0, 1), type: 'website' } };
 }
 
 export default async function ProductPage({ params, searchParams }: { params: { id: string }; searchParams?: { apercu?: string } }) {
@@ -48,7 +52,7 @@ export default async function ProductPage({ params, searchParams }: { params: { 
   return (
     <main className="wrap">
       <Header shop={shop} categories={store.categories} active={cat ? 'c:' + cat.slug : 'all'} />
-      <Consent />
+      <Consent /><Pixels meta={shop.pixel_meta} tiktok={shop.pixel_tiktok} product={{ id: p.id, name: p.name, price: p.price }} />
       <nav className="crumb2" aria-label="Fil d’Ariane"><Link href={B || '/'}>Accueil</Link> / {cat ? <Link href={B + '/collection/' + cat.slug}>{cat.name}</Link> : <Link href={B + '/produits'}>Produits</Link>}</nav>
       <div className="pp">
         <Gallery images={p.images || []} name={p.name} badge={off >= 5 ? '−' + off + ' %' : null} />
