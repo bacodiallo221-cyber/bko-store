@@ -99,6 +99,33 @@ async function picFor(p: any, pk: string | null, db?: any, shop?: string, id?: s
   for (const c of cands.slice(0, 8)) { if (left() < 5000) break; const k = await keepImg(db, shop, id, c); if (k) return k; }
   return null;
 }
+const CAPITAL: Record<string, string> = { Mali: 'Bamako', 'Burkina Faso': 'Ouagadougou', Sénégal: 'Dakar', "Côte d'Ivoire": 'Abidjan', 'Côte d’Ivoire': 'Abidjan', Guinée: 'Conakry', Niger: 'Niamey', Bénin: 'Cotonou', Togo: 'Lomé', Cameroun: 'Douala', Gabon: 'Libreville', Congo: 'Brazzaville', 'RD Congo': 'Kinshasa', Mauritanie: 'Nouakchott', Maroc: 'Casablanca', Tchad: 'N’Djamena' };
+const CA_SITES: Record<string, string> = { ml: 'ml.coinafrique.com', sn: 'sn.coinafrique.com', ci: 'ci.coinafrique.com', bf: 'bf.coinafrique.com', bj: 'bj.coinafrique.com', tg: 'tg.coinafrique.com', cm: 'cm.coinafrique.com', gn: 'gn.coinafrique.com', ne: 'ne.coinafrique.com', ga: 'ga.coinafrique.com', cg: 'cg.coinafrique.com', cd: 'cd.coinafrique.com' };
+// Annonces locales à partir des résultats Google (Serper) : seulement les pages qui parlent du produit ET du pays.
+function localFromSerper(res: any[], o0: { words: string[]; city: string; country: string; gl: string }) {
+  const { words, city, country, gl } = o0;
+  const seenU = new Set<string>(); const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const cityN = norm(city), countryN = norm(country);
+  const listings: any[] = [];
+  for (const r of res) for (const o of (r?.organic || [])) {
+    const u = String(o.link || ''); if (!/^https:\/\//.test(u) || seenU.has(u)) continue; seenU.add(u);
+    const text = norm((o.title || '') + ' ' + (o.snippet || ''));
+    const hits = words.filter((w) => text.includes(w)).length; if (!words.length || hits < Math.min(2, words.length)) continue;
+    const h = hostOf(u); const local = text.includes(cityN) || text.includes(countryN) || h.endsWith('.' + gl) || h.startsWith(gl + '.') || (CA_SITES[gl] && h.includes(CA_SITES[gl]));
+    if (!local) continue;
+    // Prix : le premier montant d'au moins 1 500 F qui n'est pas un prix de livraison.
+    const txt = o.title + ' ' + (o.snippet || ''); let pm: RegExpExecArray | null = null; const reP = /(\d{1,3}(?:[ .\u00a0\u202f]\d{3})+|\d{4,7})\s?(?:f\s?cfa|fcfa|cfa|xof|f)\b/gi; let mm: RegExpExecArray | null;
+    while ((mm = reP.exec(txt))) { const before = txt.slice(Math.max(0, mm.index - 18), mm.index).toLowerCase(); if (Number(mm[1].replace(/\D/g, '')) >= 1500 && !/livr|transport|frais/.test(before)) { pm = mm; break; } }
+    const where = /coinafrique/.test(h) ? 'Coin Afrique' : /facebook/.test(h) ? 'Facebook' : /tiktok/.test(h) ? 'TikTok' : /instagram/.test(h) ? 'Instagram' : /jumia/.test(h) ? 'Jumia' : /jiji/.test(h) ? 'Jiji' : h;
+    listings.push({ where, seller: clean(o.title, 90), city, price_fcfa: pm ? int(pm[1].replace(/\D/g, ''), 100, 1e8) : null, url: clean(u, 500), date: clean(o.date, 30) || null, v: 'ok', snippet: clean(o.snippet, 160) });
+    if (listings.length >= 8) break;
+  }
+  const prices = listings.map((x) => x.price_fcfa).filter(Boolean).sort((a: number, b2: number) => a - b2);
+  const status = listings.length ? 'oui' : 'non';
+  const summary = listings.length ? `${listings.length} annonce${listings.length > 1 ? 's' : ''} ou page${listings.length > 1 ? 's' : ''} trouvée${listings.length > 1 ? 's' : ''} par Google au ${country}${prices.length ? ', prix vus : ' + (prices[0] === prices[prices.length - 1] ? prices[0].toLocaleString('fr-FR') : prices[0].toLocaleString('fr-FR') + ' à ' + prices[prices.length - 1].toLocaleString('fr-FR')) + ' F' : ''}. Ouvrez les liens pour voir qui vend et à quel prix.`
+    : `Google ne trouve aucune annonce de ce produit au ${country} : il faut l’importer, et vous aurez peu de concurrence locale.`;
+  return { listings, status, summary };
+}
 // ---- Vraies photos du produit : recherche d'images Bing, puis DuckDuckGo (photos des boutiques en ligne) ----
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const decodeHtml = (t: string) => t.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
@@ -122,9 +149,29 @@ async function ddgImages(q: string) {
       .map((x: any) => ({ url: String(x.image), thumb: String(x.thumbnail), page: x.url || null, by: x.source || (() => { try { return new URL(x.url).hostname.replace(/^www\./, ''); } catch { return 'web'; } })() }));
   } catch { return []; }
 }
-async function realImages(q: string) {
-  const a = await bingImages(q); if (a.length >= 4) return a;
-  const b = await ddgImages(q); return [...a, ...b].slice(0, 12);
+// Réseaux sociaux : vignettes de posts, presque jamais la photo du produit. Boutiques : vraies photos produit.
+const JUNK = /(^|\.)(x\.com|twitter\.com|t\.co|instagram\.com|facebook\.com|fbcdn\.net|tiktok\.com|youtube\.com|ytimg\.com|reddit\.com|redd\.it|threads\.net|giphy\.com|tenor\.com)$/i;
+const SHOPS = /amazon|aliexpress|alibaba|temu|jumia|ebay|walmart|shein|etsy|made-in-china|dhgate|cdiscount|lazada|shopee|banggood|target|bestbuy|ikea|noon|takealot|konga|kilimall|coinafrique|jiji|1688|wish|fnac|darty|decathlon|manomano/i;
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+function rankImages(list: { url: string; thumb: string; page: string | null; by: string }[]) {
+  const ok = list.filter((x) => !JUNK.test(hostOf(x.page || x.url)) && !JUNK.test(x.by || ''));
+  return [...ok.filter((x) => SHOPS.test(x.by + ' ' + (x.page || ''))), ...ok.filter((x) => !SHOPS.test(x.by + ' ' + (x.page || '')))];
+}
+async function serper(sk: string, kind: 'images' | 'search', body: any) {
+  const r = await fetch((process.env.SERPER_URL || 'https://google.serper.dev') + '/' + kind, { method: 'POST', headers: { 'X-API-KEY': sk, 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (r.status === 401 || r.status === 403) throw new Error('SERPER_KEY');
+  if (r.status === 400 && /credit/i.test(await r.clone().text())) throw new Error('SERPER_CREDIT');
+  if (!r.ok) throw new Error('SERPER_DOWN');
+  return r.json();
+}
+async function serperImages(sk: string, q: string) {
+  const j = await serper(sk, 'images', { q, num: 20, gl: 'us', hl: 'en' });
+  return (j.images || []).filter((x: any) => /^https:\/\//.test(x.imageUrl || '')).map((x: any) => ({ url: String(x.imageUrl), thumb: /^https:\/\//.test(x.thumbnailUrl || '') ? String(x.thumbnailUrl) : String(x.imageUrl), page: x.link || null, by: x.domain || x.source || hostOf(x.link || x.imageUrl) }));
+}
+async function realImages(q: string, sk?: string | null) {
+  if (sk) { const g = rankImages(await serperImages(sk, q)); if (g.length) return g.slice(0, 16); }
+  const a = rankImages(await bingImages(q)); if (a.length >= 4) return a.slice(0, 12);
+  const b = rankImages(await ddgImages(q)); return [...a, ...b].slice(0, 12);
 }
 function parseJSON(t: string) {
   const s = t.replace(/```(?:json)?/gi, '');
@@ -164,15 +211,15 @@ export async function POST(req: Request) {
   const b = await req.json().catch(() => ({}));
   const shop = String(b.shop || '');
   const db = createClient(URL_, KEY, { auth: { persistSession: false }, global: { headers: { Authorization: auth } } });
-  const { data: integ } = await db.from('shop_integrations').select('gemini_key,pexels_key').eq('shop_id', shop).maybeSingle();
+  const { data: integ } = await db.from('shop_integrations').select('*').eq('shop_id', shop).maybeSingle();
   if (!integ) return err('NOT_CONNECTED');
   if (!integ.gemini_key) return err('NO_GEMINI_KEY');
-  const key = integ.gemini_key; const pk = (integ as any).pexels_key || null;
+  const key = integ.gemini_key; const pk = (integ as any).pexels_key || null; const sk: string | null = (integ as any).serper_key || null;
   try {
     // ---------- Vraies photos : propositions (le navigateur garde la première qui s'affiche, ou le vendeur choisit) ----------
     if (b.action === 'imgsearch') {
       const q = clean(b.q, 120); if (!q) return NextResponse.json({ items: [] });
-      return NextResponse.json({ items: await realImages(q) });
+      return NextResponse.json({ items: await realImages(q, sk), google: !!sk });
     }
     // Copie la photo choisie dans le stockage de la boutique (sinon on garde le lien tel quel).
     if (b.action === 'keep') {
@@ -184,7 +231,7 @@ export async function POST(req: Request) {
       for (const u of [c.url, c.thumb]) { if (typeof u !== 'string' || !/^https:\/\//.test(u)) continue; image = await keepImg(db, shop, id, { url: u, by, page }); if (image) break; }
       if (!image) image = { url: /^https:\/\//.test(String(c.thumb || '')) ? String(c.thumb) : String(c.url || ''), by, page };
       if (!/^https:\/\//.test(image.url)) return err('BAD_URL');
-      const data = { ...(it.data || {}), image, pic_real: new Date().toISOString() };
+      const data = { ...(it.data || {}), image, pic_real: new Date().toISOString(), pic_v: 2 };
       await db.from('veille_items').update({ data }).eq('id', id).eq('shop_id', shop);
       return NextResponse.json({ image, data });
     }
@@ -192,12 +239,26 @@ export async function POST(req: Request) {
     if (b.action === 'local') {
       const { data: it } = await db.from('veille_items').select('id,name,country,data').eq('id', String(b.item || '')).eq('shop_id', shop).maybeSingle();
       if (!it) return err('NOT_FOUND', 404);
-      const country = clean(it.country, 40) || 'Mali'; const city = country === 'Mali' ? 'Bamako' : clean(b.city, 40) || country;
+      const country = clean(it.country, 40) || 'Mali'; const city = CAPITAL[country] || clean(b.city, 40) || country;
       const prompt = `Produit : « ${clean(it.name, 120)} » (mots-clés anglais : ${clean(it.data?.keywords_en, 120) || '—'}).
 Cherche sur le web s'il est DÉJÀ vendu ou disponible au ${country}, surtout à ${city} : annonces Coin Afrique, Facebook Marketplace, pages et groupes Facebook de vente du pays, comptes TikTok et Instagram de vendeurs locaux, boutiques et grossistes de ${city} (marchés, quincailleries, magasins), Jumia ou autres sites qui livrent au ${country}.
 Donne seulement ce que tu as vraiment trouvé, avec le lien exact de l'annonce ou de la page. N'invente aucun vendeur, aucun numéro, aucun prix.
 JSON attendu : {"status":"oui|non|incertain" (oui = au moins une vraie annonce ou boutique trouvée dans le pays),"summary":"1 à 2 phrases : où on le trouve, à quel prix, et ce que ça veut dire pour un vendeur (concurrence, prix à battre)","listings":[jusqu'à 6 objets {"where":"Coin Afrique|Facebook|TikTok|Instagram|Boutique|Grossiste|Jumia|Autre","seller":"nom affiché ou null","city":"ville","price_fcfa":nombre ou null,"url":"lien exact","date":"date de l'annonce si visible ou null"}],"import_note":"si pas trouvé sur place : d'où l'importer (Chine, Dubaï, Lagos…) en 1 phrase"}
 ${RULES}`;
+      // Avec la clé Google (Serper) : vraies pages trouvées par Google dans le pays, rien d'inventé.
+      if (sk) {
+        const ISO: Record<string, string> = { Mali: 'ml', Sénégal: 'sn', "Côte d'Ivoire": 'ci', 'Côte d’Ivoire': 'ci', 'Burkina Faso': 'bf', Guinée: 'gn', Niger: 'ne', Bénin: 'bj', Togo: 'tg', Cameroun: 'cm', Gabon: 'ga', Congo: 'cg', 'RD Congo': 'cd', Mauritanie: 'mr', Maroc: 'ma', Tchad: 'td' };
+        const gl = ISO[country] || 'ml'; const nm = clean(it.name, 80).replace(/\([^)]*\)/g, '').trim();
+        const words = nm.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !['pour', 'avec', 'sans', 'dans', 'rechargeable', 'portable', 'reglable'].includes(w));
+        const qs = [`${nm} ${city}`, `${nm} ${country} prix`, ...(CA_SITES[gl] ? [`${nm} site:${CA_SITES[gl]}`] : []), `${nm} ${city} site:facebook.com`];
+        const res = await Promise.all(qs.map((q) => serper(sk, 'search', { q, gl, hl: 'fr', num: 10 }).catch((e) => { if (/SERPER_KEY|SERPER_CREDIT/.test(e.message)) throw e; return null; })));
+        const { listings, status, summary } = localFromSerper(res, { words, city, country, gl });
+        const check = { status, summary, import_note: listings.length ? '' : 'À commander en Chine (Alibaba) ou chez un grossiste à Dubaï ou Lagos.', listings, city, at: new Date().toISOString(), verified: listings.length, by: 'google' };
+        const { data: cur } = await db.from('veille_items').select('data').eq('id', it.id).maybeSingle();
+        const data = { ...(cur?.data || it.data || {}), local_check: check, local: status };
+        await db.from('veille_items').update({ data }).eq('id', it.id).eq('shop_id', shop);
+        return NextResponse.json({ check, data });
+      }
       const r = await ask(key, prompt, { search: true });
       const L0 = (Array.isArray(r.data?.listings) ? r.data.listings : []).slice(0, 6).map((x: any) => ({ where: clean(x?.where, 30), seller: clean(x?.seller, 80) || null, city: clean(x?.city, 40) || null, price_fcfa: int(x?.price_fcfa, 1, 1e8), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 500) : null, date: clean(x?.date, 30) || null }));
       const st = await checkLinks(L0.map((x: any) => x.url), r.sources);
@@ -527,6 +588,7 @@ Relève exactement ce qui est affiché (ne devine pas). JSON attendu : {"name":"
     return err('BAD_ACTION');
   } catch (e: any) {
     const m = String(e?.message || '');
+    if (/^SERPER_/.test(m)) return err(m, 502);
     return err(aiCode(m), 502, clean(m, 200));
   }
 }

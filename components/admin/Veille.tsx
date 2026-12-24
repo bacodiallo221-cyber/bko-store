@@ -20,7 +20,7 @@ export const ZONES: { k: string; l: string; c: [string, string, string?][] }[] =
 const ALLC = ZONES.flatMap((z) => z.c.map((c) => ({ name: c[0], iso: c[1], jumia: c[2], zone: z.l })));
 const CATS = ['Toutes', 'Maison et rangement', 'Cuisine', 'Beauté et soins', 'Bien-être et sport', 'Électronique et gadgets', 'Téléphone et accessoires', 'Auto et moto', 'Bébé et enfants', 'Mode et accessoires', 'Outils et bricolage', 'Bureau et école', 'Énergie solaire', 'Animaux'];
 const STATUS: [string, string, string][] = [['nouveau', 'Nouveau', 'mute'], ['suivi', 'Suivi', 'info'], ['go', 'Go', 'ok'], ['test', 'En test', 'vio'], ['gagnant', 'Gagnant', 'ok'], ['abandonne', 'Abandonné', 'bad']];
-const ERR: Record<string, string> = { ALREADY_LAUNCHED: 'Une page a déjà été créée à partir de ce produit.', NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.', BAD_PRICE: 'Indiquez votre prix de vente.', COST_TOO_HIGH: 'Le prix d’achat doit être plus petit que le prix de vente.', NOT_FOUND: 'Fiche introuvable, rechargez la page.', NO_QUESTION: 'Écrivez une question un peu plus précise.',
+const ERR: Record<string, string> = { SERPER_KEY: 'Serper refuse votre clé Google : recopiez-la depuis serper.dev (menu « API Key »).', SERPER_CREDIT: 'Vos recherches Google gratuites (Serper) sont épuisées : rechargez sur serper.dev ou retirez la clé.', SERPER_DOWN: 'La recherche Google (Serper) ne répond pas : réessayez dans un instant.', ALREADY_LAUNCHED: 'Une page a déjà été créée à partir de ce produit.', NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.', BAD_PRICE: 'Indiquez votre prix de vente.', COST_TOO_HIGH: 'Le prix d’achat doit être plus petit que le prix de vente.', NOT_FOUND: 'Fiche introuvable, rechargez la page.', NO_QUESTION: 'Écrivez une question un peu plus précise.',
   OR_KEY_INVALID: 'OpenRouter refuse votre clé. Recréez-la sur openrouter.ai/settings/keys (« Create key ») et recollez-la ici.',
   OR_CREDIT: 'Votre crédit OpenRouter est épuisé. Rechargez sur openrouter.ai/settings/credits (5 $ suffisent pour longtemps), puis réessayez.',
   GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey (« Create API key ») et recollez-la ici.',
@@ -101,7 +101,7 @@ const arr = (x: any) => (Array.isArray(x) ? x : []);
 const usd = (x: any) => (Number(x) ? Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $' : '—');
 
 // ---- Vraies photos du produit (recherche d'images sur le web), vérifiées dans le navigateur ----
-const FREE = /openverse|wikimedia|pexels|photo libre/i;
+const FREE = /openverse|wikimedia|pexels|photo libre|x\.com|twitter|instagram|facebook|tiktok|reddit|youtube/i;
 function loads(url: string) { return new Promise<boolean>((res) => { if (!url) return res(false); const im = new Image(); im.referrerPolicy = 'no-referrer'; const t = setTimeout(() => res(false), 6000); im.onload = () => { clearTimeout(t); res(im.naturalWidth >= 150); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = url; }); }
 const picQuery = (it: Item) => String(it.data?.keywords_en || it.name || '').slice(0, 100);
 
@@ -120,7 +120,11 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
   // pour ne pas ralentir le radar. Une seule tentative par fiche.
   const picAsked = useRef<Set<string>>(new Set()); const [picBusy, setPicBusy] = useState(false); const [picker, setPicker] = useState<Item | null>(null);
   // Photo à chercher : pas de photo, ou une photo d'illustration d'une banque libre (à remplacer par la vraie).
-  const picDue = (d: any) => !d?.pic_real && (!d?.image || FREE.test(String(d.image.by || ''))) && (!d?.pic_try || Date.now() - +new Date(d.pic_try) > 864e5);
+  const [hasSerper, setHasSerper] = useState(false); const [serperSheet, setSerperSheet] = useState(false);
+  // Photo à chercher : pas de photo, photo d'illustration ou vignette de réseau social ; avec Google (Serper), on refait aussi les anciennes.
+  const tryK = hasSerper ? 'pic_try_g' : 'pic_try';
+  const picDue = (d: any) => { const by = String(d?.image?.by || ''); if (by === 'Votre photo' || d?.pic_v) return false;
+    const need = !d?.image || FREE.test(by) || (hasSerper && !d?.pic_v); return need && (!d?.[tryK] || Date.now() - +new Date(d[tryK]) > 864e5); };
   const savePic = useCallback(async (x: Item, cand: any) => {
     const j: any = await api({ action: 'keep', shop: shop.id, item: x.id, cand });
     setItems((l) => (l || []).map((y) => (y.id === x.id ? { ...y, data: j.data } : y)));
@@ -128,7 +132,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
     return j;
   }, [shop.id]);
   const askPics = useCallback(async (list: Item[], force = false) => {
-    const todo = list.filter((x) => (force ? !x.data?.pic_real : picDue(x.data) && !picAsked.current.has(x.id))).slice(0, 10);
+    const todo = list.filter((x) => (force ? x.data?.image?.by !== 'Votre photo' && !x.data?.pic_v : picDue(x.data) && !picAsked.current.has(x.id))).slice(0, 10);
     if (!todo.length) { if (force) toast('Toutes les fiches ont déjà leur vraie photo. Pour en changer, cliquez sur la photo.'); return; }
     todo.forEach((x) => picAsked.current.add(x.id)); setPicBusy(true); let found = 0, apiErr = '';
     for (let i = 0; i < todo.length; i += 3) {
@@ -139,24 +143,26 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
           for (const c of (j.items || []).slice(0, 8)) { if (await loads(c.url)) { pick = c; break; } if (await loads(c.thumb)) { pick = { ...c, url: c.thumb }; break; } }
           if (pick) { await savePic(x, pick); found++; return; }
         } catch (e: any) { apiErr = e.message; }
-        const data = { ...(x.data || {}), pic_try: new Date().toISOString() };
+        const data = { ...(x.data || {}), [tryK]: new Date().toISOString() };
         await sb().from('veille_items').update({ data }).eq('id', x.id);
         setItems((l) => (l || []).map((y) => (y.id === x.id ? { ...y, data } : y)));
       }));
     }
     setPicBusy(false);
     if (force) toast(found ? found + ' vraie' + (found > 1 ? 's' : '') + ' photo' + (found > 1 ? 's' : '') + ' ajoutée' + (found > 1 ? 's' : '') + '. Cliquez sur une photo pour en choisir une autre.' : apiErr || 'Pas de photo trouvée : cliquez sur la photo de la fiche pour chercher ou ajouter la vôtre.');
-  }, [toast, shop.id, savePic]);
+  }, [toast, shop.id, savePic, tryK]);
   useEffect(() => { if (!picBusy && items && hasKey) askPics(items.filter((x) => x.kind === 'radar')); }, [items, picBusy, askPics, hasKey]);
+  // Avec Google (Serper) : la disponibilité sur place est vérifiée toute seule pour les 6 premières fiches.
+  const locAsked = useRef<Set<string>>(new Set()); const [locBusy, setLocBusy] = useState(false);
 
   const load = useCallback(async () => {
     const [{ data: it, error }, { data: fw }, { data: ig }] = await Promise.all([
       sb().from('veille_items').select('*').eq('shop_id', shop.id).order('created_at', { ascending: false }).limit(300),
       sb().from('forwarders').select('*').eq('shop_id', shop.id).order('verified', { ascending: false }).order('name'),
-      sb().from('shop_integrations').select('gemini_key,veille_prefs').eq('shop_id', shop.id).maybeSingle(),
+      sb().from('shop_integrations').select('*').eq('shop_id', shop.id).maybeSingle(),
     ]);
     if (error) { toast(errText(error)); setItems([]); } else setItems((it || []) as Item[]);
-    setFws((fw || []) as Fw[]); setHasKey(!!ig?.gemini_key);
+    setFws((fw || []) as Fw[]); setHasKey(!!ig?.gemini_key); setHasSerper(!!(ig as any)?.serper_key);
     const vp = (ig as any)?.veille_prefs || {};
     setPrefs({ usd: Number(vp.usd) || 600, budget: Number(vp.budget) || 300000, air: Number(vp.air) || 10000, cpa: vp.cpa != null ? Number(vp.cpa) : 2500 });
     if (vp.country && ALLC.some((c) => c.name === vp.country)) { setCountry(vp.country); setZone(ZONES.find((z) => z.c.some((c) => c[0] === vp.country))!.k); }
@@ -177,6 +183,13 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
     const vr = (i: Item) => ({ go: 2, watch: 1, no: 0 })[radarVerdict(i.data || {}, i.score)[0]];
     return [...x].sort((a, b) => sort === 'verdict' ? vr(b) - vr(a) || (b.score || 0) - (a.score || 0) : sort === 'marge' ? (b.data?.margin_fcfa || 0) - (a.data?.margin_fcfa || 0) : sort === 'hausse' ? (b.data?.trend === 'hausse' ? 1 : 0) - (a.data?.trend === 'hausse' ? 1 : 0) || (b.score || 0) - (a.score || 0) : (b.score || 0) - (a.score || 0));
   }, [radarAll, lastBatch, cat, calm, sort, durable, inBudget, prefs]);
+  useEffect(() => {
+    if (!hasSerper || locBusy) return;
+    const next = radar.filter((x) => !x.data?.local_check && !locAsked.current.has(x.id)).slice(0, 6 - radar.slice(0, 6).filter((x) => x.data?.local_check).length);
+    const it = next[0]; if (!it || radar.indexOf(it) > 5) return;
+    locAsked.current.add(it.id); setLocBusy(true);
+    api({ action: 'local', shop: shop.id, item: it.id }).then((j: any) => setItems((l) => (l || []).map((y) => (y.id === it.id ? { ...y, data: j.data } : y)))).catch(() => {}).finally(() => setLocBusy(false));
+  }, [radar, hasSerper, locBusy, shop.id]);
   const season = radar[0]?.data?.season || radarAll[0]?.data?.season || [];
   const dossiers = all.filter((i) => (i.kind === 'dossier' || i.saved) && i.kind !== 'question');
   const questions = all.filter((i) => i.kind === 'question');
@@ -218,6 +231,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
 
       {hasKey === false && <div className="vl-key"><Ic n="key" /><div><b>Branchez l’IA pour lancer la veille</b><span>Une clé Gemini gratuite suffit (aistudio.google.com/apikey). Elle sert aussi au Studio IA.</span></div><button type="button" className="vl-btn lime" onClick={() => setKeySheet(true)}>Ajouter ma clé</button></div>}
 
+      {hasKey && !hasSerper && <div className="vl-key"><Ic n="img" /><div><b>Vraies photos et annonces locales précises : branchez Google</b><span>Gratuit (2 500 recherches, sans carte). Zelvo trouve alors les vraies photos des produits sur Amazon, AliExpress, Alibaba… et les vraies annonces au pays (Coin Afrique, Facebook), avec les prix.</span></div><button type="button" className="vl-btn lime" onClick={() => setSerperSheet(true)}>Brancher Google</button></div>}
       {tab === 'radar' && <>
         <section className="vl-market">
           <div className="vl-zones" role="group" aria-label="Zone">{ZONES.map((z) => <button key={z.k} type="button" className={zone === z.k ? 'on' : ''} onClick={() => { setZone(z.k); pickCountry(z.c[0][0]); }}>{z.l}</button>)}</div>
@@ -263,6 +277,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
       {tab === 'carnet' && <Carnet shop={shop} toast={toast} list={fws} country={country} hasKey={!!hasKey} onKey={() => setKeySheet(true)} reload={load} />}
 
       {ask && <Analyze shop={shop} toast={toast} init={ask.name || ''} initImage={ask.image} country={country} zone={zoneObj.l} prefs={prefs} hasKey={!!hasKey} onKey={() => { setAsk(null); setKeySheet(true); }} onClose={() => setAsk(null)} onDone={(it) => { setAsk(null); setItems((l) => [it, ...(l || [])]); setOpen(it); }} />}
+      {serperSheet && <SerperSheet shop={shop} toast={toast} onClose={() => setSerperSheet(false)} onSaved={() => { setSerperSheet(false); setHasSerper(true); picAsked.current.clear(); locAsked.current.clear(); toast('Google branché : les vraies photos arrivent.'); }} />}
       {picker && <PhotoPicker it={picker} shop={shop} toast={toast} onClose={() => setPicker(null)} onPick={async (c) => { try { await savePic(picker, c); setPicker(null); toast('Photo enregistrée'); } catch (e: any) { toast(e.message); } }} />}
       {launchIt && <LaunchSheet it={launchIt} d={launchIt.data || {}} shop={shop} prefs={prefs} toast={toast} onClose={() => setLaunchIt(null)} onDone={() => reloadItem(launchIt.id)} onGo={onGo} />}
       {keySheet && <KeySheet shop={shop} toast={toast} onClose={() => setKeySheet(false)} onSaved={() => { setKeySheet(false); setHasKey(true); }} />}
@@ -286,10 +301,11 @@ function radarVerdict(d: any, score: number | null): ['go' | 'watch' | 'no', str
 }
 const CA = ['ML', 'SN', 'CI', 'BJ', 'TG', 'BF', 'CM', 'GN', 'NE', 'GA', 'CG', 'CD'];
 function LocalBox({ it, C, shopId, onData }: { it: Item; C: Cn; shopId: string; onData: (d: any) => void }) {
-  const d = it.data || {}; const name = it.name; const city = C.iso === 'ML' ? 'Bamako' : C.name; const lc = d.local_check;
+  const d = it.data || {}; const name = it.name; const lc = d.local_check; const city = lc?.city || ({ ML: 'Bamako', BF: 'Ouagadougou', SN: 'Dakar', CI: 'Abidjan', GN: 'Conakry', NE: 'Niamey', BJ: 'Cotonou', TG: 'Lomé', CM: 'Douala', GA: 'Libreville', CG: 'Brazzaville', CD: 'Kinshasa', MR: 'Nouakchott', MA: 'Casablanca', TD: 'N’Djamena' } as Record<string, string>)[C.iso] || C.name;
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const status = lc?.status || d.local;
-  const st = status === 'oui' ? ['ok', '📍 Déjà vendu au ' + C.name] : status === 'non' ? ['warn', '✈️ Pas trouvé au ' + C.name + ' : à importer'] : status === 'incertain' ? ['info', '❓ Pistes trouvées, non confirmées'] : ['mute', '❓ Pas encore vérifié au ' + C.name];
+  const status = lc?.status;
+  const st = status === 'oui' ? ['ok', '📍 Déjà vendu au ' + C.name] : status === 'non' ? ['warn', '✈️ Pas trouvé au ' + C.name + ' : à importer'] : status === 'incertain' ? ['info', '❓ Pistes trouvées, non confirmées']
+    : d.local === 'oui' ? ['mute', '❓ Peut-être vendu sur place (pas encore vérifié)'] : d.local === 'non' ? ['mute', '❓ Sans doute à importer (pas encore vérifié)'] : ['mute', '❓ Pas encore vérifié au ' + C.name];
   async function check() {
     setBusy(true); setErr('');
     try { const j: any = await api({ action: 'local', shop: shopId, item: it.id }); onData(j.data); } catch (e: any) { setErr(e.message); }
@@ -301,7 +317,7 @@ function LocalBox({ it, C, shopId, onData }: { it: Item; C: Cn; shopId: string; 
     {lc?.listings?.length > 0 && <ul className="vl-lst">{lc.listings.map((x: any, i: number) => <li key={i}>
       <span className="w">{x.where}</span><span className="n">{[x.seller, x.city].filter(Boolean).join(' · ') || 'Annonce'}{x.date ? ' · ' + x.date : ''}</span>
       {x.price_fcfa ? <b>{num(x.price_fcfa)} F</b> : null}
-      {x.url && <a href={x.url} target="_blank" rel="noopener">Voir ↗</a>}{(x.v === 'source' || x.v === 'ok') && <em>✓ lien vérifié</em>}</li>)}</ul>}
+      {x.url && <a href={x.url} target="_blank" rel="noopener">Voir ↗</a>}{(x.v === 'source' || x.v === 'ok') && <em>✓ {lc.by === 'google' ? 'trouvé par Google' : 'lien vérifié'}</em>}{x.snippet && <small className="sn">{x.snippet}</small>}</li>)}</ul>}
     {lc?.import_note && status !== 'oui' && <span>{lc.import_note}</span>}
     {err && <span className="t-bad" style={{ color: 'var(--bad)' }}>{err}</span>}
     <div className="vl-local-l">
@@ -314,6 +330,25 @@ function LocalBox({ it, C, shopId, onData }: { it: Item; C: Cn; shopId: string; 
       <a href={'https://www.facebook.com/search/posts/?q=' + enc(name + ' ' + city)} target="_blank" rel="noopener">Facebook</a>
       <a href={'https://www.tiktok.com/search?q=' + enc(name + ' ' + city)} target="_blank" rel="noopener">TikTok</a></div>
   </div>;
+}
+function SerperSheet({ shop, toast, onClose, onSaved }: { shop: any; toast: (m: string) => void; onClose: () => void; onSaved: () => void }) {
+  const [k, setK] = useState(''); const [busy, setBusy] = useState(false);
+  async function save() {
+    const v = k.trim(); if (v.length < 20) return toast('Collez la clé complète (une longue suite de lettres et de chiffres).');
+    setBusy(true); const { error } = await sb().from('shop_integrations').upsert({ shop_id: shop.id, serper_key: v }, { onConflict: 'shop_id' }); setBusy(false);
+    if (error) return toast(/serper_key/.test(error.message) ? 'Lancez d’abord le script Supabase à jour (il ajoute la place pour cette clé).' : errText(error));
+    onSaved();
+  }
+  return <Sheet title="🔎 Brancher Google (Serper)" onClose={onClose}>
+    <ol className="vl-steps2">
+      <li>Ouvrez <a href="https://serper.dev" target="_blank" rel="noopener"><b>serper.dev</b> ↗</a> et cliquez <b>Sign up</b> : connectez-vous avec votre compte Google. Pas de carte bancaire.</li>
+      <li>Une fois connecté, ouvrez <b>API Key</b> dans le menu de gauche et cliquez sur l’icône pour copier la clé.</li>
+      <li>Collez-la ici puis enregistrez.</li>
+    </ol>
+    <input className="vl-in" value={k} onChange={(e) => setK(e.target.value)} placeholder="Votre clé Serper" autoComplete="off" spellCheck={false} />
+    <p className="vl-mute">2 500 recherches gratuites, une seule fois. Une photo = 1 recherche ; une vérification « vendu sur place » = 3 ou 4. Ça fait environ 300 produits analysés. Ensuite : 50 $ pour 50 000 recherches, seulement si vous le voulez.</p>
+    <button type="button" className="vl-btn lime big" style={{ width: '100%' }} disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : 'Enregistrer la clé'}</button>
+  </Sheet>;
 }
 // Choisir la vraie photo : propositions du web, Google Images, ou votre propre photo.
 function PhotoPicker({ it, shop, toast, onClose, onPick }: { it: Item; shop: any; toast: (m: string) => void; onClose: () => void; onPick: (c: any) => void }) {
