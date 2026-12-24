@@ -100,6 +100,33 @@ const lvlInv = (v: string) => (/(forte)/i.test(v || '') ? 'ok' : /(moyen)/i.test
 const arr = (x: any) => (Array.isArray(x) ? x : []);
 const usd = (x: any) => (Number(x) ? Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $' : '—');
 
+// ---- Photos libres cherchées depuis le navigateur ----
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function loads(url: string) { return new Promise<boolean>((res) => { const im = new Image(); const t = setTimeout(() => res(false), 6000); im.onload = () => { clearTimeout(t); res(im.naturalWidth >= 120); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = url; }); }
+async function commonsPics(q: string) {
+  try {
+    const r = await fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=500&gsrsearch=' + encodeURIComponent('filetype:bitmap ' + q));
+    const pages: any[] = Object.values((await r.json())?.query?.pages || {});
+    return pages.map((x) => x.imageinfo?.[0]).filter((i) => i && /image\/(jpeg|png|webp)/.test(i.mime || '') && i.thumburl).map((i) => ({ url: String(i.thumburl), by: 'Photo libre · Wikimedia', page: i.descriptionurl || null }));
+  } catch { return []; }
+}
+async function openversePics(q: string) {
+  try {
+    const r = await fetch('https://api.openverse.org/v1/images/?page_size=4&mature=false&q=' + encodeURIComponent(q));
+    return ((await r.json())?.results || []).filter((x: any) => x.thumbnail || x.url).map((x: any) => ({ url: String(x.thumbnail || x.url), by: 'Photo libre · Openverse', page: x.foreign_landing_url || null }));
+  } catch { return []; }
+}
+async function findPic(en: string, fr: string) {
+  const w = String(en || fr || '').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+  const tries = Array.from(new Set([w.slice(0, 3).join(' '), w.slice(0, 2).join(' '), w.slice(-2).join(' ')])).filter(Boolean);
+  for (const q of tries) {
+    const c = [...(await openversePics(q)), ...(await commonsPics(q))];
+    for (const x of c.slice(0, 6)) if (await loads(x.url)) return x;
+    await wait(200);
+  }
+  return null;
+}
+
 export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: string) => void; onGo: (t: string) => void }) {
   const [tab, setTab] = useState<'radar' | 'ask' | 'dossiers' | 'carnet'>('radar');
   const [zone, setZone] = useState('fr'); const [country, setCountry] = useState('Mali');
@@ -114,23 +141,27 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
   // Photos des fiches du radar : cherchées après coup (vraie photo sur les pages du produit, sinon banque d'images libre),
   // pour ne pas ralentir le radar. Une seule tentative par fiche.
   const picAsked = useRef<Set<string>>(new Set()); const [picBusy, setPicBusy] = useState(false);
-  const picDue = (d: any) => !d?.image && (d?.pic_tries || 0) < 3 && (!d?.pic_at || Date.now() - +new Date(d.pic_at) > 600000);
-  const askPics = useCallback(async (ids: string[], force = false) => {
-    if (!ids.length) return; ids.forEach((id) => picAsked.current.add(id)); setPicBusy(true);
-    try {
-      const j: any = await api({ action: 'pics', shop: shop.id, ids, force });
-      const got: Record<string, any> = {}; (j?.items || []).forEach((x: any) => { got[x.id] = x; });
-      setItems((l) => (l || []).map((x: any) => (got[x.id] ? { ...x, data: { ...x.data, pic_tries: got[x.id].pic_tries, pic_at: got[x.id].pic_at, ...(got[x.id].image ? { image: got[x.id].image } : {}) } } : x)));
-      if (force) { const n = (j?.items || []).filter((x: any) => x.image).length; toast(n ? n + ' photo' + (n > 1 ? 's' : '') + ' trouvée' + (n > 1 ? 's' : '') : 'Aucune photo trouvée pour l’instant : ajoutez la vôtre dans la fiche (bouton « Changer »).'); }
-    } catch (e: any) { if (force) toast(e.message); }
+  // Photos des fiches du radar : cherchées par votre navigateur (Wikimedia, Openverse : photos libres), vérifiées
+  // (l'image doit vraiment s'afficher), puis enregistrées dans la fiche. Pas de serveur au milieu : rien à bloquer.
+  const picDue = (d: any) => !d?.image && (!d?.pic_web || Date.now() - +new Date(d.pic_web) > 864e5);
+  const askPics = useCallback(async (list: Item[], force = false) => {
+    const todo = list.filter((x) => !x.data?.image && (force || (picDue(x.data) && !picAsked.current.has(x.id)))).slice(0, 12);
+    if (!todo.length) { if (force) toast('Toutes les fiches ont déjà une photo.'); return; }
+    todo.forEach((x) => picAsked.current.add(x.id)); setPicBusy(true);
+    let found = 0;
+    for (let i = 0; i < todo.length; i += 3) {
+      await Promise.all(todo.slice(i, i + 3).map(async (x) => {
+        const img = await findPic(x.data?.keywords_en || x.name, x.name);
+        const data = { ...(x.data || {}), pic_web: new Date().toISOString(), ...(img ? { image: img } : {}) };
+        if (img) found++;
+        const { error } = await sb().from('veille_items').update({ data }).eq('id', x.id);
+        if (!error) setItems((l) => (l || []).map((y) => (y.id === x.id ? { ...y, data } : y)));
+      }));
+    }
     setPicBusy(false);
-  }, [shop.id, toast]);
-  // Photos des fiches du radar : cherchées après l'affichage, 12 par 12, copiées dans votre stockage.
-  useEffect(() => {
-    if (!hasKey || picBusy) return;
-    const ids = (items || []).filter((x: any) => x.kind === 'radar' && picDue(x.data) && !picAsked.current.has(x.id)).slice(0, 12).map((x) => x.id);
-    askPics(ids);
-  }, [items, hasKey, picBusy, askPics]);
+    if (force) toast(found ? found + ' photo' + (found > 1 ? 's' : '') + ' trouvée' + (found > 1 ? 's' : '') : 'Pas de photo libre trouvée : ajoutez la vôtre dans la fiche (bouton « Changer » sur la photo).');
+  }, [toast]);
+  useEffect(() => { if (!picBusy && items) askPics(items.filter((x) => x.kind === 'radar')); }, [items, picBusy, askPics]);
 
   const load = useCallback(async () => {
     const [{ data: it, error }, { data: fw }, { data: ig }] = await Promise.all([
@@ -226,7 +257,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
           <label className="vl-tg"><input type="checkbox" checked={calm} onChange={(e) => setCalm(e.target.checked)} /> Peu de concurrence au {country}</label>
           <label className="vl-tg"><input type="checkbox" checked={durable} onChange={(e) => setDurable(e.target.checked)} /> Durables seulement</label>
           <label className="vl-tg" title="10 pièces de test, transport compris, dans votre budget stock"><input type="checkbox" checked={inBudget} onChange={(e) => setInBudget(e.target.checked)} /> Dans mon budget</label>
-          {radar.some((i) => !i.data?.image) && <button type="button" className="vl-ln" disabled={picBusy} onClick={() => askPics(radar.filter((i) => !i.data?.image).slice(0, 12).map((i) => i.id), true)}>{picBusy ? 'Recherche des photos…' : '📷 Chercher les photos manquantes (' + radar.filter((i) => !i.data?.image).length + ')'}</button>}
+          {radar.some((i) => !i.data?.image) && <button type="button" className="vl-ln" disabled={picBusy} onClick={() => askPics(radar, true)}>{picBusy ? 'Recherche des photos…' : '📷 Chercher les photos manquantes (' + radar.filter((i) => !i.data?.image).length + ')'}</button>}
           <a className="vl-ln" href={L.cc} target="_blank" rel="noopener">TikTok Creative Center ↗</a>
           <a className="vl-ln" href={L.meta('livraison gratuite paiement à la livraison', C.iso)} target="_blank" rel="noopener">Pubs actives au {country} ↗</a>
         </div>}
@@ -266,6 +297,19 @@ function radarVerdict(d: any, score: number | null): ['go' | 'watch' | 'no', str
   }
   return ['watch', 'À surveiller', minus.join(', ') || 'note moyenne'];
 }
+const CA = ['ML', 'SN', 'CI', 'BJ', 'TG', 'BF', 'CM', 'GN', 'NE', 'GA', 'CG', 'CD'];
+function LocalBox({ d, name, C }: { d: any; name: string; C: Cn }) {
+  const city = C.iso === 'ML' ? 'Bamako' : C.name;
+  const st = d.local === 'oui' ? ['ok', '📍 Trouvable sur place'] : d.local === 'non' ? ['warn', '✈️ Pas trouvé sur place : à importer'] : d.local_source ? ['info', '📍 Piste locale, à confirmer'] : ['mute', '❓ Disponibilité locale inconnue'];
+  return <div className={'vl-local l-' + st[0]}>
+    <b>{st[1]}</b>{d.local_source && <span>{d.local_source}</span>}
+    <div className="vl-local-l"><span>Vérifier à {city} :</span>
+      <a href={'https://www.facebook.com/marketplace/' + (C.iso === 'ML' ? 'bamako/' : '') + 'search?query=' + enc(name)} target="_blank" rel="noopener">Marketplace</a>
+      {CA.includes(C.iso) && <a href={'https://' + C.iso.toLowerCase() + '.coinafrique.com/search?keyword=' + enc(name)} target="_blank" rel="noopener">Coin Afrique</a>}
+      <a href={L.google('"' + name + '" ' + city + ' prix')} target="_blank" rel="noopener">Google</a>
+      <a href={'https://www.facebook.com/search/groups/?q=' + enc(name + ' ' + city)} target="_blank" rel="noopener">Groupes FB</a></div>
+  </div>;
+}
 const unitCost = (d: any, usd: number, air: number) => d.calc ? (d.calc.buy || 0) + (d.calc.ship || 0) : Number(d.buy_usd) ? Number(d.buy_usd) * usd + (Number(d.weight_kg) || 0.3) * air : 0;
 
 function RadarCard({ it, C, onSave, onAnalyze, onLaunch, onOpen }: { it: Item; C: Cn; onSave: () => void; onAnalyze: () => void; onLaunch: () => void; onOpen: () => void }) {
@@ -282,6 +326,7 @@ function RadarCard({ it, C, onSave, onAnalyze, onLaunch, onOpen }: { it: Item; C
         {d.lasting && LASTING[d.lasting] && <span className={'vl-pill ' + LASTING[d.lasting][1]} title={d.lasting_why || ''}>{LASTING[d.lasting][0]}</span>}
         {d.offer && <p><b>Offre :</b> {d.offer}</p>}
       </div>}
+      <LocalBox d={d} name={it.name} C={C} />
       <div className="vl-kv">
         <div><span>Achat</span><b>{usd(d.buy_usd)}</b></div>
         <div><span>Vente conseillée</span><b>{d.sell_fcfa ? num(d.sell_fcfa) + ' F' : '—'}</b></div>
