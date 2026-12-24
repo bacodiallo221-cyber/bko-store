@@ -95,6 +95,7 @@ export default function Studio({ shop, toast }: { shop: any; toast: (m: string) 
           <label className="full"><span>Points forts (aide l’IA)</span><input value={p.notes} onChange={(e) => setP({ ...p, notes: e.target.value })} placeholder="Ex. étanche, 7 jours de batterie, WhatsApp au poignet" maxLength={300} /></label>
         </div>
         <div className="st-go"><button type="button" className="st-magic" onClick={all} disabled={!p.image || !p.name}>✨ Tout générer en un clic</button>
+          {(!p.image || !p.name) && <small className="st-need">Pour commencer : {!p.image && !p.name ? 'choisissez un produit de la boutique, ou ajoutez une photo et un nom' : !p.image ? 'ajoutez une photo du produit' : 'écrivez le nom du produit'}.</small>}
           <small className="muted">{keys?.gemini ? 'Affiches, fiche, idée de vidéo, photos et vidéos : environ 1 minute.' : 'Sans clé IA : affiches modèles et recherches. Ajoutez la clé IA OpenRouter (bouton « Clés ») pour tout le reste.'}</small><Steps /></div>
       </section>
 

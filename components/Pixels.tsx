@@ -5,7 +5,9 @@ import { useEffect } from 'react';
 // puis événements : PageView, ViewContent (page produit), InitiateCheckout (premier clic dans le formulaire).
 // Purchase / CompletePayment sont envoyés par le formulaire après la commande.
 const W = () => window as any;
-function load(meta?: string | null, tiktok?: string | null) {
+function load(meta0?: string | null, tiktok0?: string | null) {
+  // Numéros collés avec des espaces ou du texte autour : on garde seulement l'identifiant.
+  const meta = String(meta0 || '').replace(/\D/g, ''); const tiktok = String(tiktok0 || '').replace(/[^A-Za-z0-9]/g, '');
   const w = W(); if (w.__zvpx) return; w.__zvpx = true;
   try { if (localStorage.getItem('consent') === 'refused') return; } catch { /* stockage bloqué : on charge */ }
   if (meta && /^\d{8,20}$/.test(meta)) {

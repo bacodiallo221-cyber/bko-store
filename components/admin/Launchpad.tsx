@@ -27,7 +27,7 @@ export function Launchpad({ shop, onGo, toast }: { shop: any; onGo: (t: string) 
     setSt({
       brand: !!(shop.logo_url && shop.whatsapp), zones: zones > 0, product: prods.some((p: any) => (p.images || []).length >= 3),
       driver: drivers > 0, contract: signed > 0, push: push === 'on', ai: !!ig.gemini_key, google: !!ig.serper_key,
-      meta: /^\d{8,20}$/.test(String(shop.pixel_meta || '')), tiktok: /^[A-Z0-9]{10,30}$/i.test(String(shop.pixel_tiktok || '')),
+      meta: /^\d{8,20}$/.test(String(shop.pixel_meta || '').replace(/\D/g, '')), tiktok: /^[A-Z0-9]{10,30}$/i.test(String(shop.pixel_tiktok || '').replace(/[^A-Za-z0-9]/g, '')),
       cutoff: shop.cutoff_hour != null, order: orders > 0, review: reviews > 0, installed,
     });
   }, [shop]);
