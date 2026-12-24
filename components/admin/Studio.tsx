@@ -8,9 +8,7 @@ import { Sheet, copy, uploadFile } from './ui';
 // Studio IA : l'assistant en un clic (tout générer) + l'atelier par outils (affiches, fiche, photos et vidéos, idée de vidéo).
 type Prod = { id?: string; name: string; price: string; old: string; badge: string; notes: string; image: string; images?: string[] };
 const AI_STYLES: [string, string, string][] = [['promo', 'Promo choc', '4:5'], ['prestige', 'Prestige', '4:5'], ['lifestyle', 'Lifestyle (personne)', '4:5'], ['story', 'Story TikTok', '9:16'], ['scene', 'Mise en scène sans texte', '4:5'], ['packshot', 'Détourage fond blanc', '1:1']];
-const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini (bouton « Clés IA »).', NO_PEXELS_KEY: 'Ajoutez votre clé Pexels (bouton « Clés IA »).', BAD_IMAGE: 'Choisissez d’abord une photo du produit.', NO_IMAGE: 'L’IA n’a pas pu créer cette image. Réessayez ou changez de style.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NOT_CONNECTED: 'Ajoutez vos clés IA (bouton « Clés IA »).',
-  OR_KEY_INVALID: 'OpenRouter refuse votre clé. Recréez-la sur openrouter.ai/settings/keys et recollez-la (bouton « Clés IA »).',
-  OR_CREDIT: 'Votre crédit OpenRouter est épuisé. Rechargez sur openrouter.ai/settings/credits, puis réessayez.',
+const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé IA OpenRouter (bouton « Clés »).', NO_PEXELS_KEY: 'Branchez Google (bouton « Clés ») pour chercher des photos.', NO_SERPER_KEY: 'Branchez Google (bouton « Clés ») pour chercher des photos et vidéos.', OR_KEY_INVALID: 'OpenRouter refuse votre clé : recréez-la sur openrouter.ai/settings/keys et recollez-la (bouton « Clés »).', OR_CREDIT: 'Crédit OpenRouter épuisé : rechargez sur openrouter.ai/settings/credits.', SERPER_KEY: 'Google (Serper) refuse votre clé : recopiez-la depuis serper.dev.', SERPER_CREDIT: 'Recherches Google gratuites épuisées : rechargez sur serper.dev.', BAD_IMAGE: 'Choisissez d’abord une photo du produit.', NO_IMAGE: 'L’IA n’a pas pu créer cette image. Réessayez ou changez de style.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NOT_CONNECTED: 'Ajoutez vos clés IA (bouton « Clés IA »).',
   GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey et recollez-la (bouton « Clés IA »).',
   GEMINI_QUOTA_MIN: 'Trop de demandes à Gemini en une minute (limite gratuite). Attendez 1 à 2 minutes puis réessayez.',
   GEMINI_NO_FREE: 'Votre compte Google gratuit n’a pas accès à cette fonction de Gemini (quota gratuit à 0). Activez la facturation sur aistudio.google.com → « Get API key » → « Set up billing ». Les premiers usages restent très peu chers.',
@@ -24,7 +22,7 @@ async function api(body: any) {
   const { data } = await sb().auth.getSession();
   const r = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: 'AI_ERROR' }));
-  if (!r.ok || j.error) { if (j.error === 'AI_ERROR' && j.detail) throw new Error('Gemini : ' + j.detail); throw new Error((ERR[j.error] || j.detail || 'Erreur') + (/^GEMINI_(QUOTA|NO_FREE|BILLING)/.test(j.error || '') && j.detail ? ' — Google : « ' + String(j.detail).slice(0, 160) + ' »' : '')); }
+  if (!r.ok || j.error) { if (j.error === 'AI_ERROR' && j.detail) throw new Error('IA : ' + j.detail); throw new Error((ERR[j.error] || j.detail || 'Erreur') + (/^GEMINI_(QUOTA|NO_FREE|BILLING)/.test(j.error || '') && j.detail ? ' — Google : « ' + String(j.detail).slice(0, 160) + ' »' : '')); }
   return j;
 }
 // Photo réduite (≤ 1024 px) pour l'envoyer à l'IA
@@ -37,14 +35,14 @@ function save(href: string, name: string) { const a = document.createElement('a'
 async function dataUrlToFile(d: string, name: string) { const b = await (await fetch(d)).blob(); return new File([b], name, { type: b.type || 'image/png' }); }
 
 export default function Studio({ shop, toast }: { shop: any; toast: (m: string) => void }) {
-  const [keys, setKeys] = useState<{ gemini: boolean; pexels: boolean } | null>(null); const [keySheet, setKeySheet] = useState(false);
+  const [keys, setKeys] = useState<{ gemini: boolean; pexels: boolean; or: boolean } | null>(null); const [keySheet, setKeySheet] = useState(false);
   const [list, setList] = useState<any[]>([]); const [p, setP] = useState<Prod>({ name: '', price: '', old: '', badge: '', notes: '', image: '' });
   const [tool, setTool] = useState<'aff' | 'fiche' | 'media' | 'video'>('aff');
   const [run, setRun] = useState<Record<string, 'go' | 'ok' | 'ko'>>({});
   const [ai, setAi] = useState<{ style: string; image: string }[]>([]); const [aiBusy, setAiBusy] = useState(''); const [aiRatio, setAiRatio] = useState('4:5');
   const [fiche, setFiche] = useState<any>(null); const [tone, setTone] = useState('classique'); const [video, setVideo] = useState<any>(null);
   const [kw, setKw] = useState<any>(null); const [pex, setPex] = useState<any>(null);
-  const loadKeys = useCallback(async () => { const { data } = await sb().from('shop_integrations').select('gemini_key,pexels_key').eq('shop_id', shop.id).maybeSingle(); setKeys({ gemini: !!data?.gemini_key, pexels: !!data?.pexels_key }); }, [shop.id]);
+  const loadKeys = useCallback(async () => { const { data } = await sb().from('shop_integrations').select('*').eq('shop_id', shop.id).maybeSingle(); setKeys({ gemini: !!(data as any)?.gemini_key, pexels: !!(data as any)?.serper_key, or: String((data as any)?.gemini_key || '').startsWith('sk-or-') }); }, [shop.id]);
   useEffect(() => { loadKeys(); sb().from('products').select('id,name,price,compare_price,images,tagline,description').eq('shop_id', shop.id).order('created_at', { ascending: false }).then(({ data }: any) => setList(data || [])); }, [shop.id, loadKeys]);
 
   const pick = (id: string) => {
@@ -66,7 +64,7 @@ export default function Studio({ shop, toast }: { shop: any; toast: (m: string) 
   }
   async function genFiche(t = tone) { const img = p.image ? await toDataUrl(p.image).catch(() => null) : null; const j = await api({ shop: shop.id, action: 'fiche', tone: t, image: img, product: prodBody() }); setFiche(j.data); if (j.data?.badge && !p.badge) setP((x) => ({ ...x, badge: j.data.badge })); return j.data; }
   async function genVideo() { const j = await api({ shop: shop.id, action: 'video', product: prodBody() }); setVideo(j.data); }
-  async function genMedia() { let k = kw; if (!k && keys?.gemini) { const j = await api({ shop: shop.id, action: 'keywords', product: prodBody() }); k = j.data; setKw(k); } if (keys?.pexels) { const j = await api({ shop: shop.id, action: 'pexels', q: k?.pexels || k?.en || p.name }); setPex(j); } }
+  async function genMedia() { let k = kw; if (!k && keys?.gemini) { const j = await api({ shop: shop.id, action: 'keywords', product: prodBody() }); k = j.data; setKw(k); } if (keys?.pexels) { const j = await api({ shop: shop.id, action: 'gmedia', q: k?.en || p.name }); setPex(j); } }
 
   // Assistant en un clic
   async function all() {
@@ -84,7 +82,7 @@ export default function Studio({ shop, toast }: { shop: any; toast: (m: string) 
   return (
     <div className="st">
       <div className="st-top"><p className="muted" style={{ margin: 0 }}>Une photo du produit, et le Studio prépare vos affiches, votre fiche produit, vos photos, vos vidéos et votre idée de pub.</p>
-        <div className="st-keys"><span className={keys?.gemini ? 'on' : ''}>{keys?.gemini ? '✓' : '○'} IA Gemini</span><span className={keys?.pexels ? 'on' : ''}>{keys?.pexels ? '✓' : '○'} Pexels</span><button type="button" className="btn sm" onClick={() => setKeySheet(true)}>🔑 Clés IA</button></div></div>
+        <div className="st-keys"><span className={keys?.gemini ? 'on' : ''}>{keys?.gemini ? '✓' : '○'} IA {keys?.or ? '(OpenRouter)' : ''}</span><span className={keys?.pexels ? 'on' : ''}>{keys?.pexels ? '✓' : '○'} Google</span><button type="button" className="btn sm" onClick={() => setKeySheet(true)}>🔑 Clés</button></div></div>
 
       <section className="st-prod">
         <label className="st-photo">{p.image ? <img src={p.image} alt="" /> : <span>📷<b>Ajouter la photo</b><small>Même prise au téléphone</small></span>}<input type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0])} hidden /></label>
@@ -97,7 +95,7 @@ export default function Studio({ shop, toast }: { shop: any; toast: (m: string) 
           <label className="full"><span>Points forts (aide l’IA)</span><input value={p.notes} onChange={(e) => setP({ ...p, notes: e.target.value })} placeholder="Ex. étanche, 7 jours de batterie, WhatsApp au poignet" maxLength={300} /></label>
         </div>
         <div className="st-go"><button type="button" className="st-magic" onClick={all} disabled={!p.image || !p.name}>✨ Tout générer en un clic</button>
-          <small className="muted">{keys?.gemini ? 'Affiches, fiche, idée de vidéo, photos et vidéos : environ 1 minute.' : 'Sans clé IA : affiches modèles et recherches. Ajoutez la clé Gemini pour tout le reste.'}</small><Steps /></div>
+          <small className="muted">{keys?.gemini ? 'Affiches, fiche, idée de vidéo, photos et vidéos : environ 1 minute.' : 'Sans clé IA : affiches modèles et recherches. Ajoutez la clé IA OpenRouter (bouton « Clés ») pour tout le reste.'}</small><Steps /></div>
       </section>
 
       <nav className="st-tabs" role="tablist">{[['aff', '🖼 Affiches'], ['fiche', '📝 Fiche produit'], ['media', '🔎 Photos et vidéos'], ['video', '🎬 Idée de vidéo']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tool === k} className={tool === k ? 'on' : ''} onClick={() => setTool(k as any)}>{l}</button>)}</nav>
@@ -141,7 +139,7 @@ function Posters({ p, shop, ai, aiBusy, aiRatio, setAiRatio, genAI, hasKey, toas
         </div>
         <div className={'st-grid f' + fmt.replace(':', '')}>{TEMPLATES.map(([k, l]) => <figure key={k}><canvas ref={(el) => { refs.current[k] = el; }} onClick={() => setBig(k)} /><figcaption><span>{l}</span><button type="button" className="btn sm primary" onClick={() => dl(k)}>⬇ PNG HD</button></figcaption></figure>)}</div>
       </div> : <div>
-        {!hasKey && <p className="info-line t-warn">Ajoutez votre clé Gemini (bouton « Clés IA ») pour créer des affiches avec l’IA.</p>}
+        {!hasKey && <p className="info-line t-warn">Ajoutez votre clé IA OpenRouter (bouton « Clés ») pour créer des affiches avec l’IA.</p>}
         <div className="st-styles">{AI_STYLES.map(([k, l, r]) => <button key={k} type="button" disabled={!!aiBusy || !hasKey} onClick={() => genAI(k, k === 'story' ? '9:16' : k === 'packshot' ? '1:1' : aiRatio)}>{aiBusy === k ? <i className="spin" /> : '✨'} {l}</button>)}</div>
         <div className="st-ratio">Format : {['1:1', '4:5', '16:9'].map((r) => <button key={r} type="button" className={aiRatio === r ? 'on' : ''} onClick={() => setAiRatio(r)}>{r}</button>)} <small className="muted">(la story est toujours en 9:16)</small></div>
         {aiBusy && <p className="muted">L’IA travaille… 10 à 30 secondes.</p>}
@@ -173,7 +171,7 @@ function Fiche({ p, shop, fiche, setFiche, tone, setTone, gen, hasKey, toast, on
   const upd = (k: string, v: any) => setFiche({ ...fiche, [k]: v });
   return (
     <section className="st-pane">
-      {!hasKey && <p className="info-line t-warn">Ajoutez votre clé Gemini (bouton « Clés IA ») pour écrire la fiche avec l’IA.</p>}
+      {!hasKey && <p className="info-line t-warn">Ajoutez votre clé IA OpenRouter (bouton « Clés ») pour écrire la fiche avec l’IA.</p>}
       <div className="st-tones">{[['classique', 'Classique', 'Clair et rassurant'], ['prestige', 'Prestige', 'Haut de gamme'], ['urgence', 'Urgence', 'Promo, stock limité']].map(([k, l, d]) => <button key={k} type="button" disabled={busy || !hasKey || !p.name} className={tone === k && fiche ? 'on' : ''} onClick={() => run(k)}><b>{l}</b><small>{d}</small></button>)}</div>
       {busy && <p className="muted">Écriture en cours…</p>}
       {fiche && <div className="st-fiche">
@@ -210,10 +208,10 @@ function Media({ p, kw, pex, gen, keys, toast }: any) {
       <div className="st-links">{S.map(([n, u, d]) => <a key={n} href={u} target="_blank" rel="noopener"><b>{n}</b><small>{d}</small><span>↗</span></a>)}</div>
       <h3 className="st-h">Inspiration pubs et vidéos <small>pour voir ce qui marche et faire la vôtre</small></h3>
       <div className="st-links">{I.map(([n, u, d]) => <a key={n} href={u} target="_blank" rel="noopener"><b>{n}</b><small>{d}</small><span>↗</span></a>)}</div>
-      <h3 className="st-h">Libres de droits, à télécharger <small>Pexels · utilisables dans vos pubs</small></h3>
-      {!keys?.pexels ? <p className="info-line t-warn">Ajoutez votre clé Pexels gratuite (bouton « Clés IA ») pour voir et télécharger ici des photos et vidéos HD.</p> : !pex ? <p className="muted">Touchez « Chercher ».</p> : <>
-        <div className="st-media">{pex.photos.map((x: any, i: number) => <figure key={'p' + i}><img src={x.thumb} alt="" loading="lazy" /><span className="q">{x.w}×{x.h}</span><figcaption><small>📷 {x.by}</small><button type="button" className="btn sm" onClick={() => dl(x.full)}>⬇</button></figcaption></figure>)}</div>
-        <div className="st-media" style={{ marginTop: 10 }}>{pex.videos.map((x: any, i: number) => <figure key={'v' + i}><img src={x.thumb} alt="" loading="lazy" /><span className="q">▶ {x.dur} s · {x.h}p</span><figcaption><small>🎬 {x.by}</small><button type="button" className="btn sm" onClick={() => dl(x.url)}>⬇ MP4</button></figcaption></figure>)}</div></>}
+      <h3 className="st-h">Vraies photos et vidéos du produit sur le web <small>Google · pour voir le produit sous tous les angles et trouver des modèles de pubs. Ces photos et vidéos appartiennent à leurs auteurs : pour vos pubs, filmez les vôtres ou demandez-les au fournisseur.</small></h3>
+      {!keys?.pexels ? <p className="info-line t-warn">Branchez Google (bouton « Clés », gratuit) pour voir ici les vraies photos et vidéos du produit.</p> : !pex ? <p className="muted">Touchez « Chercher ».</p> : <>
+        <div className="st-media">{pex.photos.map((x: any, i: number) => <figure key={'p' + i}><img src={x.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" />{x.w ? <span className="q">{x.w}×{x.h}</span> : null}<figcaption><small>📷 {x.by}</small><a className="btn sm" href={x.page || x.full} target="_blank" rel="noopener">Voir ↗</a></figcaption></figure>)}</div>
+        <div className="st-media" style={{ marginTop: 10 }}>{pex.videos.map((x: any, i: number) => <figure key={'v' + i}>{x.thumb ? <img src={x.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="st-vph">▶</div>}<span className="q">▶ {x.dur || 'vidéo'}</span><figcaption><small>🎬 {x.by}</small><a className="btn sm" href={x.url} target="_blank" rel="noopener">Regarder ↗</a></figcaption></figure>)}</div></>}
     </section>
   );
 }
@@ -224,7 +222,7 @@ function Video({ p, video, gen, hasKey, toast }: any) {
   const text = video ? ['🎬 ' + video.concept, 'Durée : ' + video.duration, '', 'ACCROCHE (0-3 s) : ' + video.hook, '', ...(video.shots || []).map((s: any) => s.t + ' · ' + s.plan + (s.texte ? '\n   Texte : ' + s.texte : '') + (s.voix ? '\n   Voix : ' + s.voix : '')), '', 'FIN : ' + video.cta, 'Musique : ' + video.music].join('\n') : '';
   return (
     <section className="st-pane">
-      {!hasKey && <p className="info-line t-warn">Ajoutez votre clé Gemini (bouton « Clés IA ») pour recevoir une idée de vidéo.</p>}
+      {!hasKey && <p className="info-line t-warn">Ajoutez votre clé IA OpenRouter (bouton « Clés ») pour recevoir une idée de vidéo.</p>}
       <div className="st-row"><button type="button" className="btn primary" disabled={busy || !hasKey || !p.name} onClick={run}>{busy ? 'Réflexion…' : video ? '🔁 Une autre idée' : '🎬 Imaginer ma vidéo de pub'}</button>{video && <button type="button" className="btn" onClick={() => copy(text, toast, 'Script copié')}>Copier le script</button>}</div>
       {video && <div className="st-video">
         <div className="st-concept"><b>{video.concept}</b><span>{video.duration} · 🎵 {video.music}</span></div>
@@ -241,20 +239,20 @@ function Video({ p, video, gen, hasKey, toast }: any) {
 function Keys({ shop, toast, onClose }: any) {
   const [g, setG] = useState(''); const [x, setX] = useState(''); const [busy, setBusy] = useState(false);
   async function saveKeys() {
-    const patch: any = {}; if (g.trim()) patch.gemini_key = g.trim(); if (x.trim()) patch.pexels_key = x.trim();
+    const patch: any = {}; if (g.trim()) patch.gemini_key = g.trim(); if (x.trim()) patch.serper_key = x.trim();
     if (!Object.keys(patch).length) return onClose();
     setBusy(true); const { error } = await sb().from('shop_integrations').upsert({ shop_id: shop.id, ...patch }, { onConflict: 'shop_id' }); setBusy(false);
-    if (error) return toast(errText(error)); toast('Clés enregistrées'); onClose();
+    if (error) return toast(/serper_key/.test(error.message) ? 'Lancez d’abord le script Supabase à jour.' : errText(error)); toast('Clés enregistrées'); onClose();
   }
   return (
-    <Sheet title="Clés IA" onClose={onClose}>
-      <p className="muted" style={{ marginTop: 0 }}>Les clés sont gardées dans votre base, visibles seulement par vous. Ne les envoyez jamais dans une discussion.</p>
-      <div className="st-key"><b>1. Google Gemini</b> <small>affiches IA, fiches produits, idées de vidéo</small>
-        <ol><li>Ouvrez <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> avec votre compte Google.</li><li>Touchez « Create API key », puis copiez la clé.</li><li>Collez-la ici. Gratuit pour les textes dans la limite de Google ; les images sont payantes (≈ 25 F l’une) : activez la facturation dans Google AI Studio.</li></ol>
-        <input className="input" type="password" placeholder="Clé Gemini (AIza…) ou OpenRouter (sk-or-…)" value={g} onChange={(e) => setG(e.target.value)} /></div>
-      <div className="st-key"><b>2. Pexels</b> <small>photos et vidéos HD libres de droits, gratuit</small>
-        <ol><li>Créez un compte sur <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a>.</li><li>Touchez « Your API key » et copiez-la.</li></ol>
-        <input className="input" type="password" placeholder="Coller la clé Pexels" value={x} onChange={(e) => setX(e.target.value)} /></div>
+    <Sheet title="Clés" onClose={onClose}>
+      <p className="muted" style={{ marginTop: 0 }}>Les clés sont gardées dans votre base, visibles seulement par vous. Ne les envoyez jamais dans une discussion. Laissez une case vide pour garder la clé actuelle.</p>
+      <div className="st-key"><b>1. IA · OpenRouter</b> <small>affiches et photos pro, fiches produits, idées de vidéo, veille</small>
+        <ol><li>Ouvrez <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai/settings/keys</a> (connexion avec Google).</li><li>« Create key », mettez une limite de crédit, copiez la clé (sk-or-…).</li><li>Rechargez quelques dollars sur <a href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener">openrouter.ai/settings/credits</a> : une image coûte environ 25 F, un texte presque rien.</li></ol>
+        <input className="input" type="password" placeholder="Clé OpenRouter (sk-or-…)" value={g} onChange={(e) => setG(e.target.value)} autoComplete="off" /></div>
+      <div className="st-key"><b>2. Google · Serper</b> <small>vraies photos et vidéos des produits, annonces locales</small>
+        <ol><li>Ouvrez <a href="https://serper.dev" target="_blank" rel="noopener">serper.dev</a> → « Sign up » avec Google (sans carte).</li><li>Menu « API Key » → copiez la clé. 2 500 recherches gratuites.</li></ol>
+        <input className="input" type="password" placeholder="Clé Serper" value={x} onChange={(e) => setX(e.target.value)} autoComplete="off" /></div>
       <button type="button" className="btn primary wide" disabled={busy} onClick={saveKeys}>Enregistrer</button>
     </Sheet>
   );

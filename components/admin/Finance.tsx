@@ -9,7 +9,7 @@ import { periodRange } from '@/lib/period';
 
 const PER: [string, string][] = [['today', 'Aujourd’hui'], ['yesterday', 'Hier'], ['week', 'Cette semaine'], ['month', 'Ce mois-ci'], ['lastmonth', 'Mois dernier'], ['3m', '3 derniers mois'], ['year', 'Cette année']];
 export const CATS: [string, string, string][] = [
-  ['ia', '✨', 'IA (Gemini, Studio, images)'], ['pub', '📣', 'Pub hors Meta (TikTok manuel, affiches…)'], ['produits', '📦', 'Achats hors commandes (échantillons, stock perdu)'],
+  ['ia', '✨', 'IA (OpenRouter, Studio, images)'], ['pub', '📣', 'Pub hors Meta (TikTok manuel, affiches…)'], ['produits', '📦', 'Achats hors commandes (échantillons, stock perdu)'],
   ['emballage', '🎁', 'Emballages'], ['transport', '🚚', 'Transport, transitaire, dédouanement'], ['salaire', '👥', 'Salaires et primes'], ['abonnement', '💳', 'Abonnements (internet, site, outils)'], ['autre', '🧾', 'Autre'],
 ];
 const catOf = (k: string) => CATS.find((c) => c[0] === k) || CATS[CATS.length - 1];
@@ -93,7 +93,7 @@ function Expenses({ shop, list, toast, onChanged, from, to }: { shop: any; list:
         <div className="fi-in">
           <label><span>Montant (F)</span><input inputMode="numeric" value={amt} onChange={(e) => setAmt(e.target.value)} placeholder="Ex. 5 000" /></label>
           <label><span>Date</span><input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} /></label>
-          <label className="w"><span>Détail (facultatif)</span><input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder={cat === 'ia' ? 'Ex. Gemini, crédits images' : 'Ex. 200 sachets'} /></label>
+          <label className="w"><span>Détail (facultatif)</span><input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder={cat === 'ia' ? 'Ex. OpenRouter, crédits images' : 'Ex. 200 sachets'} /></label>
           <button className="btn primary" disabled={busy}>Ajouter</button>
         </div>
         {err && <p className="err">{err}</p>}

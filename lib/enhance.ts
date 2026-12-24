@@ -13,7 +13,7 @@ export async function enhancePhoto(shopId: string, url: string, style: 'hd' | 'p
   const { data } = await sb().auth.getSession();
   const res = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + (data.session?.access_token || '') }, body: JSON.stringify({ action: 'image', shop: shopId, image, style, ratio: '1:1', product: { notes } }) });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok || !j.image) throw new Error(j.error === 'NO_GEMINI_KEY' ? 'Branchez d’abord la clé IA (Veille produits ou Studio IA).' : j.error === 'OR_CREDIT' ? 'Crédit IA épuisé : rechargez OpenRouter.' : 'L’IA n’a pas pu améliorer cette photo. Réessayez.');
+  if (!res.ok || !j.image) throw new Error(j.error === 'NO_GEMINI_KEY' ? 'Ajoutez d’abord la clé IA OpenRouter (Studio IA → Clés).' : j.error === 'OR_CREDIT' ? 'Crédit IA épuisé : rechargez OpenRouter.' : 'L’IA n’a pas pu améliorer cette photo. Réessayez.');
   const out = await (await fetch(j.image)).blob();
   return uploadFile(sb(), shopId, new File([out], 'photo-ia.' + (out.type.split('/')[1] || 'png'), { type: out.type }), 'produits');
 }

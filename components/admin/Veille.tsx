@@ -39,7 +39,7 @@ async function api(body: any) {
   const j = await r.json().catch(() => ({ error: r.status === 504 || r.status === 408 ? 'TIMEOUT' : 'AI_ERROR', detail: 'Réponse du serveur : ' + r.status }));
   if (!r.ok || j.error) {
     // Pour une erreur inconnue, on montre le vrai message de Google : il dit quoi faire.
-    if (j.error === 'AI_ERROR' && j.detail) throw new Error('Gemini : ' + j.detail);
+    if (j.error === 'AI_ERROR' && j.detail) throw new Error('IA : ' + j.detail);
     throw new Error((ERR[j.error] || j.detail || 'Erreur') + (/^GEMINI_(QUOTA|NO_FREE|BILLING)/.test(j.error || '') && j.detail ? ' — Google : « ' + String(j.detail).slice(0, 160) + ' »' : ''));
   }
   return j;
@@ -230,7 +230,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
         <button type="button" className="vl-btn ink" onClick={() => setAsk({})}><Ic n="spark" /> Analyser un produit</button>
       </header>
 
-      {hasKey === false && <div className="vl-key"><Ic n="key" /><div><b>Branchez l’IA pour lancer la veille</b><span>Une clé Gemini gratuite suffit (aistudio.google.com/apikey). Elle sert aussi au Studio IA.</span></div><button type="button" className="vl-btn lime" onClick={() => setKeySheet(true)}>Ajouter ma clé</button></div>}
+      {hasKey === false && <div className="vl-key"><Ic n="key" /><div><b>Branchez l’IA pour lancer la veille</b><span>Une clé OpenRouter (openrouter.ai, quelques dollars de crédit) suffit. Elle sert aussi au Studio IA.</span></div><button type="button" className="vl-btn lime" onClick={() => setKeySheet(true)}>Ajouter ma clé</button></div>}
 
       {hasKey && !hasSerper && <div className="vl-key"><Ic n="img" /><div><b>Vraies photos et annonces locales précises : branchez Google</b><span>Gratuit (2 500 recherches, sans carte). Zelvo trouve alors les vraies photos des produits sur Amazon, AliExpress, Alibaba… et les vraies annonces au pays (Coin Afrique, Facebook), avec les prix.</span></div><button type="button" className="vl-btn lime" onClick={() => setSerperSheet(true)}>Brancher Google</button></div>}
       {tab === 'radar' && <>
@@ -919,10 +919,10 @@ function FwForm({ f, onClose, onSave }: { f: Fw; onClose: () => void; onSave: (f
 function KeySheet({ shop, toast, onClose, onSaved }: { shop: any; toast: (m: string) => void; onClose: () => void; onSaved: () => void }) {
   const [k, setK] = useState(''); const [busy, setBusy] = useState(false);
   async function save() { setBusy(true); const { error } = await sb().from('shop_integrations').upsert({ shop_id: shop.id, gemini_key: k.trim() }, { onConflict: 'shop_id' }); setBusy(false); if (error) return toast(errText(error)); toast('Clé enregistrée'); onSaved(); }
-  return <Sheet title="Clé IA (Gemini ou OpenRouter)" onClose={onClose}>
-    <p className="muted" style={{ margin: '0 0 8px' }}>Vous payez par OpenRouter ? Collez votre clé OpenRouter (elle commence par <b>sk-or-</b>) : Zelvo l’utilise automatiquement. Sinon, une clé Gemini :</p>
-    <ol className="cf-steps"><li>Ouvrez <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> avec votre compte Google.</li><li>Cliquez « Create API key », puis copiez la clé.</li><li>Collez-la ici. Elle reste sur votre serveur et n’est jamais affichée sur la boutique.</li></ol>
-    <input className="vl-in" type="password" autoComplete="off" value={k} onChange={(e) => setK(e.target.value)} placeholder="Clé Gemini (AIza…) ou OpenRouter (sk-or-…)" />
+  return <Sheet title="Clé IA (OpenRouter)" onClose={onClose}>
+    <ol className="cf-steps"><li>Ouvrez <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai/settings/keys</a> (connexion avec Google).</li><li>« Create key », mettez une limite de crédit, copiez la clé (elle commence par <b>sk-or-</b>).</li><li>Rechargez quelques dollars sur <a href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener">openrouter.ai/settings/credits</a>, puis collez la clé ici. Elle reste sur votre serveur et n’est jamais affichée sur la boutique.</li></ol>
+    <p className="vl-mute" style={{ margin: '0 0 8px' }}>Une clé Google Gemini (AIza…) marche aussi, si vous en avez une.</p>
+    <input className="vl-in" type="password" autoComplete="off" value={k} onChange={(e) => setK(e.target.value)} placeholder="Clé OpenRouter (sk-or-…)" />
     <button type="button" className="vl-btn ink big" style={{ width: '100%', marginTop: 12 }} disabled={busy || k.trim().length < 20} onClick={save}>Enregistrer</button>
   </Sheet>;
 }

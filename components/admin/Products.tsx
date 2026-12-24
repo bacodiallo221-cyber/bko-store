@@ -131,7 +131,7 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
       const r = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + ss.session?.access_token },
         body: JSON.stringify({ shop: shop.id, action: 'pitch', product: { name: f.name, price: f.price, old: f.compare, notes: [f.tagline, f.description, f.pack2 ? 'Pack 2 : ' + f.pack2 + ' F' : '', f.pack3 ? 'Pack 3 : ' + f.pack3 + ' F' : ''].filter(Boolean).join('\n') } }) });
       const j = await r.json();
-      if (!r.ok || j.error) throw new Error(j.error === 'NO_GEMINI_KEY' || j.error === 'NOT_CONNECTED' ? 'Ajoutez la clé Gemini dans Studio IA pour utiliser l’IA.' : 'L’IA n’a pas répondu. Réessayez.');
+      if (!r.ok || j.error) throw new Error(j.error === 'NO_GEMINI_KEY' || j.error === 'NOT_CONNECTED' ? 'Ajoutez la clé IA OpenRouter (Studio IA → Clés) pour utiliser l’IA.' : 'L’IA n’a pas répondu. Réessayez.');
       const d = j.data || {};
       const obj = (d.objections || []).map((o: any) => o.q + ' → « ' + o.a + ' »').join('\n');
       setF((x: any) => ({ ...x, brief: x.brief || d.brief || '', pitch: [...(d.pitch || []).map((l: string) => '« ' + l + ' »'), obj ? '\nSi le client dit :\n' + obj : ''].join('\n').trim() }));

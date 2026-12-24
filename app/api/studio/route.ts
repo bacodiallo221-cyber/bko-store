@@ -42,10 +42,24 @@ export async function POST(req: Request) {
   if (!auth.startsWith('Bearer ')) return err('AUTH_REQUIRED', 401);
   const b = await req.json().catch(() => ({}));
   const db = createClient(URL_, KEY, { auth: { persistSession: false }, global: { headers: { Authorization: auth } } });
-  const { data: integ } = await db.from('shop_integrations').select('gemini_key,pexels_key').eq('shop_id', String(b.shop || '')).maybeSingle();
+  const { data: integ } = await db.from('shop_integrations').select('*').eq('shop_id', String(b.shop || '')).maybeSingle();
   if (!integ) return err('NOT_CONNECTED');
   const p = b.product || {};
   try {
+    // Vraies photos et vidéos du produit trouvées par Google (Serper) : boutiques en ligne d'abord, réseaux sociaux écartés pour les photos.
+    if (b.action === 'gmedia') {
+      const sk = (integ as any).serper_key; if (!sk) return err('NO_SERPER_KEY');
+      const q = clean(b.q, 100); const H = { method: 'POST', headers: { 'X-API-KEY': sk, 'content-type': 'application/json' }, cache: 'no-store' as const, signal: AbortSignal.timeout(9000) };
+      const [ri, rv] = await Promise.all([fetch('https://google.serper.dev/images', { ...H, body: JSON.stringify({ q, num: 20, gl: 'us', hl: 'en' }) }), fetch('https://google.serper.dev/videos', { ...H, body: JSON.stringify({ q: q + ' review', num: 10, gl: 'us', hl: 'en' }) })]);
+      if (ri.status === 401 || ri.status === 403) return err('SERPER_KEY');
+      const ji = await ri.json().catch(() => ({})); const jv = await rv.json().catch(() => ({}));
+      const JUNK = /(x\.com|twitter|instagram|facebook|fbcdn|tiktok|reddit|youtube|ytimg)/i; const SHOP = /amazon|aliexpress|alibaba|temu|jumia|ebay|walmart|shein|etsy|made-in-china|dhgate/i;
+      const ph = (ji.images || []).filter((x: any) => /^https:\/\//.test(x.imageUrl || '') && !JUNK.test((x.domain || '') + ' ' + (x.link || '')))
+        .map((x: any) => ({ thumb: x.thumbnailUrl || x.imageUrl, full: x.imageUrl, w: x.imageWidth, h: x.imageHeight, by: x.domain || x.source || '', page: x.link || null }));
+      const photos = [...ph.filter((x: any) => SHOP.test(x.by + ' ' + x.page)), ...ph.filter((x: any) => !SHOP.test(x.by + ' ' + x.page))].slice(0, 16);
+      const videos = (jv.videos || []).filter((v: any) => /^https:\/\//.test(v.link || '')).slice(0, 8).map((v: any) => ({ thumb: v.imageUrl || null, url: v.link, dur: v.duration || '', by: v.channel || v.source || '', title: v.title || '' }));
+      return NextResponse.json({ photos, videos });
+    }
     if (b.action === 'pexels') {
       if (!integ.pexels_key) return err('NO_PEXELS_KEY');
       const q = encodeURIComponent(clean(b.q, 80)); const H = { headers: { Authorization: integ.pexels_key }, cache: 'no-store' as const };
