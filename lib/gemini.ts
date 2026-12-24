@@ -10,9 +10,81 @@ export const IMAGE_MODELS = list(process.env.GEMINI_IMAGE_MODEL, ['gemini-3.1-fl
 const good: Record<string, string> = {}; // dernier modèle qui a marché, par famille
 
 // Erreur qui veut dire « ce modèle n'existe pas / plus pour vous » : on passe au suivant.
-export const gone = (status: number, msg: string) => status === 404 || /no longer available|not found|is not supported for|does not exist|deprecated|has been (retired|discontinued)|unknown model|not available for new users/i.test(msg);
+export const gone = (status: number, msg: string) => status === 404 || /no longer available|not found|is not supported for|does not exist|deprecated|has been (retired|discontinued)|unknown model|not available for new users|not a valid model|no endpoints found|no allowed providers/i.test(msg);
+
+// ---------------------------------------------------------------------------------------------
+// OpenRouter : même modèles Gemini, payés par crédits prépayés (aucune facture surprise).
+// Une clé qui commence par « sk-or- » passe par OpenRouter ; on traduit la requête et la réponse
+// pour que la veille et le Studio n'y voient aucune différence (texte, images, sources web citées).
+// ---------------------------------------------------------------------------------------------
+const OR_URL = process.env.OPENROUTER_BASE || 'https://openrouter.ai/api/v1/chat/completions';
+export const OR_TEXT_MODELS = list(process.env.OR_TEXT_MODEL, ['google/gemini-3.5-flash-lite', 'google/gemini-3.6-flash', 'google/gemini-2.5-flash-lite', 'google/gemini-2.5-flash']);
+export const OR_IMAGE_MODELS = list(process.env.OR_IMAGE_MODEL, ['google/gemini-3.1-flash-lite-image', 'google/gemini-3.1-flash-image-preview', 'google/gemini-2.5-flash-image']);
+export const isOpenRouter = (key: string) => /^sk-or-/.test(String(key || '').trim());
+
+export function toOpenRouter(kind: 'text' | 'image', body: any) {
+  const parts: any[] = body?.contents?.[0]?.parts || [];
+  const content = parts.map((p: any) => {
+    if (typeof p?.text === 'string') return { type: 'text', text: p.text };
+    const d = p?.inline_data || p?.inlineData;
+    if (d?.data) return { type: 'image_url', image_url: { url: 'data:' + (d.mime_type || d.mimeType || 'image/jpeg') + ';base64,' + d.data } };
+    return null;
+  }).filter(Boolean);
+  const req: any = { messages: [{ role: 'user', content }] };
+  const tools: any[] = body?.tools || [];
+  // Recherche web (équivalent de la recherche Google) : sources renvoyées comme « url_citation ».
+  if (tools.some((t) => t?.google_search || t?.googleSearch)) req.tools = [{ type: 'openrouter:web_search', parameters: { max_results: 8 } }];
+  const cfg = body?.generationConfig || {};
+  if (kind === 'image') { req.modalities = ['image', 'text']; if (cfg.imageConfig?.aspectRatio) req.image_config = { aspect_ratio: cfg.imageConfig.aspectRatio }; }
+  else if (cfg.responseMimeType === 'application/json' && !req.tools) req.response_format = { type: 'json_object' };
+  return req;
+}
+
+export function fromOpenRouter(j: any) {
+  const ch = j?.choices?.[0] || {}; const msg = ch.message || {};
+  const parts: any[] = [];
+  const text = typeof msg.content === 'string' ? msg.content : Array.isArray(msg.content) ? msg.content.map((c: any) => c?.text || '').join('') : '';
+  if (text) parts.push({ text });
+  for (const im of msg.images || []) {
+    const m = /^data:([^;]+);base64,([\s\S]+)$/.exec(String(im?.image_url?.url || im?.url || ''));
+    if (m) parts.push({ inlineData: { mimeType: m[1], data: m[2] } });
+  }
+  const chunks = (msg.annotations || []).filter((a: any) => a?.type === 'url_citation')
+    .map((a: any) => ({ web: { uri: String(a.url_citation?.url || a.url || ''), title: String(a.url_citation?.title || a.title || '') } }))
+    .filter((c: any) => /^https?:\/\//.test(c.web.uri));
+  return { candidates: [{ content: { parts }, finishReason: ch.finish_reason || ch.native_finish_reason, groundingMetadata: { groundingChunks: chunks } }] };
+}
+
+// Traduit les erreurs OpenRouter en messages que l'app reconnaît déjà (clé, crédit, quota, surcharge).
+export function openRouterError(status: number, j: any) {
+  const raw = String(j?.error?.message || j?.message || 'Erreur OpenRouter ' + status);
+  if (status === 401 || status === 403) return 'API key not valid (OpenRouter) : ' + raw;
+  if (status === 402) return 'Crédit OpenRouter épuisé : rechargez sur openrouter.ai/settings/credits (billing) : ' + raw;
+  if (status === 429) return 'Rate limit OpenRouter (too many requests) : ' + raw;
+  if (status >= 500 || status === 408) return 'OpenRouter unavailable (' + status + ') : ' + raw;
+  return raw;
+}
+
+async function openRouterCall(kind: 'text' | 'image', key: string, body: any, signal?: AbortSignal): Promise<{ json: any; model: string }> {
+  const models = kind === 'text' ? OR_TEXT_MODELS : OR_IMAGE_MODELS; const g = 'or-' + kind;
+  const order = good[g] ? [good[g], ...models.filter((m) => m !== good[g])] : models;
+  const req = toOpenRouter(kind, body);
+  let last = ''; let firstQuota = '';
+  for (const m of order) {
+    const r = await fetch(OR_URL, { method: 'POST', cache: 'no-store', signal, body: JSON.stringify({ ...req, model: m }),
+      headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + key.trim(), 'HTTP-Referer': 'https://zelvo-afrique.vercel.app', 'X-Title': 'Zelvo' } });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && !j?.error) { good[g] = m; return { json: fromOpenRouter(j), model: m }; }
+    const status = r.ok ? Number(j?.error?.code) || 500 : r.status;
+    last = openRouterError(status, j);
+    if (status === 429) { firstQuota = firstQuota || last; continue; }
+    if (!gone(status, last) && !(status === 400 && /model/i.test(last))) throw new Error(last); // clé, crédit… : remonté tel quel
+  }
+  throw new Error(firstQuota || last || 'Aucun modèle disponible sur OpenRouter');
+}
 
 export async function geminiCall(kind: 'text' | 'image', key: string, body: any, signal?: AbortSignal): Promise<{ json: any; model: string }> {
+  if (isOpenRouter(key)) return openRouterCall(kind, key, body, signal);
   const models = kind === 'text' ? TEXT_MODELS : IMAGE_MODELS;
   const order = good[kind] ? [good[kind], ...models.filter((m) => m !== good[kind])] : models;
   let last = ''; let firstQuota = '';

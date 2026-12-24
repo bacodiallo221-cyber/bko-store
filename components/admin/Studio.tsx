@@ -9,6 +9,8 @@ import { Sheet, copy, uploadFile } from './ui';
 type Prod = { id?: string; name: string; price: string; old: string; badge: string; notes: string; image: string; images?: string[] };
 const AI_STYLES: [string, string, string][] = [['promo', 'Promo choc', '4:5'], ['prestige', 'Prestige', '4:5'], ['lifestyle', 'Lifestyle (personne)', '4:5'], ['story', 'Story TikTok', '9:16'], ['scene', 'Mise en scène sans texte', '4:5'], ['packshot', 'Détourage fond blanc', '1:1']];
 const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini (bouton « Clés IA »).', NO_PEXELS_KEY: 'Ajoutez votre clé Pexels (bouton « Clés IA »).', BAD_IMAGE: 'Choisissez d’abord une photo du produit.', NO_IMAGE: 'L’IA n’a pas pu créer cette image. Réessayez ou changez de style.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NOT_CONNECTED: 'Ajoutez vos clés IA (bouton « Clés IA »).',
+  OR_KEY_INVALID: 'OpenRouter refuse votre clé. Recréez-la sur openrouter.ai/settings/keys et recollez-la (bouton « Clés IA »).',
+  OR_CREDIT: 'Votre crédit OpenRouter est épuisé. Rechargez sur openrouter.ai/settings/credits, puis réessayez.',
   GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey et recollez-la (bouton « Clés IA »).',
   GEMINI_QUOTA_MIN: 'Trop de demandes à Gemini en une minute (limite gratuite). Attendez 1 à 2 minutes puis réessayez.',
   GEMINI_NO_FREE: 'Votre compte Google gratuit n’a pas accès à cette fonction de Gemini (quota gratuit à 0). Activez la facturation sur aistudio.google.com → « Get API key » → « Set up billing ». Les premiers usages restent très peu chers.',
@@ -249,7 +251,7 @@ function Keys({ shop, toast, onClose }: any) {
       <p className="muted" style={{ marginTop: 0 }}>Les clés sont gardées dans votre base, visibles seulement par vous. Ne les envoyez jamais dans une discussion.</p>
       <div className="st-key"><b>1. Google Gemini</b> <small>affiches IA, fiches produits, idées de vidéo</small>
         <ol><li>Ouvrez <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> avec votre compte Google.</li><li>Touchez « Create API key », puis copiez la clé.</li><li>Collez-la ici. Gratuit pour les textes dans la limite de Google ; les images sont payantes (≈ 25 F l’une) : activez la facturation dans Google AI Studio.</li></ol>
-        <input className="input" type="password" placeholder="Coller la clé Gemini (AIza…)" value={g} onChange={(e) => setG(e.target.value)} /></div>
+        <input className="input" type="password" placeholder="Clé Gemini (AIza…) ou OpenRouter (sk-or-…)" value={g} onChange={(e) => setG(e.target.value)} /></div>
       <div className="st-key"><b>2. Pexels</b> <small>photos et vidéos HD libres de droits, gratuit</small>
         <ol><li>Créez un compte sur <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a>.</li><li>Touchez « Your API key » et copiez-la.</li></ol>
         <input className="input" type="password" placeholder="Coller la clé Pexels" value={x} onChange={(e) => setX(e.target.value)} /></div>

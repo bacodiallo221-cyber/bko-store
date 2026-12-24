@@ -57,6 +57,10 @@ export function phoneOk(raw: string | null | undefined, countryName: string) {
 export function aiCode(m: string) {
   const t = m.toLowerCase();
   if (m === 'AI_TIMEOUT') return 'AI_TIMEOUT';
+  if (t.includes('openrouter')) { // clé OpenRouter (sk-or-…) : messages propres à OpenRouter
+    if (/api key not valid/.test(t)) return 'OR_KEY_INVALID';
+    if (/crédit openrouter épuisé/.test(t)) return 'OR_CREDIT';
+  }
   if (/api key not valid|api_key_invalid|invalid api key|permission_denied|unauthenticated/.test(t)) return 'GEMINI_KEY_INVALID';
   if (/quota|resource_exhausted|rate limit|too many requests/.test(t)) {
     // « limit: 0 » = cette fonction n'est pas incluse dans l'offre gratuite de ce compte.

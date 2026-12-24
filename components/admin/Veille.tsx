@@ -21,6 +21,8 @@ const ALLC = ZONES.flatMap((z) => z.c.map((c) => ({ name: c[0], iso: c[1], jumia
 const CATS = ['Toutes', 'Maison et rangement', 'Cuisine', 'Beauté et soins', 'Bien-être et sport', 'Électronique et gadgets', 'Téléphone et accessoires', 'Auto et moto', 'Bébé et enfants', 'Mode et accessoires', 'Outils et bricolage', 'Bureau et école', 'Énergie solaire', 'Animaux'];
 const STATUS: [string, string, string][] = [['nouveau', 'Nouveau', 'mute'], ['suivi', 'Suivi', 'info'], ['go', 'Go', 'ok'], ['test', 'En test', 'vio'], ['gagnant', 'Gagnant', 'ok'], ['abandonne', 'Abandonné', 'bad']];
 const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.', NO_QUESTION: 'Écrivez une question un peu plus précise.',
+  OR_KEY_INVALID: 'OpenRouter refuse votre clé. Recréez-la sur openrouter.ai/settings/keys (« Create key ») et recollez-la ici.',
+  OR_CREDIT: 'Votre crédit OpenRouter est épuisé. Rechargez sur openrouter.ai/settings/credits (5 $ suffisent pour longtemps), puis réessayez.',
   GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey (« Create API key ») et recollez-la ici.',
   GEMINI_QUOTA_MIN: 'Trop de demandes à Gemini en une minute (limite gratuite). Attendez 1 à 2 minutes puis réessayez.',
   GEMINI_NO_FREE: 'Votre compte Google gratuit n’a pas accès à cette fonction de Gemini (quota gratuit à 0). Activez la facturation sur aistudio.google.com → « Get API key » → « Set up billing ». Les premiers usages restent très peu chers.',
@@ -680,9 +682,10 @@ function FwForm({ f, onClose, onSave }: { f: Fw; onClose: () => void; onSave: (f
 function KeySheet({ shop, toast, onClose, onSaved }: { shop: any; toast: (m: string) => void; onClose: () => void; onSaved: () => void }) {
   const [k, setK] = useState(''); const [busy, setBusy] = useState(false);
   async function save() { setBusy(true); const { error } = await sb().from('shop_integrations').upsert({ shop_id: shop.id, gemini_key: k.trim() }, { onConflict: 'shop_id' }); setBusy(false); if (error) return toast(errText(error)); toast('Clé enregistrée'); onSaved(); }
-  return <Sheet title="Clé Gemini" onClose={onClose}>
+  return <Sheet title="Clé IA (Gemini ou OpenRouter)" onClose={onClose}>
+    <p className="muted" style={{ margin: '0 0 8px' }}>Vous payez par OpenRouter ? Collez votre clé OpenRouter (elle commence par <b>sk-or-</b>) : Zelvo l’utilise automatiquement. Sinon, une clé Gemini :</p>
     <ol className="cf-steps"><li>Ouvrez <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> avec votre compte Google.</li><li>Cliquez « Create API key », puis copiez la clé.</li><li>Collez-la ici. Elle reste sur votre serveur et n’est jamais affichée sur la boutique.</li></ol>
-    <input className="vl-in" type="password" autoComplete="off" value={k} onChange={(e) => setK(e.target.value)} placeholder="Collez la clé ici" />
+    <input className="vl-in" type="password" autoComplete="off" value={k} onChange={(e) => setK(e.target.value)} placeholder="Clé Gemini (AIza…) ou OpenRouter (sk-or-…)" />
     <button type="button" className="vl-btn ink big" style={{ width: '100%', marginTop: 12 }} disabled={busy || k.trim().length < 20} onClick={save}>Enregistrer</button>
   </Sheet>;
 }
