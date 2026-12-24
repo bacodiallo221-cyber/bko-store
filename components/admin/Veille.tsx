@@ -100,32 +100,10 @@ const lvlInv = (v: string) => (/(forte)/i.test(v || '') ? 'ok' : /(moyen)/i.test
 const arr = (x: any) => (Array.isArray(x) ? x : []);
 const usd = (x: any) => (Number(x) ? Number(x).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $' : '—');
 
-// ---- Photos libres cherchées depuis le navigateur ----
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-function loads(url: string) { return new Promise<boolean>((res) => { const im = new Image(); const t = setTimeout(() => res(false), 6000); im.onload = () => { clearTimeout(t); res(im.naturalWidth >= 120); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = url; }); }
-async function commonsPics(q: string) {
-  try {
-    const r = await fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=500&gsrsearch=' + encodeURIComponent('filetype:bitmap ' + q));
-    const pages: any[] = Object.values((await r.json())?.query?.pages || {});
-    return pages.map((x) => x.imageinfo?.[0]).filter((i) => i && /image\/(jpeg|png|webp)/.test(i.mime || '') && i.thumburl).map((i) => ({ url: String(i.thumburl), by: 'Photo libre · Wikimedia', page: i.descriptionurl || null }));
-  } catch { return []; }
-}
-async function openversePics(q: string) {
-  try {
-    const r = await fetch('https://api.openverse.org/v1/images/?page_size=4&mature=false&q=' + encodeURIComponent(q));
-    return ((await r.json())?.results || []).filter((x: any) => x.thumbnail || x.url).map((x: any) => ({ url: String(x.thumbnail || x.url), by: 'Photo libre · Openverse', page: x.foreign_landing_url || null }));
-  } catch { return []; }
-}
-async function findPic(en: string, fr: string) {
-  const w = String(en || fr || '').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
-  const tries = Array.from(new Set([w.slice(0, 3).join(' '), w.slice(0, 2).join(' '), w.slice(-2).join(' ')])).filter(Boolean);
-  for (const q of tries) {
-    const c = [...(await openversePics(q)), ...(await commonsPics(q))];
-    for (const x of c.slice(0, 6)) if (await loads(x.url)) return x;
-    await wait(200);
-  }
-  return null;
-}
+// ---- Vraies photos du produit (recherche d'images sur le web), vérifiées dans le navigateur ----
+const FREE = /openverse|wikimedia|pexels|photo libre/i;
+function loads(url: string) { return new Promise<boolean>((res) => { if (!url) return res(false); const im = new Image(); im.referrerPolicy = 'no-referrer'; const t = setTimeout(() => res(false), 6000); im.onload = () => { clearTimeout(t); res(im.naturalWidth >= 150); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = url; }); }
+const picQuery = (it: Item) => String(it.data?.keywords_en || it.name || '').slice(0, 100);
 
 export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: string) => void; onGo: (t: string) => void }) {
   const [tab, setTab] = useState<'radar' | 'ask' | 'dossiers' | 'carnet'>('radar');
@@ -140,28 +118,36 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
 
   // Photos des fiches du radar : cherchées après coup (vraie photo sur les pages du produit, sinon banque d'images libre),
   // pour ne pas ralentir le radar. Une seule tentative par fiche.
-  const picAsked = useRef<Set<string>>(new Set()); const [picBusy, setPicBusy] = useState(false);
-  // Photos des fiches du radar : cherchées par votre navigateur (Wikimedia, Openverse : photos libres), vérifiées
-  // (l'image doit vraiment s'afficher), puis enregistrées dans la fiche. Pas de serveur au milieu : rien à bloquer.
-  const picDue = (d: any) => !d?.image && (!d?.pic_web || Date.now() - +new Date(d.pic_web) > 864e5);
+  const picAsked = useRef<Set<string>>(new Set()); const [picBusy, setPicBusy] = useState(false); const [picker, setPicker] = useState<Item | null>(null);
+  // Photo à chercher : pas de photo, ou une photo d'illustration d'une banque libre (à remplacer par la vraie).
+  const picDue = (d: any) => !d?.pic_real && (!d?.image || FREE.test(String(d.image.by || ''))) && (!d?.pic_try || Date.now() - +new Date(d.pic_try) > 864e5);
+  const savePic = useCallback(async (x: Item, cand: any) => {
+    const j: any = await api({ action: 'keep', shop: shop.id, item: x.id, cand });
+    setItems((l) => (l || []).map((y) => (y.id === x.id ? { ...y, data: j.data } : y)));
+    setOpen((o) => (o?.id === x.id ? { ...o, data: j.data } : o));
+    return j;
+  }, [shop.id]);
   const askPics = useCallback(async (list: Item[], force = false) => {
-    const todo = list.filter((x) => !x.data?.image && (force || (picDue(x.data) && !picAsked.current.has(x.id)))).slice(0, 12);
-    if (!todo.length) { if (force) toast('Toutes les fiches ont déjà une photo.'); return; }
-    todo.forEach((x) => picAsked.current.add(x.id)); setPicBusy(true);
-    let found = 0;
+    const todo = list.filter((x) => (force ? !x.data?.pic_real : picDue(x.data) && !picAsked.current.has(x.id))).slice(0, 10);
+    if (!todo.length) { if (force) toast('Toutes les fiches ont déjà leur vraie photo. Pour en changer, cliquez sur la photo.'); return; }
+    todo.forEach((x) => picAsked.current.add(x.id)); setPicBusy(true); let found = 0, apiErr = '';
     for (let i = 0; i < todo.length; i += 3) {
       await Promise.all(todo.slice(i, i + 3).map(async (x) => {
-        const img = await findPic(x.data?.keywords_en || x.name, x.name);
-        const data = { ...(x.data || {}), pic_web: new Date().toISOString(), ...(img ? { image: img } : {}) };
-        if (img) found++;
-        const { error } = await sb().from('veille_items').update({ data }).eq('id', x.id);
-        if (!error) setItems((l) => (l || []).map((y) => (y.id === x.id ? { ...y, data } : y)));
+        try {
+          const j: any = await api({ action: 'imgsearch', shop: shop.id, q: picQuery(x) });
+          let pick: any = null;
+          for (const c of (j.items || []).slice(0, 8)) { if (await loads(c.url)) { pick = c; break; } if (await loads(c.thumb)) { pick = { ...c, url: c.thumb }; break; } }
+          if (pick) { await savePic(x, pick); found++; return; }
+        } catch (e: any) { apiErr = e.message; }
+        const data = { ...(x.data || {}), pic_try: new Date().toISOString() };
+        await sb().from('veille_items').update({ data }).eq('id', x.id);
+        setItems((l) => (l || []).map((y) => (y.id === x.id ? { ...y, data } : y)));
       }));
     }
     setPicBusy(false);
-    if (force) toast(found ? found + ' photo' + (found > 1 ? 's' : '') + ' trouvée' + (found > 1 ? 's' : '') : 'Pas de photo libre trouvée : ajoutez la vôtre dans la fiche (bouton « Changer » sur la photo).');
-  }, [toast]);
-  useEffect(() => { if (!picBusy && items) askPics(items.filter((x) => x.kind === 'radar')); }, [items, picBusy, askPics]);
+    if (force) toast(found ? found + ' vraie' + (found > 1 ? 's' : '') + ' photo' + (found > 1 ? 's' : '') + ' ajoutée' + (found > 1 ? 's' : '') + '. Cliquez sur une photo pour en choisir une autre.' : apiErr || 'Pas de photo trouvée : cliquez sur la photo de la fiche pour chercher ou ajouter la vôtre.');
+  }, [toast, shop.id, savePic]);
+  useEffect(() => { if (!picBusy && items && hasKey) askPics(items.filter((x) => x.kind === 'radar')); }, [items, picBusy, askPics, hasKey]);
 
   const load = useCallback(async () => {
     const [{ data: it, error }, { data: fw }, { data: ig }] = await Promise.all([
@@ -257,7 +243,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
           <label className="vl-tg"><input type="checkbox" checked={calm} onChange={(e) => setCalm(e.target.checked)} /> Peu de concurrence au {country}</label>
           <label className="vl-tg"><input type="checkbox" checked={durable} onChange={(e) => setDurable(e.target.checked)} /> Durables seulement</label>
           <label className="vl-tg" title="10 pièces de test, transport compris, dans votre budget stock"><input type="checkbox" checked={inBudget} onChange={(e) => setInBudget(e.target.checked)} /> Dans mon budget</label>
-          {radar.some((i) => !i.data?.image) && <button type="button" className="vl-ln" disabled={picBusy} onClick={() => askPics(radar, true)}>{picBusy ? 'Recherche des photos…' : '📷 Chercher les photos manquantes (' + radar.filter((i) => !i.data?.image).length + ')'}</button>}
+          <button type="button" className="vl-ln" disabled={picBusy} onClick={() => askPics(radar, true)}>{picBusy ? 'Recherche des vraies photos…' : '📷 Chercher les vraies photos'}</button>
           <a className="vl-ln" href={L.cc} target="_blank" rel="noopener">TikTok Creative Center ↗</a>
           <a className="vl-ln" href={L.meta('livraison gratuite paiement à la livraison', C.iso)} target="_blank" rel="noopener">Pubs actives au {country} ↗</a>
         </div>}
@@ -268,7 +254,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
           <div className="vl-empty"><Ic n="radar" /><b>Le radar est vide pour {country}</b><span>Cliquez sur « Actualiser le radar » : deux recherches en même temps, l’une sur les réseaux et boutiques du monde entier, l’autre sur les réseaux et marketplaces africains. Les produits vus des deux côtés passent en tête.</span></div>
         ) : (
           <>{radar.length > 0 && <p className="vl-mute vl-count">{radar.filter((i) => radarVerdict(i.data || {}, i.score)[0] === 'go').length} à tester en premier · {radar.filter((i) => radarVerdict(i.data || {}, i.score)[0] === 'watch').length} à surveiller · {radar.filter((i) => radarVerdict(i.data || {}, i.score)[0] === 'no').length} à éviter. Le verdict suit une règle fixe : note, marge calculée, concurrence, durée du besoin.</p>}
-          <div className="vl-grid">{radar.map((it) => <RadarCard key={it.id} it={it} C={C} onSave={() => patch(it, { saved: !it.saved, status: it.saved ? 'nouveau' : 'suivi' })} onAnalyze={() => setAsk({ name: it.name, image: it.data?.image })} onLaunch={() => setLaunchIt(it)} onOpen={() => onGo('products')} />)}</div></>
+          <div className="vl-grid">{radar.map((it) => <RadarCard key={it.id} it={it} C={C} onSave={() => patch(it, { saved: !it.saved, status: it.saved ? 'nouveau' : 'suivi' })} onAnalyze={() => setAsk({ name: it.name, image: it.data?.image })} onLaunch={() => setLaunchIt(it)} onOpen={() => onGo('products')} onPhoto={() => setPicker(it)} onData={(data) => setItems((l) => (l || []).map((y) => (y.id === it.id ? { ...y, data } : y)))} shopId={shop.id} />)}</div></>
         )}
       </>}
 
@@ -277,6 +263,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
       {tab === 'carnet' && <Carnet shop={shop} toast={toast} list={fws} country={country} hasKey={!!hasKey} onKey={() => setKeySheet(true)} reload={load} />}
 
       {ask && <Analyze shop={shop} toast={toast} init={ask.name || ''} initImage={ask.image} country={country} zone={zoneObj.l} prefs={prefs} hasKey={!!hasKey} onKey={() => { setAsk(null); setKeySheet(true); }} onClose={() => setAsk(null)} onDone={(it) => { setAsk(null); setItems((l) => [it, ...(l || [])]); setOpen(it); }} />}
+      {picker && <PhotoPicker it={picker} shop={shop} toast={toast} onClose={() => setPicker(null)} onPick={async (c) => { try { await savePic(picker, c); setPicker(null); toast('Photo enregistrée'); } catch (e: any) { toast(e.message); } }} />}
       {launchIt && <LaunchSheet it={launchIt} d={launchIt.data || {}} shop={shop} prefs={prefs} toast={toast} onClose={() => setLaunchIt(null)} onDone={() => reloadItem(launchIt.id)} onGo={onGo} />}
       {keySheet && <KeySheet shop={shop} toast={toast} onClose={() => setKeySheet(false)} onSaved={() => { setKeySheet(false); setHasKey(true); }} />}
     </div>
@@ -298,21 +285,65 @@ function radarVerdict(d: any, score: number | null): ['go' | 'watch' | 'no', str
   return ['watch', 'À surveiller', minus.join(', ') || 'note moyenne'];
 }
 const CA = ['ML', 'SN', 'CI', 'BJ', 'TG', 'BF', 'CM', 'GN', 'NE', 'GA', 'CG', 'CD'];
-function LocalBox({ d, name, C }: { d: any; name: string; C: Cn }) {
-  const city = C.iso === 'ML' ? 'Bamako' : C.name;
-  const st = d.local === 'oui' ? ['ok', '📍 Trouvable sur place'] : d.local === 'non' ? ['warn', '✈️ Pas trouvé sur place : à importer'] : d.local_source ? ['info', '📍 Piste locale, à confirmer'] : ['mute', '❓ Disponibilité locale inconnue'];
+function LocalBox({ it, C, shopId, onData }: { it: Item; C: Cn; shopId: string; onData: (d: any) => void }) {
+  const d = it.data || {}; const name = it.name; const city = C.iso === 'ML' ? 'Bamako' : C.name; const lc = d.local_check;
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const status = lc?.status || d.local;
+  const st = status === 'oui' ? ['ok', '📍 Déjà vendu au ' + C.name] : status === 'non' ? ['warn', '✈️ Pas trouvé au ' + C.name + ' : à importer'] : status === 'incertain' ? ['info', '❓ Pistes trouvées, non confirmées'] : ['mute', '❓ Pas encore vérifié au ' + C.name];
+  async function check() {
+    setBusy(true); setErr('');
+    try { const j: any = await api({ action: 'local', shop: shopId, item: it.id }); onData(j.data); } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
   return <div className={'vl-local l-' + st[0]}>
-    <b>{st[1]}</b>{d.local_source && <span>{d.local_source}</span>}
-    <div className="vl-local-l"><span>Vérifier à {city} :</span>
+    <b>{st[1]}</b>
+    {lc?.summary ? <span>{lc.summary}</span> : !lc && d.local_source ? <span>Piste de la veille : {d.local_source}</span> : null}
+    {lc?.listings?.length > 0 && <ul className="vl-lst">{lc.listings.map((x: any, i: number) => <li key={i}>
+      <span className="w">{x.where}</span><span className="n">{[x.seller, x.city].filter(Boolean).join(' · ') || 'Annonce'}{x.date ? ' · ' + x.date : ''}</span>
+      {x.price_fcfa ? <b>{num(x.price_fcfa)} F</b> : null}
+      {x.url && <a href={x.url} target="_blank" rel="noopener">Voir ↗</a>}{(x.v === 'source' || x.v === 'ok') && <em>✓ lien vérifié</em>}</li>)}</ul>}
+    {lc?.import_note && status !== 'oui' && <span>{lc.import_note}</span>}
+    {err && <span className="t-bad" style={{ color: 'var(--bad)' }}>{err}</span>}
+    <div className="vl-local-l">
+      <button type="button" className="vl-btn sm ink" disabled={busy} onClick={check}>{busy ? <><i className="vl-spin" /> Recherche au {C.name}… (20 s)</> : lc ? '🔄 Revérifier' : '🔎 Vérifier si c’est vendu à ' + city}</button>
+      {lc?.at && <small>vérifié le {fullDate(lc.at)}</small>}
+    </div>
+    <div className="vl-local-l"><span>Voir vous-même :</span>
       <a href={'https://www.facebook.com/marketplace/' + (C.iso === 'ML' ? 'bamako/' : '') + 'search?query=' + enc(name)} target="_blank" rel="noopener">Marketplace</a>
       {CA.includes(C.iso) && <a href={'https://' + C.iso.toLowerCase() + '.coinafrique.com/search?keyword=' + enc(name)} target="_blank" rel="noopener">Coin Afrique</a>}
-      <a href={L.google('"' + name + '" ' + city + ' prix')} target="_blank" rel="noopener">Google</a>
-      <a href={'https://www.facebook.com/search/groups/?q=' + enc(name + ' ' + city)} target="_blank" rel="noopener">Groupes FB</a></div>
+      <a href={'https://www.facebook.com/search/posts/?q=' + enc(name + ' ' + city)} target="_blank" rel="noopener">Facebook</a>
+      <a href={'https://www.tiktok.com/search?q=' + enc(name + ' ' + city)} target="_blank" rel="noopener">TikTok</a></div>
   </div>;
+}
+// Choisir la vraie photo : propositions du web, Google Images, ou votre propre photo.
+function PhotoPicker({ it, shop, toast, onClose, onPick }: { it: Item; shop: any; toast: (m: string) => void; onClose: () => void; onPick: (c: any) => void }) {
+  const [q, setQ] = useState(picQuery(it)); const [list, setList] = useState<any[] | null>(null); const [busy, setBusy] = useState(false); const [up, setUp] = useState(false);
+  const search = useCallback(async (qq: string) => {
+    setBusy(true); setList(null);
+    try { const j: any = await api({ action: 'imgsearch', shop: shop.id, q: qq }); setList(j.items || []); } catch (e: any) { toast(e.message); setList([]); }
+    setBusy(false);
+  }, [shop.id, toast]);
+  useEffect(() => { search(picQuery(it)); }, [it, search]);
+  async function own(f?: File) {
+    if (!f) return; if (f.size > 5_000_000) return toast('Photo trop lourde (5 Mo max).');
+    setUp(true); try { const url = await uploadFile(sb(), shop.id, f, 'veille'); onPick({ url, by: 'Votre photo', page: null }); } catch (e: any) { toast(errText(e)); } setUp(false);
+  }
+  return <Sheet title="📷 Choisir la vraie photo" onClose={onClose} wide>
+    <form className="vl-paste" onSubmit={(e) => { e.preventDefault(); search(q); }}><input className="vl-in" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Recherche" /><button type="submit" className="vl-btn ink" disabled={busy}>Chercher</button></form>
+    <p className="vl-mute">Touchez la photo qui montre exactement le produit. Astuce : en anglais, on trouve plus de photos (ex. « neck fan portable »).</p>
+    {list === null ? <div className="vl-picgrid">{Array.from({ length: 8 }).map((_, i) => <span key={i} className="cp-skel" style={{ aspectRatio: '1' }} />)}</div>
+      : list.length ? <div className="vl-picgrid">{list.map((c, i) => <button key={i} type="button" onClick={() => onPick(c)} title={c.by}><img src={c.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = 'none'; }} /><small>{c.by}</small></button>)}</div>
+      : <p className="vl-note">Aucune photo trouvée avec cette recherche. Essayez d’autres mots, ou utilisez Google Images puis enregistrez la photo et ajoutez-la ci-dessous.</p>}
+    <div className="ls-acts" style={{ marginTop: 12 }}>
+      <a className="vl-btn ghost" href={'https://www.google.com/search?tbm=isch&q=' + enc(q)} target="_blank" rel="noopener">Google Images ↗</a>
+      <a className="vl-btn ghost" href={'https://www.alibaba.com/trade/search?SearchText=' + enc(q)} target="_blank" rel="noopener">Alibaba ↗</a>
+      <label className="vl-btn lime" style={{ cursor: 'pointer' }}>{up ? 'Envoi…' : '📷 Ma propre photo'}<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { own(e.target.files?.[0]); e.target.value = ''; }} /></label>
+    </div>
+  </Sheet>;
 }
 const unitCost = (d: any, usd: number, air: number) => d.calc ? (d.calc.buy || 0) + (d.calc.ship || 0) : Number(d.buy_usd) ? Number(d.buy_usd) * usd + (Number(d.weight_kg) || 0.3) * air : 0;
 
-function RadarCard({ it, C, onSave, onAnalyze, onLaunch, onOpen }: { it: Item; C: Cn; onSave: () => void; onAnalyze: () => void; onLaunch: () => void; onOpen: () => void }) {
+function RadarCard({ it, C, onSave, onAnalyze, onLaunch, onOpen, onPhoto, onData, shopId }: { it: Item; C: Cn; onSave: () => void; onAnalyze: () => void; onLaunch: () => void; onOpen: () => void; onPhoto: () => void; onData: (d: any) => void; shopId: string }) {
   const d = it.data || {}; const q = d.keywords_en || it.name; const seen = arr(d.seen_on); const v = radarVerdict(d, it.score);
   return (
     <article className={'vl-card' + (d.cross ? ' vl-cross' : '')}>
@@ -320,13 +351,13 @@ function RadarCard({ it, C, onSave, onAnalyze, onLaunch, onOpen }: { it: Item; C
       <div className="vl-ch"><span className="vl-cat">{d.category || 'Produit'}</span>{d.trend === 'hausse' ? <span className="vl-pill ok">↑ En hausse</span> : d.trend === 'baisse' ? <span className="vl-pill bad">↓ En baisse</span> : <span className="vl-pill mute">Stable</span>}
         <button type="button" className={'vl-star' + (it.saved ? ' on' : '')} onClick={onSave} aria-pressed={it.saved} aria-label={it.saved ? 'Ne plus suivre' : 'Suivre ce produit'}><Ic n="star" /></button></div>
       {d.cross ? <span className="vl-lens lx">🌍 Signal croisé : buzz mondial et ventes en Afrique</span> : arr(d.lenses)[0] === 'afrique' ? <span className="vl-lens la">Vu en Afrique</span> : arr(d.lenses)[0] === 'monde' ? <span className="vl-lens lw">Tendance mondiale</span> : null}
-      <div className="vl-ct"><Thumb img={d.image} name={it.name} cat={d.category} size={60} /><div className="tt"><h3>{it.name}</h3><span className={'vl-sat t-' + lvl(d.saturation)}>Concurrence {d.saturation || '—'} au {it.country}</span></div><Ring v={it.score} size={50} /></div>
+      <div className="vl-ct"><button type="button" className="vl-phbtn" onClick={onPhoto} title="Choisir la photo" aria-label="Choisir la photo"><Thumb img={d.image} name={it.name} cat={d.category} size={60} /><i>{d.image ? 'Changer' : '+ Photo'}</i></button><div className="tt"><h3>{it.name}</h3><span className={'vl-sat t-' + lvl(d.saturation)}>Concurrence {d.saturation || '—'} au {it.country}</span></div><Ring v={it.score} size={50} /></div>
       <p className="vl-why">{d.why}</p>
       {(d.lasting || d.offer) && <div className="vl-win">
         {d.lasting && LASTING[d.lasting] && <span className={'vl-pill ' + LASTING[d.lasting][1]} title={d.lasting_why || ''}>{LASTING[d.lasting][0]}</span>}
         {d.offer && <p><b>Offre :</b> {d.offer}</p>}
       </div>}
-      <LocalBox d={d} name={it.name} C={C} />
+      <LocalBox it={it} C={C} shopId={shopId} onData={onData} />
       <div className="vl-kv">
         <div><span>Achat</span><b>{usd(d.buy_usd)}</b></div>
         <div><span>Vente conseillée</span><b>{d.sell_fcfa ? num(d.sell_fcfa) + ' F' : '—'}</b></div>
@@ -853,7 +884,7 @@ function Thumb({ img, name, cat, size }: { img?: any; name: string; cat?: string
   const [bad, setBad] = useState(false);
   const url = img?.url && !bad ? img.url : null;
   const path = (CAT_IC.find(([r]) => r.test(cat || '')) || [null, 'M6 8h12l-1 12H7zM9 8V6a3 3 0 0 1 6 0v2'])[1];
-  return <span className={'vl-thumb' + (url ? ' img' : '')} style={{ width: size, height: size }} aria-hidden="true">{url ? <img src={url} alt="" loading="lazy" onError={() => setBad(true)} /> : <svg viewBox="0 0 24 24" width={size * 0.42} height={size * 0.42} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>}</span>;
+  return <span className={'vl-thumb' + (url ? ' img' : '')} style={{ width: size, height: size }} aria-hidden="true">{url ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : <svg viewBox="0 0 24 24" width={size * 0.42} height={size * 0.42} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={path} /></svg>}</span>;
 }
 function Fact({ k, v }: { k: string; v: any }) { return v ? <div className="vl-fact"><span>{k}</span><p>{v}</p></div> : null; }
 function Ring({ v, size }: { v: number | null; size: number }) {

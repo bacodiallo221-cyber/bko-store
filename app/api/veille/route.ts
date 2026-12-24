@@ -99,6 +99,33 @@ async function picFor(p: any, pk: string | null, db?: any, shop?: string, id?: s
   for (const c of cands.slice(0, 8)) { if (left() < 5000) break; const k = await keepImg(db, shop, id, c); if (k) return k; }
   return null;
 }
+// ---- Vraies photos du produit : recherche d'images Bing, puis DuckDuckGo (photos des boutiques en ligne) ----
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+const decodeHtml = (t: string) => t.replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+async function bingImages(q: string) {
+  try {
+    const r = await fetch('https://www.bing.com/images/search?form=HDRSC2&first=1&setlang=fr&q=' + encodeURIComponent(q), { headers: { 'user-agent': UA, 'accept-language': 'fr-FR,fr;q=0.9,en;q=0.8', accept: 'text/html' }, cache: 'no-store', signal: AbortSignal.timeout(7000) });
+    const h = await r.text(); const out: { url: string; thumb: string; page: string | null; by: string }[] = [];
+    const re = /class="iusc"[^>]*?\sm="([^"]+)"/g; let m: RegExpExecArray | null;
+    while ((m = re.exec(h)) && out.length < 12) {
+      try { const j = JSON.parse(decodeHtml(m[1])); if (/^https?:\/\//.test(j.murl || '') && /^https?:\/\//.test(j.turl || '')) out.push({ url: String(j.murl).replace(/^http:/, 'https:'), thumb: String(j.turl).replace(/^http:/, 'https:'), page: j.purl || null, by: (() => { try { return new URL(j.purl || j.murl).hostname.replace(/^www\./, ''); } catch { return 'web'; } })() }); } catch { /* entrée illisible */ }
+    }
+    return out;
+  } catch { return []; }
+}
+async function ddgImages(q: string) {
+  try {
+    const h = await (await fetch('https://duckduckgo.com/?ia=images&iax=images&q=' + encodeURIComponent(q), { headers: { 'user-agent': UA }, cache: 'no-store', signal: AbortSignal.timeout(6000) })).text();
+    const vqd = /vqd=["']?([\d-]+)/.exec(h)?.[1]; if (!vqd) return [];
+    const r = await fetch('https://duckduckgo.com/i.js?l=fr-fr&o=json&f=,,,,,&p=1&q=' + encodeURIComponent(q) + '&vqd=' + vqd, { headers: { 'user-agent': UA, referer: 'https://duckduckgo.com/', accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(6000) });
+    return ((await r.json())?.results || []).slice(0, 12).filter((x: any) => /^https:\/\//.test(x.image || '') && /^https:\/\//.test(x.thumbnail || ''))
+      .map((x: any) => ({ url: String(x.image), thumb: String(x.thumbnail), page: x.url || null, by: x.source || (() => { try { return new URL(x.url).hostname.replace(/^www\./, ''); } catch { return 'web'; } })() }));
+  } catch { return []; }
+}
+async function realImages(q: string) {
+  const a = await bingImages(q); if (a.length >= 4) return a;
+  const b = await ddgImages(q); return [...a, ...b].slice(0, 12);
+}
 function parseJSON(t: string) {
   const s = t.replace(/```(?:json)?/gi, '');
   const a = s.indexOf('{'), b = s.lastIndexOf('}');
@@ -142,6 +169,47 @@ export async function POST(req: Request) {
   if (!integ.gemini_key) return err('NO_GEMINI_KEY');
   const key = integ.gemini_key; const pk = (integ as any).pexels_key || null;
   try {
+    // ---------- Vraies photos : propositions (le navigateur garde la première qui s'affiche, ou le vendeur choisit) ----------
+    if (b.action === 'imgsearch') {
+      const q = clean(b.q, 120); if (!q) return NextResponse.json({ items: [] });
+      return NextResponse.json({ items: await realImages(q) });
+    }
+    // Copie la photo choisie dans le stockage de la boutique (sinon on garde le lien tel quel).
+    if (b.action === 'keep') {
+      const id = String(b.item || ''); const c = b.cand || {};
+      const { data: it } = await db.from('veille_items').select('id,data').eq('id', id).eq('shop_id', shop).maybeSingle();
+      if (!it) return err('NOT_FOUND', 404);
+      const by = clean(c.by, 60) || 'web'; const page = /^https:\/\//.test(String(c.page || '')) ? clean(c.page, 500) : null;
+      let image: any = null;
+      for (const u of [c.url, c.thumb]) { if (typeof u !== 'string' || !/^https:\/\//.test(u)) continue; image = await keepImg(db, shop, id, { url: u, by, page }); if (image) break; }
+      if (!image) image = { url: /^https:\/\//.test(String(c.thumb || '')) ? String(c.thumb) : String(c.url || ''), by, page };
+      if (!/^https:\/\//.test(image.url)) return err('BAD_URL');
+      const data = { ...(it.data || {}), image, pic_real: new Date().toISOString() };
+      await db.from('veille_items').update({ data }).eq('id', id).eq('shop_id', shop);
+      return NextResponse.json({ image, data });
+    }
+    // ---------- Disponible sur place ? Recherche web ciblée sur le pays, liens vérifiés ----------
+    if (b.action === 'local') {
+      const { data: it } = await db.from('veille_items').select('id,name,country,data').eq('id', String(b.item || '')).eq('shop_id', shop).maybeSingle();
+      if (!it) return err('NOT_FOUND', 404);
+      const country = clean(it.country, 40) || 'Mali'; const city = country === 'Mali' ? 'Bamako' : clean(b.city, 40) || country;
+      const prompt = `Produit : « ${clean(it.name, 120)} » (mots-clés anglais : ${clean(it.data?.keywords_en, 120) || '—'}).
+Cherche sur le web s'il est DÉJÀ vendu ou disponible au ${country}, surtout à ${city} : annonces Coin Afrique, Facebook Marketplace, pages et groupes Facebook de vente du pays, comptes TikTok et Instagram de vendeurs locaux, boutiques et grossistes de ${city} (marchés, quincailleries, magasins), Jumia ou autres sites qui livrent au ${country}.
+Donne seulement ce que tu as vraiment trouvé, avec le lien exact de l'annonce ou de la page. N'invente aucun vendeur, aucun numéro, aucun prix.
+JSON attendu : {"status":"oui|non|incertain" (oui = au moins une vraie annonce ou boutique trouvée dans le pays),"summary":"1 à 2 phrases : où on le trouve, à quel prix, et ce que ça veut dire pour un vendeur (concurrence, prix à battre)","listings":[jusqu'à 6 objets {"where":"Coin Afrique|Facebook|TikTok|Instagram|Boutique|Grossiste|Jumia|Autre","seller":"nom affiché ou null","city":"ville","price_fcfa":nombre ou null,"url":"lien exact","date":"date de l'annonce si visible ou null"}],"import_note":"si pas trouvé sur place : d'où l'importer (Chine, Dubaï, Lagos…) en 1 phrase"}
+${RULES}`;
+      const r = await ask(key, prompt, { search: true });
+      const L0 = (Array.isArray(r.data?.listings) ? r.data.listings : []).slice(0, 6).map((x: any) => ({ where: clean(x?.where, 30), seller: clean(x?.seller, 80) || null, city: clean(x?.city, 40) || null, price_fcfa: int(x?.price_fcfa, 1, 1e8), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 500) : null, date: clean(x?.date, 30) || null }));
+      const st = await checkLinks(L0.map((x: any) => x.url), r.sources);
+      const listings = L0.map((x: any) => ({ ...x, v: x.url ? st[x.url] || 'non vérifié' : null })).filter((x: any) => !x.url || x.v !== 'mort');
+      const okCount = listings.filter((x: any) => x.v === 'source' || x.v === 'ok').length;
+      const status = okCount > 0 ? 'oui' : r.data?.status === 'non' ? 'non' : listings.length ? 'incertain' : 'non';
+      const check = { status, summary: clean(r.data?.summary, 400), import_note: clean(r.data?.import_note, 240), listings, city, at: new Date().toISOString(), verified: okCount };
+      const { data: cur } = await db.from('veille_items').select('data').eq('id', it.id).maybeSingle();
+      const data = { ...(cur?.data || it.data || {}), local_check: check, local: status === 'oui' ? 'oui' : status === 'non' ? 'non' : (it.data?.local || 'inconnu') };
+      await db.from('veille_items').update({ data }).eq('id', it.id).eq('shop_id', shop);
+      return NextResponse.json({ check, data });
+    }
     // ---------- Photos des fiches du radar (après coup, sans IA) ----------
     if (b.action === 'pics') {
       // 3 essais par fiche au maximum, espacés de 10 minutes ; « force » relance une fiche à la demande.
