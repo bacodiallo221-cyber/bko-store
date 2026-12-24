@@ -39,14 +39,37 @@ async function pexels(pk: string | null, q: string) {
   } catch { return null; }
 }
 // Image principale d'une page produit (balise og:image), si le site la laisse lire.
-async function ogImage(link: string) {
+async function ogImage(link: string, ms = 5000) {
   if (!/^https:\/\//.test(link)) return null;
   try {
-    const r = await fetch(link, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZelvoBot/1.0)', accept: 'text/html' }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(5000) });
+    const r = await fetch(link, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZelvoBot/1.0)', accept: 'text/html' }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(ms) });
     const h = (await r.text()).slice(0, 300000);
     const m = /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i.exec(h) || /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i.exec(h);
-    const u = m?.[1]?.replace(/&amp;/g, '&'); return u && /^https:\/\//.test(u) ? { url: u, by: new URL(link).hostname.replace(/^www\./, ''), page: link } : null;
+    const u = m?.[1]?.replace(/&amp;/g, '&');
+    // Logo ou image par défaut du site : ce n'est pas une photo du produit.
+    if (!u || !/^https:\/\//.test(u) || /logo|favicon|sprite|placeholder|default[-_]?(og|share|image)|og[-_]default|share[-_]image/i.test(u)) return null;
+    return { url: u, by: new URL(link).hostname.replace(/^www\./, ''), page: link };
   } catch { return null; }
+}
+// Banque d'images libres Openverse (sans clé) : dernier recours quand aucune page ne donne de photo.
+async function openverse(q: string) {
+  const k = String(q || '').split(/\s+/).slice(0, 4).join(' '); if (!k) return null;
+  try {
+    const r = await fetch('https://api.openverse.org/v1/images/?page_size=1&mature=false&license_type=commercial&q=' + encodeURIComponent(k), { headers: { accept: 'application/json', 'user-agent': 'Zelvo/1.0 (zelvo-afrique.vercel.app)' }, cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    const x = (await r.json())?.results?.[0];
+    const u = x?.thumbnail || x?.url;
+    return u && /^https:\/\//.test(u) ? { url: String(u), by: 'Openverse · ' + clean(x.creator || x.source || 'libre', 40), page: /^https:\/\//.test(x.foreign_landing_url || '') ? String(x.foreign_landing_url) : null } : null;
+  } catch { return null; }
+}
+// Photo d'une fiche du radar : la vraie photo du produit sur une page où il a été vu, sinon Pexels, sinon Openverse.
+async function picFor(p: any, pk: string | null) {
+  const links = (p.seen_on || []).filter((x: any) => x.url && (x.v === 'source' || x.v === 'ok')).concat((p.seen_on || []).filter((x: any) => x.url && x.v !== 'source' && x.v !== 'ok')).map((x: any) => String(x.url)).slice(0, 3);
+  if (links.length && left() > 9000) {
+    const got = await Promise.all(links.map((u: string) => ogImage(u, 3500)));
+    const hit = got.find(Boolean); if (hit) return hit;
+  }
+  if (left() < 6000) return null;
+  return (await pexels(pk, p.keywords_en || p.name)) || (await openverse(p.keywords_en || p.name));
 }
 function parseJSON(t: string) {
   const s = t.replace(/```(?:json)?/gi, '');
@@ -141,10 +164,11 @@ ${SHAPE} ${RULES}`;
       list.forEach((p) => { p.signals = p.seen_on.slice(0, 3).map((s: any) => s.platform + ' : ' + s.proof); p.cross = p.lenses.length > 1; });
       list.sort((a, c) => c.score - a.score);
       const allSrc = [...(okRes[0]?.sources || []), ...(okRes[1]?.sources || [])];
-      const [pics, st] = await Promise.all([Promise.all(list.map((p: any) => pexels(pk, p.keywords_en || p.name))), checkLinks(list.flatMap((p: any) => p.seen_on.map((x: any) => x.url)), allSrc)]);
+      const st = await checkLinks(list.flatMap((p: any) => p.seen_on.map((x: any) => x.url)), allSrc);
+      list.forEach((p: any) => { p.seen_on = stamp(p.seen_on, st); });
+      const pics = await Promise.all(list.slice(0, 16).map((p: any) => picFor(p, pk)));
       list.forEach((p: any, i: number) => {
-        if (pics[i]) p.image = pics[i];
-        p.seen_on = stamp(p.seen_on, st); p.proofs_ok = proofsOk(p.seen_on); p.reliability = reliab(p.proofs_ok);
+        if (pics[i]) p.image = pics[i]; p.proofs_ok = proofsOk(p.seen_on); p.reliability = reliab(p.proofs_ok);
         p.signals = p.seen_on.slice(0, 3).map((s: any) => s.platform + ' : ' + s.proof);
         const m = margin(p, b); if (m) { p.calc = m; p.margin_ai = p.margin_fcfa; p.margin_fcfa = m.margin; }
       });
@@ -232,7 +256,7 @@ JSON attendu :
 ${RULES}`;
       const [a, c] = await Promise.all([ask(key, p1, { url: !!link, image: photo }), ask(key, p2, { url: !!link, image: photo })]);
       const up = /^https:\/\//.test(String(b.image_url || '')) ? { url: clean(b.image_url, 500), by: clean(b.image_by, 60) || 'Votre photo', page: null } : null;
-      const image = up || (link ? await ogImage(link) : null) || await pexels(pk, c.data?.product?.keywords_en || name);
+      const image = up || (link ? await ogImage(link) : null) || await pexels(pk, c.data?.product?.keywords_en || name) || await openverse(c.data?.product?.keywords_en || name);
       // Vérification des liens : preuves, fournisseurs. Un lien mort est retiré.
       const sup = Array.isArray(c.data?.suppliers) ? c.data.suppliers : [];
       const seen = Array.isArray(a.data?.seen_on) ? a.data.seen_on.slice(0, 8).map((x: any) => ({ platform: clean(x?.platform, 30), proof: clean(x?.proof, 160), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform) : [];

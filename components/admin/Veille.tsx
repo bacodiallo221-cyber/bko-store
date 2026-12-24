@@ -79,7 +79,7 @@ function everywhere(q: string, fr: string, C: Cn, zh?: string): [string, [string
   return [['Afrique', africa], ['Réseaux sociaux', social], ['Boutiques du monde', shops], ['Fournisseurs', sup]];
 }
 // Une preuve, avec son état de vérification (fait côté serveur avant l'affichage).
-const VMARK: Record<string, [string, string]> = { source: ['✓ cité par Google', 'ok'], ok: ['✓ lien vérifié', 'ok'], 'non vérifié': ['non vérifié', 'mute'], 'sans lien': ['sans lien', 'mute'] };
+const VMARK: Record<string, [string, string]> = { source: ['✓ source vérifiée', 'ok'], ok: ['✓ lien vérifié', 'ok'], 'non vérifié': ['non vérifié', 'mute'], 'sans lien': ['sans lien', 'mute'] };
 function Proofs({ list, big, k = 'proof' }: { list: any[]; big?: boolean; k?: string }) {
   return <ul className={'vl-seen' + (big ? ' big' : '')}>{list.map((x: any, i: number) => { const m = x.v ? VMARK[x.v] : null; const body = <><b>{x.platform}</b><span>{x[k]}</span>{m && <em className={'vl-v ' + m[1]}>{m[0]}</em>}</>;
     return <li key={i}>{x.url ? <a href={x.url} target="_blank" rel="noopener">{body} ↗</a> : body}</li>; })}</ul>;
@@ -326,7 +326,7 @@ function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo,
   async function draft() {
     setBusy(true);
     const desc = [d.summary, d.market?.why, ...arr(d.improvements).slice(0, 5).map((x: string) => '✓ ' + x)].filter(Boolean).join('\n\n').trim();
-    const { error } = await sb().from('products').insert({ shop_id: shop.id, name: String(d.name || it.name).slice(0, 80), description: desc || it.name, price: Number(d.offer?.price_fcfa || d.sell_fcfa) || 1000, compare_price: Number(d.offer?.old_price_fcfa) || null, stock: 0, options: arr(s.product?.variants).slice(0, 6).length ? arr(s.product?.variants).slice(0, 6).map((v: any) => String(v).slice(0, 40)) : ['Standard'], images: d.image?.url && !/pexels/i.test(d.image.by || '') ? [d.image.url] : [], active: false });
+    const { error } = await sb().from('products').insert({ shop_id: shop.id, name: String(d.name || it.name).slice(0, 80), description: desc || it.name, price: Number(d.offer?.price_fcfa || d.sell_fcfa) || 1000, compare_price: Number(d.offer?.old_price_fcfa) || null, stock: 0, options: arr(s.product?.variants).slice(0, 6).length ? arr(s.product?.variants).slice(0, 6).map((v: any) => String(v).slice(0, 40)) : ['Standard'], images: d.image?.url && !/pexels|openverse/i.test(d.image.by || '') ? [d.image.url] : [], active: false });
     setBusy(false);
     if (error) return toast(errText(error));
     onPatch({ status: it.status === 'nouveau' || it.status === 'suivi' || it.status === 'go' ? 'test' : it.status }); toast('Produit créé en brouillon dans « Produits » : ajoutez les photos puis mettez-le en ligne');
