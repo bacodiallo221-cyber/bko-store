@@ -61,15 +61,43 @@ async function openverse(q: string) {
     return u && /^https:\/\//.test(u) ? { url: String(u), by: 'Openverse · ' + clean(x.creator || x.source || 'libre', 40), page: /^https:\/\//.test(x.foreign_landing_url || '') ? String(x.foreign_landing_url) : null } : null;
   } catch { return null; }
 }
-// Photo d'une fiche du radar : la vraie photo du produit sur une page où il a été vu, sinon Pexels, sinon Openverse.
-async function picFor(p: any, pk: string | null) {
-  const links = (p.seen_on || []).filter((x: any) => x.url && (x.v === 'source' || x.v === 'ok')).concat((p.seen_on || []).filter((x: any) => x.url && x.v !== 'source' && x.v !== 'ok')).map((x: any) => String(x.url)).slice(0, 4);
-  if (links.length && left() > 9000) {
-    const got = await Promise.all(links.map((u: string) => ogImage(u, 3500)));
-    const hit = got.find(Boolean); if (hit) return hit;
+// Wikimedia Commons (sans clé) : photos libres, dernier recours.
+async function commons(q: string) {
+  const k = String(q || '').split(/\s+/).slice(0, 3).join(' '); if (!k) return [];
+  try {
+    const r = await fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=600&gsrsearch=' + encodeURIComponent('filetype:bitmap ' + k), { headers: { 'user-agent': 'Zelvo/1.0 (zelvo-afrique.vercel.app)' }, cache: 'no-store', signal: AbortSignal.timeout(4000) });
+    const pages: any[] = Object.values((await r.json())?.query?.pages || {});
+    return pages.map((x: any) => x.imageinfo?.[0]).filter((i: any) => i && /image\/(jpeg|png|webp)/.test(i.mime || '') && /^https:\/\//.test(i.thumburl || ''))
+      .map((i: any) => ({ url: String(i.thumburl), by: 'Wikimedia Commons', page: String(i.descriptionurl || '') || null }));
+  } catch { return []; }
+}
+// Copie la photo dans le stockage de la boutique : elle s'affiche toujours (pas de lien qui expire ni de site qui bloque).
+async function keepImg(db: any, shop: string, id: string, c: { url: string; by: string; page: string | null }) {
+  try {
+    const res = await fetch(c.url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZelvoBot/1.0; +https://zelvo-afrique.vercel.app)', accept: 'image/avif,image/webp,image/jpeg,image/png,image/*' }, cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(5000) });
+    const ct = (res.headers.get('content-type') || '').split(';')[0].trim(); if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(ct)) return null;
+    const buf = new Uint8Array(await res.arrayBuffer()); if (buf.length < 4000 || buf.length > 4_000_000) return null;
+    const path = shop + '/veille/pics/' + id + '-' + Date.now() + '.' + (ct === 'image/png' ? 'png' : ct === 'image/webp' ? 'webp' : 'jpg');
+    const { error } = await db.storage.from('produits').upload(path, buf, { contentType: ct, upsert: false }); if (error) return null;
+    return { url: db.storage.from('produits').getPublicUrl(path).data.publicUrl as string, by: c.by, page: c.page, src: c.url };
+  } catch { return null; }
+}
+// Photo d'une fiche du radar : la vraie photo du produit sur une page où il a été vu (og:image), sinon banques libres
+// (Pexels si clé, Openverse, Wikimedia). Chaque candidate est téléchargée et copiée ; la première qui marche gagne.
+async function picFor(p: any, pk: string | null, db?: any, shop?: string, id?: string) {
+  const links = (p.seen_on || []).filter((x: any) => x.url && (x.v === 'source' || x.v === 'ok')).concat((p.seen_on || []).filter((x: any) => x.url && x.v !== 'source' && x.v !== 'ok')).map((x: any) => String(x.url)).slice(0, 5);
+  const q = p.keywords_en || p.name;
+  const cands: any[] = [];
+  if (links.length && left() > 12000) (await Promise.all(links.map((u: string) => ogImage(u, 3500)))).forEach((x) => x && cands.push(x));
+  if (left() > 9000) {
+    // Recherche courte d'abord élargie : « neck fan rechargeable mini » → aussi « neck fan ».
+    const q2 = String(q || '').split(/\s+/).slice(0, 2).join(' ');
+    const [px, ov, cm, ov2, cm2] = await Promise.all([pexels(pk, q), openverse(q), commons(q), q2 && q2 !== q ? openverse(q2) : null, q2 && q2 !== q ? commons(q2) : []]);
+    [px, ov, ...cm, ov2, ...(cm2 || [])].forEach((x: any) => x && !cands.some((c) => c.url === x.url) && cands.push(x));
   }
-  if (left() < 6000) return null;
-  return (await pexels(pk, p.keywords_en || p.name)) || (await openverse(p.keywords_en || p.name));
+  if (!db || !shop || !id) return cands[0] || null;
+  for (const c of cands.slice(0, 8)) { if (left() < 5000) break; const k = await keepImg(db, shop, id, c); if (k) return k; }
+  return null;
 }
 function parseJSON(t: string) {
   const s = t.replace(/```(?:json)?/gi, '');
@@ -116,15 +144,18 @@ export async function POST(req: Request) {
   try {
     // ---------- Photos des fiches du radar (après coup, sans IA) ----------
     if (b.action === 'pics') {
-      const ids = (Array.isArray(b.ids) ? b.ids : []).filter((x: any) => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)).slice(0, 16);
+      // 3 essais par fiche au maximum, espacés de 10 minutes ; « force » relance une fiche à la demande.
+      const ids = (Array.isArray(b.ids) ? b.ids : []).filter((x: any) => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)).slice(0, 12);
       if (!ids.length) return NextResponse.json({ items: [] });
       const { data: rows } = await db.from('veille_items').select('id,name,data').eq('shop_id', shop).in('id', ids);
-      const todo = (rows || []).filter((r: any) => !r.data?.image && !r.data?.pic_tried);
-      const pics = await Promise.all(todo.map((r: any) => picFor({ ...(r.data || {}), name: r.name }, pk)));
+      const due = (d: any) => b.force || ((d?.pic_tries || 0) < 3 && (!d?.pic_at || Date.now() - +new Date(d.pic_at) > 600000));
+      const todo = (rows || []).filter((r: any) => (!r.data?.image || b.force) && due(r.data));
+      const pics = await Promise.all(todo.map((r: any) => picFor({ ...(r.data || {}), name: r.name }, pk, db, shop, r.id)));
       const out = await Promise.all(todo.map(async (r: any, i: number) => {
-        const data = { ...(r.data || {}), pic_tried: true, ...(pics[i] ? { image: pics[i] } : {}) };
+        const d0 = r.data || {}; const { pic_tried, ...rest } = d0;
+        const data = { ...rest, pic_tries: pics[i] ? 0 : (d0.pic_tries || 0) + 1, pic_at: new Date().toISOString(), ...(pics[i] ? { image: pics[i] } : {}) };
         await db.from('veille_items').update({ data }).eq('id', r.id).eq('shop_id', shop);
-        return { id: r.id, image: pics[i] || null };
+        return { id: r.id, image: pics[i] || null, pic_tries: data.pic_tries, pic_at: data.pic_at };
       }));
       return NextResponse.json({ items: out });
     }
@@ -258,9 +289,8 @@ ${SHAPE} ${RULES}`;
       const allSrc = [...(okRes[0]?.sources || []), ...(okRes[1]?.sources || [])];
       const st = await checkLinks([...list.flatMap((p: any) => p.seen_on.map((x: any) => x.url)), ...list.map((p: any) => p.video?.url)], allSrc);
       list.forEach((p: any) => { p.seen_on = stamp(p.seen_on, st); if (p.video && st[p.video.url] === 'mort') p.video = null; });
-      const pics = await Promise.all(list.slice(0, 16).map((p: any) => picFor(p, pk)));
       list.forEach((p: any, i: number) => {
-        if (pics[i]) p.image = pics[i]; p.proofs_ok = proofsOk(p.seen_on); p.reliability = reliab(p.proofs_ok);
+        p.proofs_ok = proofsOk(p.seen_on); p.reliability = reliab(p.proofs_ok);
         p.signals = p.seen_on.slice(0, 3).map((s: any) => s.platform + ' : ' + s.proof);
         const m = margin(p, b); if (m) { p.calc = m; p.margin_ai = p.margin_fcfa; p.margin_fcfa = m.margin; }
       });
@@ -364,7 +394,7 @@ JSON attendu :
 ${RULES}`;
       const [a, c, m] = await Promise.all([ask(key, p1, { url: !!link, image: photo }), ask(key, p2, { url: !!link, image: photo }), ask(key, p3, { url: !!link }).catch(() => null)]);
       const up = /^https:\/\//.test(String(b.image_url || '')) ? { url: clean(b.image_url, 500), by: clean(b.image_by, 60) || 'Votre photo', page: null } : null;
-      const image = up || (link ? await ogImage(link) : null) || await pexels(pk, c.data?.product?.keywords_en || name) || await openverse(c.data?.product?.keywords_en || name);
+      const image = up || await picFor({ name, keywords_en: c.data?.product?.keywords_en, seen_on: link ? [{ url: link, v: 'source' }] : [] }, pk, db, shop, 'dos-' + Math.random().toString(36).slice(2, 8));
       // Vérification des liens : preuves, fournisseurs. Un lien mort est retiré.
       const sup = Array.isArray(c.data?.suppliers) ? c.data.suppliers : [];
       const seen = Array.isArray(a.data?.seen_on) ? a.data.seen_on.slice(0, 8).map((x: any) => ({ platform: clean(x?.platform, 30), proof: clean(x?.proof, 160), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform) : [];
