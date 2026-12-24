@@ -1,4 +1,5 @@
 'use client';
+import Boundary from './Boundary';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import InstallBar from '@/components/InstallBar';
@@ -291,6 +292,7 @@ function Dashboard({ session }: { session: any }) {
         {tab === 'home' && <PasswordBox session={session} toast={toast} compact />}
         {reqs.length > 0 && tab !== 'team' && reqSeen !== reqs[0].id && <div className="zs-req"><button type="button" onClick={() => setTab('team')}>💰 {reqs[0].m?.display_name || 'Un closeur'} demande son paiement : {num(reqs[0].amount)} F{reqs.length > 1 ? ' (+' + (reqs.length - 1) + ' autre' + (reqs.length > 2 ? 's' : '') + ')' : ''} <b>Payer →</b></button><button type="button" className="x" aria-label="Masquer" onClick={() => setReqSeen(reqs[0].id)}>✕</button></div>}
         {tab !== 'home' && <h1 className="zs-title">{TITLES[tab]}</h1>}
+        <Boundary key={tab} name={tab}>
         {tab === 'home' && <Cockpit shop={shop} toast={toast} onGo={setTab} pulse={pulse} />}
         {tab === 'orders' && <Orders shop={shop} toast={toast} />}
         {tab === 'file' && <ClientFile shop={shop} toast={toast} />}
@@ -306,6 +308,7 @@ function Dashboard({ session }: { session: any }) {
         {tab === 'team' && <Team shop={shop} toast={toast} />}
         {tab === 'settings' && <><PasswordBox session={session} toast={toast} /><Settings shop={shop} toast={toast} onSaved={loadShop} /></>}
         {tab === 'owner' && access?.owner && <Owner toast={toast} onCount={setOwnerN} />}
+        </Boundary>
       </main>
       <nav className="zs-tab" aria-label="Menu rapide">
         {([['home', 'Accueil'], ['orders', 'Commandes'], ['products', 'Produits'], ['clients', 'Clients']] as [string, string][]).map(([k, l]) => (
