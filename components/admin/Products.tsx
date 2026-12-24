@@ -7,6 +7,7 @@ import { GuideBox } from './Markets';
 import { sb, shopBase } from '@/lib/supabase';
 import { fmt, errText } from '@/lib/format';
 import { Sheet, copy, uploadFile } from './ui';
+import { candidateColors, paletteFrom } from '@/lib/palette';
 
 export default function Products({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [list, setList] = useState<any[] | null>(null); const [edit, setEdit] = useState<any>(null);
@@ -76,7 +77,7 @@ function AdLink({ p, shop, toast, onClose }: any) {
 }
 
 type Block = { type: string; text?: string; url?: string; caption?: string; items?: any[] };
-const BLOCKS: [string, string][] = [['title', 'Titre'], ['text', 'Texte'], ['image', 'Image ou GIF'], ['video', 'Vidéo'], ['benefits', 'Points forts'], ['faq', 'Questions']];
+const BLOCKS: [string, string][] = [['title', 'Titre'], ['text', 'Texte'], ['image', 'Image ou GIF'], ['video', 'Vidéo'], ['benefits', 'Points forts'], ['faq', 'Questions'], ['compare', 'Avant / après']];
 
 function toLocal(iso?: string | null) {
   if (!iso) return '';
@@ -92,6 +93,7 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     pack2: offer(2), pack3: offer(3), upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
     promo: toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
     brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'), home_on: p.home_on ?? true,
+    page_style: p.page_style || 'vente', page_accent: p.page_accent || '',
   });
   // Pays de vente : prix, stock et livraison propres à chaque pays ouvert.
   const [mks, setMks] = useState<any[]>([]); const [pms, setPms] = useState<Record<string, any>>({});
@@ -139,6 +141,12 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
   const move = (i: number, d: number) => { const b = [...blocks]; const j = i + d; if (j < 0 || j >= b.length) return; [b[i], b[j]] = [b[j], b[i]]; setBlocks(b); };
   const setB = (i: number, v: Partial<Block>) => setBlocks(blocks.map((b, j) => (j === i ? { ...b, ...v } : b)));
   const add = (type: string) => setBlocks([...blocks, type === 'benefits' ? { type, items: ['', '', ''] } : type === 'faq' ? { type, items: [{ q: '', a: '' }] } : { type, text: '' }]);
+  async function blockFile2(i: number, key: 'before' | 'after', e: any) {
+    const file: File | undefined = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+    setUp('b' + i + key);
+    try { setB(i, { [key]: await uploadFile(sb(), shop.id, file, 'pages') } as any); } catch (x: any) { setErr('Envoi impossible : ' + x.message); }
+    setUp('');
+  }
   async function blockFile(i: number, e: any) {
     const file: File | undefined = e.target.files?.[0]; e.target.value = ''; if (!file) return;
     if (file.size > 25 * 1024 * 1024) return setErr('Fichier trop lourd (25 Mo maximum).');
@@ -161,13 +169,14 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     if (f.promo && !compare) return setErr('Pour un compte à rebours, indiquez le prix barré : c’est le prix qui s’applique à la fin.');
     const options = f.options.split(',').map((s: string) => s.trim()).filter(Boolean);
     const clean = blocks.map((b) => ({ ...b, items: b.type === 'benefits' ? (b.items || []).map((x: string) => x.trim()).filter(Boolean) : b.type === 'faq' ? (b.items || []).filter((x: any) => x.q?.trim() && x.a?.trim()) : undefined }))
-      .filter((b) => (b.type === 'image' || b.type === 'video') ? b.url : (b.type === 'benefits' || b.type === 'faq') ? b.items?.length : b.text?.trim());
+      .filter((b: any) => b.type === 'compare' ? b.before && b.after : (b.type === 'image' || b.type === 'video') ? b.url : (b.type === 'benefits' || b.type === 'faq') ? b.items?.length : b.text?.trim());
     const row = { shop_id: shop.id, name: f.name.trim(), tagline: f.tagline.trim() || null, price, compare_price: compare, cost, stock,
       option_label: f.option_label || 'Variante', options: options.length ? options : ['Standard'], description: f.description, images: f.images,
       upsell_product_id: f.upsell || null, upsell_discount: Number(f.discount) || 0, active: !!f.active,
       promo_ends_at: f.promo ? new Date(f.promo).toISOString() : null, category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean,
       closer_brief: f.brief.trim() || null, closer_pitch: f.pitch.trim() || null,
-      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on };
+      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on,
+      page_style: f.page_style || 'vente', page_accent: /^#[0-9A-Fa-f]{6}$/.test(f.page_accent || '') ? f.page_accent.toUpperCase() : null };
     for (const m of mks) { const x = pms[m.country]; if (x?.on && !(Number(x.price) > 0)) return setErr('Indiquez le prix pour ' + country(m.country).name + '.'); }
     setBusy(true);
     const res = p.id ? await sb().from('products').update(row).eq('id', p.id).select().single() : await sb().from('products').insert(row).select().single();
@@ -195,6 +204,7 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
             {CATEGORY_GROUPS.map(([g, l]) => { const rest = l.filter((n) => !cats.some((c: any) => norm(c.name) === norm(n))); return rest.length ? <optgroup key={g} label={groupIcon(g) + ' ' + g}>{rest.map((n) => <option key={n} value={'p:' + n}>{n}</option>)}</optgroup> : null; })}
             <option value="__new">+ Autre catégorie (à nommer)…</option></select>
             : <div style={{ display: 'flex', gap: 8 }}><input autoFocus value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="Ex. Maison, Beauté, Électronique" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); createCat(); } }} /><button type="button" className="btn sm primary" onClick={() => createCat()}>Créer</button><button type="button" className="btn sm" onClick={() => setNewCat(null)}>Annuler</button></div>}</div>
+        <PageLook f={f} setF={setF} shop={shop} pid={p.id} live={p.active} token={p.preview_token} />
         <div className="field"><label htmlFor="pt">Accroche (une phrase sous le nom)</label><input id="pt" value={f.tagline} onChange={set('tagline')} placeholder="Ex. Marchez 30 minutes chaque soir, sans sortir de chez vous." /></div>
         <div className="two"><div className="field"><label htmlFor="pp">Prix de vente (FCFA)</label><input id="pp" inputMode="numeric" value={f.price} onChange={set('price')} /></div>
           <div className="field"><label htmlFor="pb">Prix barré (facultatif)</label><input id="pb" inputMode="numeric" value={f.compare} onChange={set('compare')} placeholder="Prix habituel" /></div></div>
@@ -238,6 +248,10 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
               {b.type === 'video' && <input className="blockin" style={{ marginTop: 8 }} value={b.url || ''} onChange={(e) => setB(i, { url: e.target.value })} placeholder="…ou collez un lien YouTube" />}
               <input className="blockin" style={{ marginTop: 8 }} value={b.caption || ''} onChange={(e) => setB(i, { caption: e.target.value })} placeholder="Légende (facultatif)" />
             </>}
+            {b.type === 'compare' && <div className="two">{(['before', 'after'] as const).map((k) => <div key={k}>
+              {(b as any)[k] && <img src={(b as any)[k]} alt="" style={{ maxHeight: 120, display: 'block', marginBottom: 6, borderRadius: 8 }} />}
+              <label className="btn sm" style={{ cursor: 'pointer' }}>{up === 'b' + i + k ? 'Envoi…' : (k === 'before' ? 'Photo AVANT' : 'Photo APRÈS')}<input type="file" hidden accept="image/*" onChange={(e) => blockFile2(i, k, e)} /></label></div>)}
+              <input className="blockin" style={{ gridColumn: '1 / -1' }} value={b.caption || ''} onChange={(e) => setB(i, { caption: e.target.value })} placeholder="Légende (facultatif)" /></div>}
             {b.type === 'benefits' && <div className="stack">{(b.items || []).map((x: string, k: number) =>
               <input key={k} className="blockin" value={x} placeholder={'Point fort ' + (k + 1)} onChange={(e) => setB(i, { items: (b.items || []).map((y, m) => (m === k ? e.target.value : y)) })} />)}
               <button type="button" className="link" onClick={() => setB(i, { items: [...(b.items || []), ''] })}>+ Point fort</button></div>}
@@ -357,4 +371,30 @@ function CategoriesSheet({ shop, cats, toast, onClose, onChanged }: any) {
           <button className="btn sm danger" onClick={() => del(c)}>Supprimer</button></li>))}</ul>
     </Sheet>
   );
+}
+
+
+// Modèle et couleurs de la page de vente. « Auto » = couleurs tirées de la première photo, sur la page même.
+const LOOKS: [string, string, string][] = [
+  ['vente', 'Vente', 'Moderne et rassurant, convient à tout'],
+  ['impact', 'Impact', 'Gros titres, énergie promo : gadgets, sport, auto'],
+  ['luxe', 'Luxe', 'Élégant, beaucoup d’air : montres, parfums, bijoux'],
+  ['doux', 'Doux', 'Pastel et arrondi : beauté, bébé, maison'],
+  ['classique', 'Classique', 'L’ancienne page à onglets'],
+];
+function PageLook({ f, setF, shop, pid, live, token }: any) {
+  const [sw, setSw] = useState<string[]>([]); const [busy, setBusy] = useState(false);
+  const img = (f.images || [])[0];
+  useEffect(() => { let off = false; if (!img) { setSw([]); return; } setBusy(true); candidateColors(img).then((c) => { if (!off) { setSw(c); setBusy(false); } }); return () => { off = true; }; }, [img]);
+  const pal = paletteFrom(f.page_accent || sw[0] || null);
+  return <div className="field pl-look"><label>Page de vente</label>
+    <div className="pl-styles" role="radiogroup" aria-label="Modèle de page">{LOOKS.map(([k, n, h]) => <button key={k} type="button" role="radio" aria-checked={f.page_style === k} className={'pl-st pl-' + k + (f.page_style === k ? ' on' : '')} style={pal ? ({ ['--pa' as any]: pal.accent, ['--pa-soft' as any]: pal.soft } as any) : undefined} onClick={() => setF({ ...f, page_style: k })}><i aria-hidden="true"><b /><s /><s /></i><span>{n}</span><small>{h}</small></button>)}</div>
+    <div className="pl-colors"><span className="muted">Couleurs :</span>
+      <button type="button" className={'pl-sw auto' + (!f.page_accent ? ' on' : '')} onClick={() => setF({ ...f, page_accent: '' })} title="Tirées de la photo">Auto{busy ? '…' : ''}</button>
+      {sw.map((c) => <button key={c} type="button" className={'pl-sw' + (f.page_accent === c ? ' on' : '')} style={{ background: paletteFrom(c)?.accent || c }} onClick={() => setF({ ...f, page_accent: paletteFrom(c)?.accent || c })} aria-label={'Couleur ' + c} />)}
+      <label className="pl-sw pick" title="Autre couleur"><input type="color" value={f.page_accent || pal?.accent || '#169B45'} onChange={(e) => setF({ ...f, page_accent: e.target.value.toUpperCase() })} />+</label>
+      {pid && shop?.slug && <a className="muted" href={shopBase(shop.slug) + '/produit/' + pid + (!live && token ? '?apercu=' + token : '')} target="_blank" rel="noopener">{live || !token ? 'Voir la page ↗' : 'Aperçu du brouillon ↗'}</a>}
+    </div>
+    <small className="muted">« Auto » accorde la page à la photo du produit. Enregistrez puis ouvrez la page pour voir le résultat.</small>
+  </div>;
 }

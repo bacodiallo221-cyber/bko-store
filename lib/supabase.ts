@@ -27,3 +27,12 @@ export async function getStore(slug: string = SHOP_SLUG) {
   if (error) return null;
   return data as any;
 }
+
+// Serveur : page d'un produit en brouillon, seulement avec son lien secret d'aperçu.
+export async function getPreview(id: string, token: string) {
+  const U = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!U.test(id) || !U.test(token)) return null;
+  const c = createClient(URL, KEY, { auth: { persistSession: false }, global: { fetch: (u: any, o: any) => fetch(u, { ...o, cache: 'no-store' }) } });
+  const { data, error } = await c.rpc('product_preview', { p_id: id, p_token: token });
+  return error ? null : (data as any);
+}

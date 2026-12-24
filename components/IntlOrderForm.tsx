@@ -81,6 +81,7 @@ export default function IntlOrderForm({ product, store }: { product: any; store:
     const pays: any[] = Array.isArray(mk.pay_numbers) ? mk.pay_numbers : [];
     return (
       <div className="ck ck-done" role="status" ref={top}>
+        <div className="cv-confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ ['--x' as any]: ((i * 37) % 100) + '%', ['--d' as any]: (i % 6) * 0.12 + 's', ['--r' as any]: (i * 47) % 360 + 'deg' }} />)}</div>
         <div className="ty-head"><div className="ck-ok" aria-hidden="true">✓</div>
           <h2>Merci {name.trim().split(/\s+/)[0]}, commande reçue !</h2><span className="ck-num">Commande n° {done.number}</span></div>
         <div className="ck-recap ty-recap">

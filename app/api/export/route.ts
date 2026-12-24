@@ -8,7 +8,8 @@ const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 import { periodRange } from '@/lib/period';
 
-const cell = (v: any) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+// Un texte tapé par un client qui commence par = + @ (ou - suivi d'autre chose qu'un chiffre) serait lu comme une formule par le tableur : on le neutralise.
+const cell = (v: any) => { let s = v === null || v === undefined ? '' : String(v); if (typeof v === 'string' && /^([=+@\t\r]|-(?!\d))/.test(s)) s = "'" + s; return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const two = (n: number) => String(n).padStart(2, '0');
 
 export async function GET(req: Request) {

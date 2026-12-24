@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { sb } from '@/lib/supabase';
+import { sb, shopBase } from '@/lib/supabase';
 import { num, errText } from '@/lib/format';
 import { Sheet, copy, fullDate, uploadFile } from './ui';
 import { FW_MALI } from '@/lib/forwarders';
@@ -20,7 +20,7 @@ export const ZONES: { k: string; l: string; c: [string, string, string?][] }[] =
 const ALLC = ZONES.flatMap((z) => z.c.map((c) => ({ name: c[0], iso: c[1], jumia: c[2], zone: z.l })));
 const CATS = ['Toutes', 'Maison et rangement', 'Cuisine', 'Beauté et soins', 'Bien-être et sport', 'Électronique et gadgets', 'Téléphone et accessoires', 'Auto et moto', 'Bébé et enfants', 'Mode et accessoires', 'Outils et bricolage', 'Bureau et école', 'Énergie solaire', 'Animaux'];
 const STATUS: [string, string, string][] = [['nouveau', 'Nouveau', 'mute'], ['suivi', 'Suivi', 'info'], ['go', 'Go', 'ok'], ['test', 'En test', 'vio'], ['gagnant', 'Gagnant', 'ok'], ['abandonne', 'Abandonné', 'bad']];
-const ERR: Record<string, string> = { NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.', NO_QUESTION: 'Écrivez une question un peu plus précise.',
+const ERR: Record<string, string> = { ALREADY_LAUNCHED: 'Une page a déjà été créée à partir de ce produit.', NO_GEMINI_KEY: 'Ajoutez votre clé Gemini pour lancer la veille.', NOT_CONNECTED: 'Ajoutez votre clé Gemini pour lancer la veille.', AI_ERROR: 'L’IA ne répond pas pour le moment. Réessayez dans un instant.', NO_PRODUCT: 'Donnez au moins un nom, un lien ou une photo.', BAD_URL: 'Collez un lien Alibaba, 1688, AliExpress, Made-in-China, Global Sources ou DHgate.', DB_ERROR: 'Enregistrement impossible. Lancez le script Supabase à jour.', BAD_PRICE: 'Indiquez votre prix de vente.', COST_TOO_HIGH: 'Le prix d’achat doit être plus petit que le prix de vente.', NOT_FOUND: 'Fiche introuvable, rechargez la page.', NO_QUESTION: 'Écrivez une question un peu plus précise.',
   OR_KEY_INVALID: 'OpenRouter refuse votre clé. Recréez-la sur openrouter.ai/settings/keys (« Create key ») et recollez-la ici.',
   OR_CREDIT: 'Votre crédit OpenRouter est épuisé. Rechargez sur openrouter.ai/settings/credits (5 $ suffisent pour longtemps), puis réessayez.',
   GEMINI_KEY_INVALID: 'Google refuse votre clé Gemini. Recréez-la sur aistudio.google.com/apikey (« Create API key ») et recollez-la ici.',
@@ -108,7 +108,21 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
   const [items, setItems] = useState<Item[] | null>(null); const [fws, setFws] = useState<Fw[]>([]);
   const [busy, setBusy] = useState(''); const [open, setOpen] = useState<Item | null>(null);
   const [ask, setAsk] = useState<{ name?: string; image?: any } | null>(null); const [keySheet, setKeySheet] = useState(false);
-  const [sort, setSort] = useState<'score' | 'marge' | 'hausse'>('score'); const [calm, setCalm] = useState(false);
+  const [sort, setSort] = useState<'verdict' | 'score' | 'marge' | 'hausse'>('verdict'); const [calm, setCalm] = useState(false);
+  const [durable, setDurable] = useState(false); const [inBudget, setInBudget] = useState(false); const [launchIt, setLaunchIt] = useState<Item | null>(null);
+
+  // Photos des fiches du radar : cherchées après coup (vraie photo sur les pages du produit, sinon banque d'images libre),
+  // pour ne pas ralentir le radar. Une seule tentative par fiche.
+  const picAsked = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const ids = (items || []).filter((x: any) => x.kind === 'radar' && !x.data?.image && !x.data?.pic_tried && !picAsked.current.has(x.id)).slice(0, 16).map((x) => x.id);
+    if (!ids.length || !hasKey) return;
+    ids.forEach((id) => picAsked.current.add(id));
+    api({ action: 'pics', shop: shop.id, ids }).then((j: any) => {
+      const got: Record<string, any> = {}; (j?.items || []).forEach((x: any) => { got[x.id] = x; });
+      setItems((l) => (l || []).map((x: any) => (got[x.id] ? { ...x, data: { ...x.data, pic_tried: true, ...(got[x.id].image ? { image: got[x.id].image } : {}) } } : x)));
+    }).catch(() => {});
+  }, [items, hasKey, shop.id]);
 
   const load = useCallback(async () => {
     const [{ data: it, error }, { data: fw }, { data: ig }] = await Promise.all([
@@ -133,8 +147,11 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
     let x = radarAll.filter((i) => !lastBatch || Math.abs(+new Date(i.created_at) - +new Date(lastBatch)) < 120000 || i.saved);
     if (cat !== 'Toutes') x = x.filter((i) => (i.data?.category || '').toLowerCase().includes(cat.split(' ')[0].toLowerCase()));
     if (calm) x = x.filter((i) => i.data?.saturation !== 'forte');
-    return [...x].sort((a, b) => sort === 'marge' ? (b.data?.margin_fcfa || 0) - (a.data?.margin_fcfa || 0) : sort === 'hausse' ? (b.data?.trend === 'hausse' ? 1 : 0) - (a.data?.trend === 'hausse' ? 1 : 0) || (b.score || 0) - (a.score || 0) : (b.score || 0) - (a.score || 0));
-  }, [radarAll, lastBatch, cat, calm, sort]);
+    if (durable) x = x.filter((i) => i.data?.lasting === 'durable');
+    if (inBudget && prefs.budget) x = x.filter((i) => { const u = unitCost(i.data || {}, prefs.usd, prefs.air || 0); return !u || u * 10 <= prefs.budget; });
+    const vr = (i: Item) => ({ go: 2, watch: 1, no: 0 })[radarVerdict(i.data || {}, i.score)[0]];
+    return [...x].sort((a, b) => sort === 'verdict' ? vr(b) - vr(a) || (b.score || 0) - (a.score || 0) : sort === 'marge' ? (b.data?.margin_fcfa || 0) - (a.data?.margin_fcfa || 0) : sort === 'hausse' ? (b.data?.trend === 'hausse' ? 1 : 0) - (a.data?.trend === 'hausse' ? 1 : 0) || (b.score || 0) - (a.score || 0) : (b.score || 0) - (a.score || 0));
+  }, [radarAll, lastBatch, cat, calm, sort, durable, inBudget, prefs]);
   const season = radar[0]?.data?.season || radarAll[0]?.data?.season || [];
   const dossiers = all.filter((i) => (i.kind === 'dossier' || i.saved) && i.kind !== 'question');
   const questions = all.filter((i) => i.kind === 'question');
@@ -152,12 +169,17 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
     if (error) return toast(errText(error));
     setItems((l) => (l || []).map((x) => (x.id === it.id ? (data as Item) : x))); if (open?.id === it.id) setOpen(data as Item);
   }
+  // Relit une fiche après « Tester ce produit » (le serveur y a noté le produit créé).
+  async function reloadItem(id: string) {
+    const { data } = await sb().from('veille_items').select('*').eq('id', id).maybeSingle();
+    if (!data) return; setItems((l) => (l || []).map((x) => (x.id === id ? (data as Item) : x))); setOpen((o) => (o?.id === id ? (data as Item) : o));
+  }
   async function remove(it: Item) {
     const { error } = await sb().from('veille_items').delete().eq('id', it.id); if (error) return toast(errText(error));
     setItems((l) => (l || []).filter((x) => x.id !== it.id)); setOpen(null); toast('Supprimé');
   }
 
-  if (open) return <Dossier it={open} shop={shop} toast={toast} prefs={prefs} fws={fws} onBack={() => setOpen(null)} onPatch={(p) => patch(open, p)} onRemove={() => remove(open)} onGo={onGo} onAnalyze={(n, im) => setAsk({ name: n, image: im })} />;
+  if (open) return <Dossier it={open} shop={shop} toast={toast} prefs={prefs} fws={fws} onBack={() => setOpen(null)} onPatch={(p) => patch(open, p)} onRemove={() => remove(open)} onGo={onGo} onAnalyze={(n, im) => setAsk({ name: n, image: im })} onReload={() => reloadItem(open.id)} />;
 
   return (
     <div className="vl">
@@ -183,6 +205,7 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
             <label className="vl-f sm"><span>Pub / vente</span><input inputMode="numeric" value={num(prefs.cpa || 0)} onChange={(e) => setPrefs({ ...prefs, cpa: Number(e.target.value.replace(/\D/g, '')) || 0 })} onBlur={() => savePrefs({})} /></label>
             <button type="button" className="vl-btn lime big" disabled={busy === 'radar'} onClick={runRadar}>{busy === 'radar' ? <><i className="vl-spin" /> Recherche en cours…</> : <><Ic n="radar" /> Actualiser le radar</>}</button>
           </div>
+          {lastBatch && Date.now() - +new Date(lastBatch) > 7 * 864e5 && <p className="vl-stale">Ce radar date de {Math.floor((Date.now() - +new Date(lastBatch)) / 864e5)} jours : les tendances bougent vite, actualisez-le avant de choisir.</p>}
           <p className="vl-mute">{lastBatch ? <>Dernière recherche : {fullDate(lastBatch)} · {radarAll.length} produits suivis pour {country}</> : <>Aucune recherche pour {country}. Lancez le radar : l’IA cherche sur le web ce qui se vend en ce moment et le note pour ce pays.</>}</p>
         </section>
 
@@ -191,16 +214,21 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
         {season.length > 0 && <div className="vl-season">{season.map((s: any, i: number) => <div key={i}><Ic n="cal" /><b>{s.label}</b><span>{s.when}</span><p>{s.tip}</p></div>)}</div>}
 
         {radarAll.length > 0 && <div className="vl-filters">
-          <div className="vl-seg">{([['score', 'Meilleure note'], ['marge', 'Plus grosse marge'], ['hausse', 'En hausse']] as const).map(([k, l]) => <button key={k} type="button" className={sort === k ? 'on' : ''} onClick={() => setSort(k)}>{l}</button>)}</div>
+          <div className="vl-seg">{([['verdict', 'À tester d’abord'], ['score', 'Meilleure note'], ['marge', 'Plus grosse marge'], ['hausse', 'En hausse']] as const).map(([k, l]) => <button key={k} type="button" className={sort === k ? 'on' : ''} onClick={() => setSort(k)}>{l}</button>)}</div>
           <label className="vl-tg"><input type="checkbox" checked={calm} onChange={(e) => setCalm(e.target.checked)} /> Peu de concurrence au {country}</label>
+          <label className="vl-tg"><input type="checkbox" checked={durable} onChange={(e) => setDurable(e.target.checked)} /> Durables seulement</label>
+          <label className="vl-tg" title="10 pièces de test, transport compris, dans votre budget stock"><input type="checkbox" checked={inBudget} onChange={(e) => setInBudget(e.target.checked)} /> Dans mon budget</label>
           <a className="vl-ln" href={L.cc} target="_blank" rel="noopener">TikTok Creative Center ↗</a>
           <a className="vl-ln" href={L.meta('livraison gratuite paiement à la livraison', C.iso)} target="_blank" rel="noopener">Pubs actives au {country} ↗</a>
         </div>}
 
-        {items === null ? <div className="cp-skel" style={{ height: 320 }} /> : !radar.length && busy !== 'radar' ? (
+        {items === null ? <div className="cp-skel" style={{ height: 320 }} /> : !radar.length && radarAll.length > 0 && busy !== 'radar' ? (
+          <div className="vl-empty"><Ic n="radar" /><b>Aucun produit avec ces filtres</b><span>Retirez un filtre (catégorie, durables, budget, concurrence) pour revoir toute la liste.</span><button type="button" className="vl-btn ghost sm" onClick={() => { setCat('Toutes'); setCalm(false); setDurable(false); setInBudget(false); }}>Tout afficher</button></div>
+        ) : !radar.length && busy !== 'radar' ? (
           <div className="vl-empty"><Ic n="radar" /><b>Le radar est vide pour {country}</b><span>Cliquez sur « Actualiser le radar » : deux recherches en même temps, l’une sur les réseaux et boutiques du monde entier, l’autre sur les réseaux et marketplaces africains. Les produits vus des deux côtés passent en tête.</span></div>
         ) : (
-          <div className="vl-grid">{radar.map((it) => <RadarCard key={it.id} it={it} C={C} onSave={() => patch(it, { saved: !it.saved, status: it.saved ? 'nouveau' : 'suivi' })} onAnalyze={() => setAsk({ name: it.name, image: it.data?.image })} />)}</div>
+          <>{radar.length > 0 && <p className="vl-mute vl-count">{radar.filter((i) => radarVerdict(i.data || {}, i.score)[0] === 'go').length} à tester en premier · {radar.filter((i) => radarVerdict(i.data || {}, i.score)[0] === 'watch').length} à surveiller · {radar.filter((i) => radarVerdict(i.data || {}, i.score)[0] === 'no').length} à éviter. Le verdict suit une règle fixe : note, marge calculée, concurrence, durée du besoin.</p>}
+          <div className="vl-grid">{radar.map((it) => <RadarCard key={it.id} it={it} C={C} onSave={() => patch(it, { saved: !it.saved, status: it.saved ? 'nouveau' : 'suivi' })} onAnalyze={() => setAsk({ name: it.name, image: it.data?.image })} onLaunch={() => setLaunchIt(it)} onOpen={() => onGo('products')} />)}</div></>
         )}
       </>}
 
@@ -209,20 +237,42 @@ export default function Veille({ shop, toast, onGo }: { shop: any; toast: (m: st
       {tab === 'carnet' && <Carnet shop={shop} toast={toast} list={fws} country={country} hasKey={!!hasKey} onKey={() => setKeySheet(true)} reload={load} />}
 
       {ask && <Analyze shop={shop} toast={toast} init={ask.name || ''} initImage={ask.image} country={country} zone={zoneObj.l} prefs={prefs} hasKey={!!hasKey} onKey={() => { setAsk(null); setKeySheet(true); }} onClose={() => setAsk(null)} onDone={(it) => { setAsk(null); setItems((l) => [it, ...(l || [])]); setOpen(it); }} />}
+      {launchIt && <LaunchSheet it={launchIt} d={launchIt.data || {}} shop={shop} prefs={prefs} toast={toast} onClose={() => setLaunchIt(null)} onDone={() => reloadItem(launchIt.id)} onGo={onGo} />}
       {keySheet && <KeySheet shop={shop} toast={toast} onClose={() => setKeySheet(false)} onSaved={() => { setKeySheet(false); setHasKey(true); }} />}
     </div>
   );
 }
 
-function RadarCard({ it, C, onSave, onAnalyze }: { it: Item; C: Cn; onSave: () => void; onAnalyze: () => void }) {
-  const d = it.data || {}; const q = d.keywords_en || it.name; const seen = arr(d.seen_on);
+// Verdict du radar, calculé à partir des chiffres de la fiche (note, marge calculée, concurrence, durée) : la règle est la même pour tous.
+function radarVerdict(d: any, score: number | null): ['go' | 'watch' | 'no', string, string] {
+  const sc = score ?? 0; const m = d.margin_fcfa;
+  if (m != null && m < 1000) return ['no', 'À éviter', 'marge trop faible après pub et livraison'];
+  if (sc < 50) return ['no', 'À éviter', 'note trop basse pour ce pays'];
+  const minus: string[] = [];
+  if (d.saturation === 'forte') minus.push('beaucoup de concurrence'); if (d.lasting === 'mode') minus.push('buzz passager');
+  if (m != null && m < 2000) minus.push('marge juste'); if (d.trend === 'baisse') minus.push('demande en baisse'); if (d.battery) minus.push('batterie : transport plus cher');
+  if (sc >= 70 && !minus.length) {
+    const plus = [sc >= 80 && 'très bien noté', m >= 3000 && 'belle marge', d.saturation === 'faible' && 'peu de concurrence', d.lasting === 'durable' && 'besoin durable', d.cross && 'vu en Afrique et dans le monde'].filter(Boolean);
+    return ['go', 'À tester en premier', (plus.length ? plus : ['bonne note', 'marge correcte']).join(', ')];
+  }
+  return ['watch', 'À surveiller', minus.join(', ') || 'note moyenne'];
+}
+const unitCost = (d: any, usd: number, air: number) => d.calc ? (d.calc.buy || 0) + (d.calc.ship || 0) : Number(d.buy_usd) ? Number(d.buy_usd) * usd + (Number(d.weight_kg) || 0.3) * air : 0;
+
+function RadarCard({ it, C, onSave, onAnalyze, onLaunch, onOpen }: { it: Item; C: Cn; onSave: () => void; onAnalyze: () => void; onLaunch: () => void; onOpen: () => void }) {
+  const d = it.data || {}; const q = d.keywords_en || it.name; const seen = arr(d.seen_on); const v = radarVerdict(d, it.score);
   return (
     <article className={'vl-card' + (d.cross ? ' vl-cross' : '')}>
+      <div className={'vl-vd v-' + v[0]}><b>{v[0] === 'go' ? '✓' : v[0] === 'no' ? '✕' : '~'} {v[1]}</b><span>{v[2]}</span></div>
       <div className="vl-ch"><span className="vl-cat">{d.category || 'Produit'}</span>{d.trend === 'hausse' ? <span className="vl-pill ok">↑ En hausse</span> : d.trend === 'baisse' ? <span className="vl-pill bad">↓ En baisse</span> : <span className="vl-pill mute">Stable</span>}
         <button type="button" className={'vl-star' + (it.saved ? ' on' : '')} onClick={onSave} aria-pressed={it.saved} aria-label={it.saved ? 'Ne plus suivre' : 'Suivre ce produit'}><Ic n="star" /></button></div>
       {d.cross ? <span className="vl-lens lx">🌍 Signal croisé : buzz mondial et ventes en Afrique</span> : arr(d.lenses)[0] === 'afrique' ? <span className="vl-lens la">Vu en Afrique</span> : arr(d.lenses)[0] === 'monde' ? <span className="vl-lens lw">Tendance mondiale</span> : null}
       <div className="vl-ct"><Thumb img={d.image} name={it.name} cat={d.category} size={60} /><div className="tt"><h3>{it.name}</h3><span className={'vl-sat t-' + lvl(d.saturation)}>Concurrence {d.saturation || '—'} au {it.country}</span></div><Ring v={it.score} size={50} /></div>
       <p className="vl-why">{d.why}</p>
+      {(d.lasting || d.offer) && <div className="vl-win">
+        {d.lasting && LASTING[d.lasting] && <span className={'vl-pill ' + LASTING[d.lasting][1]} title={d.lasting_why || ''}>{LASTING[d.lasting][0]}</span>}
+        {d.offer && <p><b>Offre :</b> {d.offer}</p>}
+      </div>}
       <div className="vl-kv">
         <div><span>Achat</span><b>{usd(d.buy_usd)}</b></div>
         <div><span>Vente conseillée</span><b>{d.sell_fcfa ? num(d.sell_fcfa) + ' F' : '—'}</b></div>
@@ -230,11 +280,13 @@ function RadarCard({ it, C, onSave, onAnalyze }: { it: Item; C: Cn; onSave: () =
       </div>
       {seen.length > 0 ? <><Reliab d={d} /><Proofs list={seen} /></>
         : arr(d.signals).length > 0 && <ul className="vl-sig">{arr(d.signals).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>}
-      <div className="vl-tags">{arr(d.platforms).map((p: string) => <span key={p} className={'vl-plat p-' + p.toLowerCase()}>Pub : {p}</span>)}{d.battery && <span className="vl-pill warn">Batterie</span>}{d.fragile && <span className="vl-pill warn">Fragile</span>}</div>
+      <div className="vl-tags">{d.video?.url && <a className="vl-pill ok" href={d.video.url} target="_blank" rel="noopener">▶ Vidéo {d.video.platform}</a>}{arr(d.platforms).map((p: string) => <span key={p} className={'vl-plat p-' + p.toLowerCase()}>Pub : {p}</span>)}{d.battery && <span className="vl-pill warn">Batterie</span>}{d.fragile && <span className="vl-pill warn">Fragile</span>}</div>
       <Everywhere q={q} fr={it.name} zh={d.keywords_zh} C={C} />
+      <div className="vl-links"><a href={L.tiktok(q)} target="_blank" rel="noopener">TikTok</a><a href={L.meta(it.name, C.iso)} target="_blank" rel="noopener">Pubs FB</a><a href={L.alibaba(q)} target="_blank" rel="noopener">Alibaba</a>{C.jumia && <a href={L.jumia(C.jumia, it.name)} target="_blank" rel="noopener">Jumia</a>}</div>
       <div className="vl-cf">
-        <div className="vl-links"><a href={L.tiktok(q)} target="_blank" rel="noopener">TikTok</a><a href={L.meta(it.name, C.iso)} target="_blank" rel="noopener">Pubs FB</a><a href={L.alibaba(q)} target="_blank" rel="noopener">Alibaba</a>{C.jumia && <a href={L.jumia(C.jumia, it.name)} target="_blank" rel="noopener">Jumia</a>}</div>
-        <button type="button" className="vl-btn ink sm" onClick={onAnalyze}>Analyser à fond</button>
+        <button type="button" className="vl-btn ghost sm" onClick={onAnalyze}>Analyser à fond</button>
+        {d.launched?.product_id ? <button type="button" className="vl-btn ghost sm" onClick={onOpen}>✓ Déjà en test</button>
+          : <button type="button" className={'vl-btn sm ' + (v[0] === 'no' ? 'ghost' : 'lime')} onClick={onLaunch}>🚀 Tester</button>}
       </div>
     </article>
   );
@@ -310,28 +362,22 @@ function Dossiers({ list, onOpen, onNew }: { list: Item[]; onOpen: (i: Item) => 
 }
 
 /* ===================== Dossier 360° ===================== */
-const SECTIONS: [string, string][] = [['pays', 'Pays'], ['marche', 'Marché'], ['concu', 'Concurrence'], ['sourcing', 'Fournisseurs'], ['calc', 'Prix de revient'], ['pub', 'Pub'], ['plan', 'Plan d’action'], ['risques', 'Risques'], ['sources', 'Sources']];
-function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo, onAnalyze }: { it: Item; shop: any; toast: (m: string) => void; prefs: { usd: number; budget: number }; fws: Fw[]; onBack: () => void; onPatch: (p: Partial<Item>) => void; onRemove: () => void; onGo: (t: string) => void; onAnalyze: (n: string, im?: any) => void }) {
+const LASTING: Record<string, [string, string]> = { durable: ['Tient dans le temps', 'ok'], saison: ['Produit de saison', 'warn'], mode: ['Mode passagère', 'bad'] };
+const SECTIONS: [string, string][] = [['pays', 'Pays'], ['marche', 'Marché'], ['gagnant', 'Client et vendeur'], ['concu', 'Concurrence'], ['local', 'Fournisseurs locaux'], ['sourcing', 'Alibaba'], ['medias', 'Vidéos et photos'], ['calc', 'Prix de revient'], ['pub', 'Pub'], ['plan', 'Plan d’action'], ['risques', 'Risques'], ['sources', 'Sources']];
+function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo, onAnalyze, onReload }: { it: Item; shop: any; toast: (m: string) => void; prefs: { usd: number; budget: number; cpa?: number }; fws: Fw[]; onReload: () => void; onBack: () => void; onPatch: (p: Partial<Item>) => void; onRemove: () => void; onGo: (t: string) => void; onAnalyze: (n: string, im?: any) => void }) {
   const d = it.data || {}; const s = d.sourcing || {}; const radarOnly = it.kind === 'radar';
+  const [launch, setLaunch] = useState(false);
   const [pbusy, setPbusy] = useState(false);
   async function photo(f?: File) {
     if (!f) return; if (f.size > 5_000_000) return toast('Photo trop lourde (5 Mo max).');
     setPbusy(true); try { const url = await uploadFile(sb(), shop.id, f, 'veille'); setData({ image: { url, by: 'Votre photo', page: null } }); toast('Photo mise à jour'); } catch (e: any) { toast(errText(e)); } setPbusy(false);
   }
-  const [sec, setSec] = useState('pays'); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false);
+  const [sec, setSec] = useState('pays'); const [del, setDel] = useState(false);
   const verdict = d.verdict === 'go' ? ['Go', 'ok', 'Lancez un test'] : d.verdict === 'non' ? ['Non', 'bad', 'À éviter pour l’instant'] : ['À tester', 'warn', 'Petit test avant de stocker'];
   const go = (id: string) => { setSec(id); document.getElementById('vl-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const setData = (p: any) => onPatch({ data: { ...d, ...p } });
 
-  async function draft() {
-    setBusy(true);
-    const desc = [d.summary, d.market?.why, ...arr(d.improvements).slice(0, 5).map((x: string) => '✓ ' + x)].filter(Boolean).join('\n\n').trim();
-    const { error } = await sb().from('products').insert({ shop_id: shop.id, name: String(d.name || it.name).slice(0, 80), description: desc || it.name, price: Number(d.offer?.price_fcfa || d.sell_fcfa) || 1000, compare_price: Number(d.offer?.old_price_fcfa) || null, stock: 0, options: arr(s.product?.variants).slice(0, 6).length ? arr(s.product?.variants).slice(0, 6).map((v: any) => String(v).slice(0, 40)) : ['Standard'], images: d.image?.url && !/pexels|openverse/i.test(d.image.by || '') ? [d.image.url] : [], active: false });
-    setBusy(false);
-    if (error) return toast(errText(error));
-    onPatch({ status: it.status === 'nouveau' || it.status === 'suivi' || it.status === 'go' ? 'test' : it.status }); toast('Produit créé en brouillon dans « Produits » : ajoutez les photos puis mettez-le en ligne');
-  }
-  const text = () => [`${it.name} · ${it.country} · note ${it.score ?? '—'}/100 · ${verdict[0]}`, d.summary, '', 'Pays :', ...arr(d.countries).map((c: any) => `- ${c.country} : ${c.score}/100, prix ${num(c.price_fcfa)} F`), '', 'Pub :', ...arr(d.ads?.platforms).map((p: any) => `- ${p.name} ${p.score}/100 : ${p.why}`), '', 'Plan :', ...arr(d.plan).map((p: any, i: number) => `${i + 1}. ${p.step} (${p.when}) : ${p.detail}`)].join('\n');
+  const text = () => [`${it.name} · ${it.country} · note ${it.score ?? '—'}/100 · ${verdict[0]}`, d.summary, '', 'Pays :', ...arr(d.countries).map((c: any) => `- ${c.country} : ${c.score}/100, prix ${num(c.price_fcfa)} F`), '', 'Pub :', ...arr(d.ads?.platforms).map((p: any) => `- ${p.name} ${p.score}/100 : ${p.why}`), '', 'Offre :', [d.offer?.price_fcfa ? num(d.offer.price_fcfa) + ' F' : '', d.offer?.bundle, d.offer?.bonus].filter(Boolean).join(' · '), '', 'Fournisseurs locaux :', ...arr(d.local_sourcing?.suppliers).map((x: any) => `- ${x.name} (${x.channel}, ${x.city || ''}) ${x.price_fcfa ? num(x.price_fcfa) + ' F' : ''} ${x.contact || ''} ${x.url || ''}`), '', 'Vidéos :', ...arr(d.media?.videos).map((v: any) => `- ${v.platform} : ${v.url}`), '', 'Plan :', ...arr(d.plan).map((p: any, i: number) => `${i + 1}. ${p.step} (${p.when}) : ${p.detail}`)].join('\n');
 
   return (
     <div className="vl vl-dos">
@@ -347,18 +393,20 @@ function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo,
           <p>{d.summary || d.why}</p>
           <div className="vl-dh-a">
             <select className="vl-status" value={it.status} onChange={(e) => onPatch({ status: e.target.value })} aria-label="Statut">{STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-            {radarOnly ? <button type="button" className="vl-btn lime" onClick={() => onAnalyze(it.name, d.image)}><Ic n="spark" /> Faire le dossier complet</button> : <>
-              <button type="button" className="vl-btn lime" disabled={busy} onClick={draft}><Ic n="bag" /> Créer le produit (brouillon)</button>
+            {d.launched?.product_id ? <button type="button" className="vl-btn ghost" onClick={() => onGo('products')}><Ic n="bag" /> Voir le produit créé</button>
+              : <button type="button" className="vl-btn lime" onClick={() => setLaunch(true)}>🚀 Tester ce produit</button>}
+            {radarOnly ? <button type="button" className="vl-btn ghost" onClick={() => onAnalyze(it.name, d.image)}><Ic n="spark" /> Faire le dossier complet</button> : <>
               <button type="button" className="vl-btn ghost" onClick={() => onGo('studio')}><Ic n="spark" /> Affiches dans le Studio</button>
               <button type="button" className="vl-btn ghost" onClick={() => copy(text(), toast, 'Dossier copié')}><Ic n="copy" /> Copier</button></>}
             <button type="button" className="vl-btn ghost icon" onClick={() => setDel(true)} aria-label="Supprimer"><Ic n="trash" /></button>
           </div>
         </div>
-        <div className={'vl-verdict t-' + (radarOnly ? tone(it.score) : verdict[1])}>
+        <div className={'vl-verdict t-' + (radarOnly ? ({ go: 'ok', watch: 'warn', no: 'bad' } as const)[radarVerdict(d, it.score)[0]] : verdict[1])}>
           <Ring v={it.score} size={112} />
-          {!radarOnly && <><b>{verdict[0]}</b><span>{verdict[2]}</span></>}
+          {radarOnly ? <><b>{radarVerdict(d, it.score)[1]}</b><span>{radarVerdict(d, it.score)[2]}</span></> : <><b>{verdict[0]}</b><span>{verdict[2]}</span></>}
         </div>
       </section>
+      {launch && <LaunchSheet it={it} d={d} shop={shop} prefs={prefs} toast={toast} onClose={() => setLaunch(false)} onDone={onReload} onGo={onGo} />}
       {del && <div className="vl-confirm"><span>Supprimer ce dossier ? Cette action est définitive.</span><button type="button" className="vl-btn ghost sm" onClick={() => setDel(false)}>Annuler</button><button type="button" className="vl-btn bad sm" onClick={onRemove}>Supprimer</button></div>}
 
       {radarOnly ? <RadarDetail it={it} /> : <>
@@ -385,6 +433,21 @@ function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo,
           <Everywhere q={s.product?.keywords_en || it.name} fr={it.name} zh={s.product?.keywords_zh} C={ALLC.find((c) => c.name === it.country) || ALLC[0]} />
         </Sec>
 
+        <Sec id="gagnant" title="Gagnant pour le client et pour vous ?" sub="Un bon produit tient dans le temps, règle un vrai problème du client et vous laisse une marge saine.">
+          <div className="vl-two">
+            <div className="vl-box"><h4>Tient-il dans le temps ? {d.durability?.lasting && LASTING[d.durability.lasting] && <span className={'vl-pill ' + LASTING[d.durability.lasting][1]}>{LASTING[d.durability.lasting][0]}</span>}</h4>
+              <p>{d.durability?.why || '—'}</p>{d.durability?.months ? <p className="vl-mute">Durée de vente estimée : environ {d.durability.months} mois</p> : null}{d.durability?.repeat && <p className="vl-note">Rachat : {d.durability.repeat}</p>}</div>
+            <div className="vl-box"><h4>Ce que chacun y gagne</h4>
+              <b className="vl-mute">Le client</b><ul className="vl-list check">{arr(d.benefits?.client).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul>
+              <b className="vl-mute">Vous</b><ul className="vl-list check">{arr(d.benefits?.seller).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
+          </div>
+          {arr(d.scenarios).length > 0 && <div className="vl-box"><h4>Ce que ça peut rapporter par mois</h4><div className="vl-scen">{arr(d.scenarios).map((x: any, i: number) => {
+            const rate = x.delivered_rate || 70; const sold = Math.round((x.orders_month || 0) * rate / 100); const mp = Number(d.unit_margin) || 0; const price = Number(d.offer?.price_fcfa) || 0;
+            return <div key={i}><b>{x.name}</b><span>{num(x.orders_month)} commandes · {rate} % livrées = <b>{num(sold)} ventes</b></span>
+              {mp ? <span>≈ <b className={mp > 0 ? 't-ok' : 't-bad'}>{num(sold * mp)} F</b> de bénéfice</span> : price ? <span>≈ <b>{num(sold * price)} F</b> encaissés</span> : null}{x.note && <em>{x.note}</em>}</div>; })}</div>
+            <p className="vl-mute">Le bénéfice exact se calcule dans « Prix de revient » plus bas, avec vos vrais chiffres.</p></div>}
+        </Sec>
+
         <Sec id="concu" title="Concurrence et disponibilité" sub={'Ce qui existe déjà au ' + it.country + ' et comment faire mieux.'}>
           <div className="vl-two">
             <div className="vl-box">
@@ -402,7 +465,26 @@ function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo,
           {arr(d.improvements).length > 0 && <div className="vl-box"><h4>Améliorations pour vous démarquer</h4><ul className="vl-list check">{arr(d.improvements).map((e: string, i: number) => <li key={i}>{e}</li>)}</ul></div>}
         </Sec>
 
+        <Sec id="local" title="Fournisseurs locaux et proches" sub="Acheter sans passer par la Chine : grossistes du pays et des voisins, Facebook Marketplace, WhatsApp, Dubaï. Vérifiez toujours avant de payer.">
+          {arr(d.local_sourcing?.suppliers).length ? <div className="vl-locs">{arr(d.local_sourcing.suppliers).map((x: any, i: number) => {
+            const wa = String(x.contact || '').replace(/\D/g, '');
+            return <div key={i} className="vl-loc"><div className="h"><b>{x.name}</b><span className="vl-pill mute">{x.channel}</span></div>
+              <span className="vl-mute">{[x.city, x.country].filter(Boolean).join(', ')}{x.price_fcfa ? ' · ' + num(x.price_fcfa) + ' F' : ''}{x.moq ? ' · min. ' + x.moq : ''}</span>
+              {x.note && <p>{x.note}</p>}
+              <div className="vl-links">{x.url && <a href={x.url} target="_blank" rel="noopener">Voir la page ↗</a>}{x.contact && x.contact_ok && wa.length >= 8 && <a href={'https://wa.me/' + wa} target="_blank" rel="noopener"><Ic n="chat" /> WhatsApp</a>}{x.contact && <span className={x.contact_ok ? '' : 'vl-mute'}>{x.contact}{x.contact_ok ? '' : ' (numéro à vérifier)'}</span>}{x.v && <span className={'vl-pill ' + (x.v === 'source' || x.v === 'ok' ? 'ok' : 'mute')}>{x.v === 'source' || x.v === 'ok' ? 'lien vérifié' : x.v}</span>}</div></div>; })}</div>
+            : <p className="vl-mute">Aucun fournisseur local trouvé pour l’instant. Cherchez vous-même :</p>}
+          <div className="vl-links" style={{ marginTop: 8 }}><a href={'https://www.facebook.com/marketplace/search/?query=' + encodeURIComponent(it.name)} target="_blank" rel="noopener">Facebook Marketplace ↗</a><a href={'https://www.facebook.com/search/groups/?q=' + encodeURIComponent('grossiste ' + it.name + ' ' + it.country)} target="_blank" rel="noopener">Groupes de grossistes ↗</a><a href={'https://www.google.com/search?q=' + encodeURIComponent('grossiste ' + it.name + ' ' + it.country + ' whatsapp')} target="_blank" rel="noopener">Google ↗</a></div>
+          {arr(d.local_sourcing?.tips).length > 0 && <div className="vl-box"><h4>Acheter local sans se faire avoir</h4><ul className="vl-list check">{arr(d.local_sourcing.tips).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>}
+        </Sec>
+
         <Sourcing it={it} d={d} s={s} toast={toast} shop={shop} setData={setData} />
+
+        <Sec id="medias" title="Vidéos et photos du produit" sub="Pour voir le produit en vrai et vous inspirer pour vos pubs. Ne republiez pas les vidéos des autres : refaites les vôtres.">
+          {arr(d.media?.videos).length > 0 ? <ul className="vl-vids">{arr(d.media.videos).map((v: any, i: number) => <li key={i}><a href={v.url} target="_blank" rel="noopener"><span className={'vl-plat p-' + String(v.platform).toLowerCase()}>▶ {v.platform}</span> {v.title || 'Voir la vidéo'} ↗</a>{v.why && <p>{v.why}</p>}</li>)}</ul>
+            : <p className="vl-mute">Pas de vidéo trouvée automatiquement.</p>}
+          <div className="vl-links" style={{ margin: '8px 0' }}><a href={L.tiktok(s.product?.keywords_en || it.name)} target="_blank" rel="noopener">Vidéos TikTok ↗</a><a href={'https://www.youtube.com/results?search_query=' + encodeURIComponent((s.product?.keywords_en || it.name) + ' review')} target="_blank" rel="noopener">Avis YouTube ↗</a><a href={L.meta(it.name, (ALLC.find((c) => c.name === it.country) || ALLC[0]).iso)} target="_blank" rel="noopener">Pubs Facebook actives ↗</a></div>
+          {arr(d.media?.photos).length > 0 && <div className="vl-photos">{arr(d.media.photos).map((ph: any, i: number) => <a key={i} href={ph.page || ph.url} target="_blank" rel="noopener"><img src={ph.url} alt={'Photo ' + (i + 1) + ' de ' + it.name} loading="lazy" referrerPolicy="no-referrer" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = 'none'; }} /></a>)}</div>}
+        </Sec>
         <Calc it={it} d={d} s={s} prefs={prefs} fws={fws} setData={setData} />
 
         <Sec id="pub" title="Publicité" sub="Les plateformes où vos clients achètent, selon leurs habitudes dans ce pays.">
@@ -439,7 +521,9 @@ function Dossier({ it, shop, toast, prefs, fws, onBack, onPatch, onRemove, onGo,
 
 function RadarDetail({ it }: { it: Item }) {
   const d = it.data || {};
-  return <Sec id="resume" title="Ce que dit le radar" sub="Résumé rapide. Le dossier complet ajoute l’analyse par pays, les fournisseurs, le transport, le prix de revient et le plan pub.">
+  return <Sec id="resume" title="Ce que dit le radar" sub="Résumé rapide. Le dossier complet ajoute l’analyse par pays, les fournisseurs locaux et Alibaba, les vidéos, le transport, le prix de revient et le plan pub.">
+    <div className="vl-facts"><Fact k={d.lasting && LASTING[d.lasting] ? LASTING[d.lasting][0] : 'Durée'} v={d.lasting_why} /><Fact k="Ce que le client y gagne" v={d.client_benefit} /><Fact k="Ce que le vendeur y gagne" v={d.seller_benefit} /><Fact k="Offre à appliquer" v={d.offer} /><Fact k="Où l’acheter près de chez vous" v={d.local_source} /></div>
+    {d.video?.url && <p><a className="vl-btn ghost sm" href={d.video.url} target="_blank" rel="noopener">▶ Voir une vidéo du produit ({d.video.platform})</a></p>}
     <div className="vl-facts"><Fact k="Pourquoi ça marche" v={d.why} /><Fact k="Concurrence" v={d.saturation} /><Fact k="Prix d’achat estimé" v={d.buy_usd ? usd(d.buy_usd) : null} /><Fact k="Prix de vente conseillé" v={d.sell_fcfa ? num(d.sell_fcfa) + ' F' : null} /><Fact k="Marge estimée par pièce" v={d.margin_fcfa != null ? num(d.margin_fcfa) + ' F' : null} /><Fact k="Plateformes" v={arr(d.platforms).join(', ')} /></div>
     {arr(d.seen_on).length > 0 ? <div className="vl-box"><h4>Où on l’a vu <Reliab d={d} /></h4><Proofs list={arr(d.seen_on)} big /></div>
       : arr(d.signals).length > 0 && <div className="vl-box"><h4>Signaux</h4><ul className="vl-list">{arr(d.signals).map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>}
@@ -517,6 +601,9 @@ function Calc({ it, d, s, prefs, fws, setData }: { it: Item; d: any; s: any; pre
   // Coût d'une commande livrée : la pub se paie aussi pour les commandes refusées, et les refus coûtent un aller-retour du livreur.
   const perDelivered = landed + N(v.cpa) / okRate + N(v.ship) + (N(v.ship) * (1 - okRate)) / okRate;
   const margin = N(v.price) - perDelivered; const pct = N(v.price) ? Math.round((margin / N(v.price)) * 100) : 0;
+  // Bénéfice par vente gardé dans le dossier : il sert aux scénarios « Ce que ça peut rapporter par mois ».
+  const um = Number.isFinite(margin) ? Math.round(margin) : 0;
+  useEffect(() => { if (!um || um === Number(d.unit_margin)) return; const id = setTimeout(() => setData({ unit_margin: um }), 1500); return () => clearTimeout(id); }, [um]); // eslint-disable-line react-hooks/exhaustive-deps
   const capital = landed * N(v.qty); const maxCpa = Math.max(0, (N(v.price) - landed - N(v.ship) - (N(v.ship) * (1 - okRate)) / okRate) * okRate);
   const fr = (x: number, d = 1) => x.toLocaleString('fr-FR', { maximumFractionDigits: d });
   const roas = margin > 0 && N(v.cpa) ? fr(N(v.price) / (N(v.cpa) / okRate)) : '—';
@@ -736,3 +823,161 @@ const IC: Record<string, string> = {
   img: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
 };
 function Ic({ n }: { n: string }) { return <svg className="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={IC[n]} /></svg>; }
+
+
+/* ===================== Tester ce produit : page produit en un clic ===================== */
+// Prix « commerce » : arrondi au 500 supérieur, puis 11 900 plutôt que 12 000.
+const nicePrice = (x: number) => { if (!x) return 0; const r = Math.ceil(x / 500) * 500; return r % 1000 === 0 && r > 1000 ? r - 100 : r; };
+const STYLES: [string, string, string][] = [['auto', 'Auto', 'Zelvo choisit selon le produit'], ['vente', 'Vente', 'Clair, efficace, pour tout'], ['impact', 'Impact', 'Gros titres, gadgets et sport'], ['luxe', 'Luxe', 'Élégant, beauté et cadeaux'], ['doux', 'Doux', 'Arrondi, bébé, maison, bien-être'], ['classique', 'Classique', 'Ancienne page à onglets']];
+const YT = /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?v=|shorts\/)|youtu\.be\/)[\w-]{6,}/i;
+const LAUNCH_STEPS = ['Lecture du dossier', 'Écriture du texte de vente', 'Copie des photos dans votre stockage', 'Création des offres et du script closeur'];
+
+function LaunchSheet({ it, d, shop, prefs, toast, onClose, onDone, onGo }: { it: Item; d: any; shop: any; prefs: { cpa?: number; budget: number }; toast: (m: string) => void; onClose: () => void; onDone: () => void; onGo: (t: string) => void }) {
+  const locals = arr(d.local_sourcing?.suppliers);
+  const [step, setStep] = useState(0);
+  const [pick, setPick] = useState<number>(locals.length ? 0 : -1);
+  const [supName, setSupName] = useState(locals[0]?.name || ''); const [supTel, setSupTel] = useState(locals[0]?.contact || '');
+  const advised = Number(d.offer?.price_fcfa || d.sell_fcfa) || 0;
+  const [cost, setCost] = useState<string>(String(locals[0]?.price_fcfa || d.calc_cost || (d.calc?.buy ? d.calc.buy + (d.calc.ship || 0) : '') || ''));
+  const [price, setPrice] = useState<string>(advised ? String(advised) : '');
+  const [stock, setStock] = useState<string>('10');
+  const [vars, setVars] = useState<string>(arr(d.sourcing?.product?.variants).slice(0, 6).join(', '));
+  const [cpa, setCpa] = useState<string>(String(prefs.cpa ?? 2500));
+  const [style, setStyle] = useState('auto'); const [accent, setAccent] = useState('');
+  const [web, setWeb] = useState(true); const [own, setOwn] = useState<string[]>([]); const [vids, setVids] = useState<string[]>([]); const [yt, setYt] = useState('');
+  const [up, setUp] = useState(''); const [busy, setBusy] = useState(false); const [tick, setTick] = useState(0);
+  const [o2, setO2] = useState({ on: true, price: '', free: true }); const [o3, setO3] = useState({ on: true, price: '', free: true });
+  const [zone, setZone] = useState<{ fee: number; driver: number; label: string } | null>(null);
+  const [res, setRes] = useState<any>(null); const [dup, setDup] = useState(false); const [live, setLive] = useState(false);
+
+  useEffect(() => {
+    sb().from('delivery_zones').select('label,fee,driver_cost,mode,country').eq('shop_id', shop.id).eq('active', true).order('fee').then(({ data }: any) => {
+      const z = (data || []).find((x: any) => x.mode !== 'bus' && (!x.country || x.country === 'ML')) || (data || [])[0];
+      if (z) setZone({ fee: Number(z.fee) || 0, driver: Number(z.driver_cost) || 0, label: z.label });
+    });
+  }, [shop.id]);
+  useEffect(() => { if (!busy) return; const t = setInterval(() => setTick((x) => Math.min(LAUNCH_STEPS.length - 1, x + 1)), 7000); return () => clearInterval(t); }, [busy]);
+
+  const choose = (i: number) => { setPick(i); const x = locals[i]; if (x) { setSupName(x.name || ''); setSupTel(x.contact || ''); if (x.price_fcfa) setCost(String(x.price_fcfa)); } else { setSupName(''); setSupTel(''); } };
+  const P = Number(price) || 0, C = Number(cost) || 0, A = Number(cpa) || 0, S = Number(stock) || 0;
+  const dl = zone ? zone.fee - zone.driver : 0; // ce que la livraison rapporte (+) ou coûte (−) par commande
+  const net = P ? P - C + dl - A : 0; const maxCpa = P ? P - C + dl : 0; const stockCost = C * S;
+  // Packs conseillés : 2 pièces −15 %, 3 pièces −25 %, jamais sous le prix d'achat.
+  const sug = (q: number, off: number) => P ? Math.max(nicePrice(P * q * (1 - off)), C * q + 500) : 0;
+  const pk = (q: number, o: { on: boolean; price: string; free: boolean }) => { const pr = Number(o.price) || sug(q, q === 2 ? 0.15 : 0.25); return { q, pr, net: pr - C * q + (o.free ? -(zone?.driver || 0) : dl) - A, save: P * q - pr, ok: pr > C * q && pr < P * q }; };
+  const pack2 = pk(2, o2), pack3 = pk(3, o3);
+  const webCount = new Set([d.image?.url && !/pexels|openverse/i.test(String(d.image?.by || '')) ? d.image.url : null, ...arr(d.media?.photos).map((x: any) => x?.url)].filter(Boolean)).size;
+  const ok1 = P > 0 && C < P;
+
+  async function addPhotos(files: FileList | null) {
+    if (!files?.length) return; setUp('p');
+    try { const urls: string[] = []; for (const f of Array.from(files).slice(0, 8 - own.length)) { if (f.size > 5_000_000) { toast('« ' + f.name + ' » dépasse 5 Mo'); continue; } urls.push(await uploadFile(sb(), shop.id, f, 'produits')); } setOwn((l) => [...l, ...urls]); }
+    catch (e: any) { toast(errText(e)); }
+    setUp('');
+  }
+  async function addVideo(f?: File) {
+    if (!f) return; if (f.size > 25 * 1024 * 1024) return toast('Vidéo trop lourde (25 Mo maximum). Compressez-la avec CapCut ou envoyez-la sur YouTube et collez le lien.');
+    setUp('v'); try { const u = await uploadFile(sb(), shop.id, f, 'pages'); setVids((l) => [...l, u].slice(0, 4)); } catch (e: any) { toast(errText(e)); } setUp('');
+  }
+  const addYt = () => { const u = yt.trim(); if (!YT.test(u)) return toast('Collez un lien YouTube (vidéo ou Short). Les liens TikTok ne s’affichent pas dans une page : envoyez plutôt le fichier.'); setVids((l) => [...l, u].slice(0, 4)); setYt(''); };
+
+  async function go(again = false) {
+    if (!ok1) { setStep(0); return toast(P ? 'Le prix d’achat doit être plus petit que le prix de vente.' : 'Indiquez votre prix de vente.'); }
+    const offers = [o2.on && pack2.ok ? { quantity: 2, price: pack2.pr, free_shipping: o2.free } : null, o3.on && pack3.ok ? { quantity: 3, price: pack3.pr, free_shipping: o3.free } : null].filter(Boolean);
+    setBusy(true); setTick(0); setDup(false);
+    try {
+      const j = await api({ action: 'launch', shop: shop.id, item: it.id, again, price: P, cost: C, stock: S, variants: vars.split(',').map((x) => x.trim()).filter(Boolean), images: own, videos: vids, web_photos: web, style: style === 'auto' ? null : style, accent: accent || null, offers, supplier: supName ? { name: supName, contact: supTel } : null });
+      setRes(j); onDone();
+    } catch (e: any) { if (/déjà/i.test(e.message)) setDup(true); else toast(e.message); }
+    setBusy(false);
+  }
+  async function goLive() {
+    const { error } = await sb().from('products').update({ active: true }).eq('id', res.product.id).eq('shop_id', shop.id);
+    if (error) return toast(errText(error)); setLive(true); toast('Page en ligne : copiez le lien pour votre pub.');
+  }
+  const url = res ? (typeof window !== 'undefined' ? location.origin : '') + shopBase(shop.slug) + '/produit/' + res.product.id : '';
+
+  if (res) {
+    const pr = res.product; const todo = [!res.videos && 'Ajoutez 1 ou 2 vidéos du produit (dans la fiche, bloc « Vidéo »)', web && webCount > 0 && 'Remplacez les photos du web par les vôtres dès que vous avez le produit', 'Relisez le texte et la garantie', !live && 'Mettez la page en ligne, puis lancez la pub'].filter(Boolean) as string[];
+    return <Sheet title="✅ Page produit créée" onClose={onClose}>
+      <div className="ls-done">
+        <div className="ls-dh">{pr.images?.[0] ? <img src={pr.images[0]} alt="" /> : <Thumb img={d.image} name={pr.name} cat={d.category} size={72} />}
+          <div><b>{pr.name}</b>{res.tagline && <span>{res.tagline}</span>}<em className={'vl-pill ' + (live ? 'ok' : 'warn')}>{live ? 'En ligne' : 'Brouillon : invisible pour les clients'}</em></div></div>
+        <ul className="ls-got">
+          <li><b>{res.images}</b> photo{res.images > 1 ? 's' : ''}</li><li><b>{res.videos}</b> vidéo{res.videos > 1 ? 's' : ''}</li><li><b>{res.offers}</b> offre{res.offers > 1 ? 's' : ''} en pack</li>
+          <li><b>{res.benefits}</b> bénéfices</li><li><b>{res.faq}</b> questions</li><li>{res.guarantee ? '✓' : '—'} Garantie</li><li>{res.gift ? '✓' : '—'} Cadeau</li><li>{res.pitch ? '✓' : '—'} Script closeur</li>
+        </ul>
+        <div className="ls-todo"><b>Il vous reste :</b><ol>{todo.map((t) => <li key={t}>{t}</li>)}</ol></div>
+        <div className="ls-acts">
+          <a className="vl-btn ink" href={shopBase(shop.slug) + '/produit/' + pr.id + (live ? '' : '?apercu=' + pr.preview_token)} target="_blank" rel="noopener">👁 {live ? 'Voir la page' : 'Voir l’aperçu'}</a>
+          <button type="button" className="vl-btn ghost" onClick={() => { onClose(); onGo('products'); }}>✏️ Ouvrir la fiche</button>
+          {live ? <button type="button" className="vl-btn lime" onClick={() => copy(url, toast, 'Lien copié : collez-le dans votre pub')}>🔗 Copier le lien pour la pub</button>
+            : <button type="button" className="vl-btn lime" onClick={goLive}>🚀 Mettre en ligne maintenant</button>}
+        </div>
+        <p className="vl-mute">Les avis clients ne sont pas inventés : après chaque livraison, le bouton « ⭐ Demander un avis » des commandes envoie le lien au client.</p>
+      </div>
+    </Sheet>;
+  }
+
+  const Bar = ({ k, v, cls }: { k: string; v: number; cls?: string }) => <div className={'ls-row' + (cls ? ' ' + cls : '')}><span>{k}</span><b>{v > 0 ? '+ ' : v < 0 ? '− ' : ''}{num(Math.abs(v))} F</b></div>;
+  return <Sheet title="🚀 Tester ce produit" onClose={onClose}>
+    <ol className="ls-steps">{['Prix et stock', 'Page et vidéos', 'Offres'].map((l, i) => <li key={l} className={i === step ? 'on' : i < step ? 'done' : ''}><button type="button" onClick={() => (i === 0 || ok1) && setStep(i)} disabled={busy}><i>{i < step ? '✓' : i + 1}</i>{l}</button></li>)}</ol>
+
+    {busy ? <div className="ls-busy"><i className="vl-spin" /><b>Zelvo écrit votre page…</b><ul>{LAUNCH_STEPS.map((l, i) => <li key={l} className={i < tick ? 'done' : i === tick ? 'on' : ''}>{i < tick ? '✓' : i === tick ? '…' : '·'} {l}</li>)}</ul><span className="vl-mute">20 à 40 secondes. Ne fermez pas cette fenêtre.</span></div>
+
+    : step === 0 ? <>
+      <div className="vl-f"><span>Fournisseur</span>
+        {locals.length > 0 && <select className="vl-in" value={pick} onChange={(e) => choose(Number(e.target.value))}>{locals.map((x: any, i: number) => <option key={i} value={i}>{x.name}{x.city ? ' · ' + x.city : ''}{x.price_fcfa ? ' · ' + num(x.price_fcfa) + ' F' : ''}</option>)}<option value={-1}>Un autre fournisseur</option></select>}
+        <div className="vl-two"><input className="vl-in" value={supName} onChange={(e) => setSupName(e.target.value)} placeholder="Nom du fournisseur" /><input className="vl-in" value={supTel} onChange={(e) => setSupTel(e.target.value)} placeholder="Son numéro (facultatif)" inputMode="tel" /></div></div>
+      <div className="vl-two">
+        <label className="vl-f"><span>Prix d’achat par pièce, rendu Bamako (F)</span><input className="vl-in" inputMode="numeric" value={cost} onChange={(e) => setCost(e.target.value.replace(/\D/g, ''))} placeholder="ex. 4500" /></label>
+        <label className="vl-f"><span>Prix de vente (F)</span><input className="vl-in" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} placeholder="ex. 9900" /></label>
+      </div>
+      {C > 0 && <div className="ls-chips"><span>Idées de prix :</span>{[2.5, 3].map((k) => { const v = nicePrice(C * k); return <button key={k} type="button" className={P === v ? 'on' : ''} onClick={() => setPrice(String(v))}>{num(v)} F <small>(achat × {String(k).replace('.', ',')})</small></button>; })}{advised > 0 && <button type="button" className={P === advised ? 'on' : ''} onClick={() => setPrice(String(advised))}>{num(advised)} F <small>(prix vu par la veille)</small></button>}</div>}
+      <div className="vl-two">
+        <label className="vl-f"><span>Pièces achetées pour le test</span><input className="vl-in" inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value.replace(/\D/g, ''))} /></label>
+        <label className="vl-f"><span>Variantes (séparées par des virgules)</span><input className="vl-in" value={vars} onChange={(e) => setVars(e.target.value)} placeholder="ex. Noir, Blanc, Rose" /></label>
+      </div>
+      {P > 0 && C > 0 && <div className={'ls-calc ' + (net >= 1500 ? 'good' : net > 0 ? 'mid' : 'bad')}>
+        <b className="ls-h">Ce que vous gagnez par vente livrée</b>
+        <Bar k="Prix de vente" v={P} /><Bar k="Prix d’achat" v={-C} />
+        {zone && <Bar k={`Livraison (${zone.label} : le client paie ${num(zone.fee)} F, le livreur coûte ${num(zone.driver)} F)`} v={dl} />}
+        <div className="ls-row"><span>Pub par vente <small>(estimation, à ajuster)</small></span><b>− <input className="ls-mini" inputMode="numeric" value={cpa} onChange={(e) => setCpa(e.target.value.replace(/\D/g, ''))} aria-label="Pub par vente" /> F</b></div>
+        <div className="ls-row tot"><span>Bénéfice net</span><b>{net < 0 ? '− ' : ''}{num(Math.abs(net))} F{P ? ' · ' + Math.round((net / P) * 100) + ' %' : ''}</b></div>
+        <p>{net <= 0 ? 'À ce prix, chaque vente vous fait perdre de l’argent : montez le prix ou trouvez moins cher.' : net < 1500 ? 'Marge serrée : la moindre hausse de la pub mange le bénéfice. Visez au moins 1 500 F net.' : 'Bonne marge pour un test.'} Votre pub ne doit pas dépasser <b>{num(Math.max(0, maxCpa))} F par vente</b>, sinon vous perdez.</p>
+        {S > 0 && <p>Stock du test : {S} × {num(C)} F = <b>{num(stockCost)} F</b>{prefs.budget ? (stockCost > prefs.budget ? ' · au-dessus de votre budget de ' + num(prefs.budget) + ' F' : ' · dans votre budget') : ''}. Tout vendu : ≈ <b>{num(Math.max(0, net) * S)} F</b> de bénéfice.</p>}
+        {!zone && <p className="vl-mute">Ajoutez votre zone de livraison (Livraison) pour inclure le coût du livreur.</p>}
+      </div>}
+      <div className="ls-nav"><span /><button type="button" className="vl-btn lime" disabled={!ok1} onClick={() => setStep(1)}>Suivant : la page →</button></div>
+    </>
+
+    : step === 1 ? <>
+      <div className="vl-f"><span>Modèle de page</span><div className="ls-styles">{STYLES.map(([k, l, t]) => <button key={k} type="button" className={'ls-st s-' + k + (style === k ? ' on' : '')} onClick={() => setStyle(k)} aria-pressed={style === k}><i /><b>{l}</b><small>{t}</small></button>)}</div></div>
+      <div className="vl-f"><span>Couleur de la page</span><div className="ls-chips"><button type="button" className={!accent ? 'on' : ''} onClick={() => setAccent('')}>Auto <small>(prise sur la photo)</small></button>{['#169B45', '#E11D48', '#7C3AED', '#0EA5E9', '#F59E0B', '#111827'].map((c) => <button key={c} type="button" className={'sw' + (accent === c ? ' on' : '')} style={{ background: c }} onClick={() => setAccent(c)} aria-label={'Couleur ' + c} />)}<label className="sw pick" title="Autre couleur"><input type="color" value={accent || '#169B45'} onChange={(e) => setAccent(e.target.value.toUpperCase())} />+</label></div></div>
+      <div className="vl-f"><span>Vos photos <small>(conseillé : 3 à 6, fond simple, produit en main)</small></span>
+        <label className="vl-btn ghost sm" style={{ cursor: 'pointer', justifySelf: 'start' }}>{up === 'p' ? 'Envoi…' : '📷 Ajouter des photos'}<input type="file" accept="image/*" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} /></label>
+        {own.length > 0 && <div className="vl-photos">{own.map((u) => <span key={u} className="ls-ph"><img src={u} alt="" /><button type="button" aria-label="Retirer" onClick={() => setOwn((l) => l.filter((x) => x !== u))}>×</button></span>)}</div>}
+        <label className="vl-cbx"><input type="checkbox" checked={web && webCount > 0} disabled={!webCount} onChange={(e) => setWeb(e.target.checked)} /> {webCount ? `Ajouter les ${webCount} photo${webCount > 1 ? 's' : ''} trouvée${webCount > 1 ? 's' : ''} par la veille (à remplacer par les vôtres dès que possible)` : 'La veille n’a pas trouvé de photo : ajoutez les vôtres'}</label></div>
+      <div className="vl-f"><span>Vos vidéos <small>(la vidéo vend plus que la photo)</small></span>
+        <div className="ls-vrow"><label className="vl-btn ghost sm" style={{ cursor: 'pointer' }}>{up === 'v' ? 'Envoi…' : '🎬 Envoyer une vidéo (MP4, 25 Mo max)'}<input type="file" accept="video/mp4,video/webm,video/quicktime" hidden onChange={(e) => { addVideo(e.target.files?.[0]); e.target.value = ''; }} /></label>
+          <input className="vl-in" value={yt} onChange={(e) => setYt(e.target.value)} placeholder="…ou collez un lien YouTube" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addYt(); } }} /><button type="button" className="vl-btn ghost sm" disabled={!yt.trim()} onClick={addYt}>Ajouter</button></div>
+        {vids.length > 0 && <ul className="ls-vids">{vids.map((u, i) => <li key={u}>🎬 {YT.test(u) ? 'YouTube' : 'Vidéo ' + (i + 1)} <span>{u.split('/').pop()?.slice(-28)}</span><button type="button" aria-label="Retirer" onClick={() => setVids((l) => l.filter((x) => x !== u))}>×</button></li>)}</ul>}
+        {!vids.length && <small className="vl-mute">Pas encore de vidéo ? Vous pourrez l’ajouter plus tard dans la fiche.</small>}</div>
+      <div className="ls-nav"><button type="button" className="vl-btn ghost" onClick={() => setStep(0)}>← Retour</button><button type="button" className="vl-btn lime" disabled={!!up} onClick={() => setStep(2)}>Suivant : les offres →</button></div>
+    </>
+
+    : <>
+      <p className="vl-mute" style={{ marginTop: 0 }}>Les packs font monter le panier moyen. Prix conseillés : −15 % sur 2 pièces, −25 % sur 3. Modifiez-les si vous voulez.</p>
+      {([[o2, setO2, pack2], [o3, setO3, pack3]] as const).map(([o, set, pk2]) => <div key={pk2.q} className={'ls-pack' + (o.on ? '' : ' off')}>
+        <label className="vl-cbx"><input type="checkbox" checked={o.on} onChange={(e) => (set as any)({ ...o, on: e.target.checked })} /> <b>{pk2.q} pièces</b></label>
+        <input className="vl-in" inputMode="numeric" disabled={!o.on} value={o.price || (pk2.pr ? String(pk2.pr) : '')} onChange={(e) => (set as any)({ ...o, price: e.target.value.replace(/\D/g, '') })} aria-label={'Prix pour ' + pk2.q + ' pièces'} />
+        <label className="vl-cbx"><input type="checkbox" disabled={!o.on} checked={o.free} onChange={(e) => (set as any)({ ...o, free: e.target.checked })} /> Livraison offerte</label>
+        {o.on && (pk2.ok ? <small>{num(Math.round(pk2.pr / pk2.q))} F la pièce · le client économise {num(pk2.save)} F · <b className={pk2.net > 0 ? 't-ok' : 't-bad'}>bénéfice net {pk2.net < 0 ? '− ' : ''}{num(Math.abs(pk2.net))} F</b></small>
+          : <small className="t-bad">Le prix doit être sous {num(P * pk2.q)} F et au-dessus de {num(C * pk2.q)} F.</small>)}
+      </div>)}
+      <div className="ls-recap"><b>Zelvo va écrire :</b> nom vendeur, accroche et badge, texte Problème → Solution, bénéfices, mode d’emploi, cadeau, garantie, questions fréquentes, script du closeur. Modèle <b>{STYLES.find((x) => x[0] === style)?.[1]}</b> · {own.length + (web ? webCount : 0)} photo{own.length + (web ? webCount : 0) > 1 ? 's' : ''} · {vids.length} vidéo{vids.length > 1 ? 's' : ''}. Créée en <b>brouillon</b> : vous verrez l’aperçu avant de la mettre en ligne.{own.length + (web ? webCount : 0) === 0 && <p style={{ margin: "6px 0 0", fontWeight: 600, color: "var(--bad)" }}>Aucune photo : la page sera vide en haut. Ajoutez au moins une photo (étape 2) avant de la mettre en ligne.</p>}</div>
+      {dup && <div className="vl-confirm"><span>Une page a déjà été créée à partir de ce produit.</span><button type="button" className="vl-btn ghost sm" onClick={() => { onClose(); onGo('products'); }}>Voir la fiche</button><button type="button" className="vl-btn ink sm" onClick={() => go(true)}>En créer une autre</button></div>}
+      <div className="ls-nav"><button type="button" className="vl-btn ghost" onClick={() => setStep(1)}>← Retour</button><button type="button" className="vl-btn lime big" disabled={!!up} onClick={() => go()}>✨ Créer la page produit</button></div>
+    </>}
+  </Sheet>;
+}

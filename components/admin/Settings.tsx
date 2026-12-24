@@ -16,6 +16,8 @@ const FIELDS: [string, string, string][] = [
   ['announcement', 'Bandeau d’annonce (haut de la boutique)', 'Livraison rapide partout au Mali · Payez à la réception'], ['delivery_promise', 'Délai de livraison affiché', 'moins de 24 h'],
   ['apdp_number', 'N° de déclaration APDP (facultatif)', ''], ['refund_days', 'Satisfait ou remboursé (jours)', '2'],
   ['pixel_meta', 'Pixel Meta (ID)', ''], ['pixel_tiktok', 'Pixel TikTok (ID)', ''],
+  ['cutoff_hour', 'Heure limite pour une livraison le lendemain (ex. 15 = 15 h, vide = pas de compte à rebours)', ''],
+  ['exit_offer', 'Petit geste si un client hésite à partir (F retirés de sa commande, 0 = désactivé)', '0'],
 ];
 
 export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (m: string) => void; onSaved: () => void }) {
@@ -26,9 +28,13 @@ export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (
   async function save(e: React.FormEvent) {
     e.preventDefault(); setErr('');
     for (const k of PHONES) if (f[k] && !mlPhone(f[k]).ok) return setErr('« ' + FIELDS.find((x) => x[0] === k)![1] + ' » doit être un numéro malien.');
-    const row: any = { ...f, refund_days: Number(f.refund_days) || 2 };
+    const ch = String(f.cutoff_hour ?? '').trim(); const chN = Number(ch);
+    if (ch && !(Number.isInteger(chN) && chN >= 6 && chN <= 22)) return setErr('L’heure limite doit être un nombre entre 6 et 22 (ex. 15).');
+    const eo = Number(String(f.exit_offer ?? '0').replace(/\D/g, '')) || 0; if (eo > 5000) return setErr('Le petit geste ne peut pas dépasser 5 000 F.');
+    const row: any = { ...f, refund_days: Number(f.refund_days) || 2, cutoff_hour: ch ? chN : null, exit_offer: eo };
     for (const k of PHONES) if (row[k]) row[k] = mlPhone(row[k]).digits;
     Object.keys(row).forEach((k) => { if (row[k] === '') row[k] = k === 'name' ? shop.name : null; });
+    row.exit_offer = eo;
     const { error } = await sb().from('shops').update(row).eq('id', shop.id);
     if (error) return setErr(errText(error)); toast('Boutique enregistrée'); onSaved();
   }

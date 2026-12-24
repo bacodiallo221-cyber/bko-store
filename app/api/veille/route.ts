@@ -63,7 +63,7 @@ async function openverse(q: string) {
 }
 // Photo d'une fiche du radar : la vraie photo du produit sur une page où il a été vu, sinon Pexels, sinon Openverse.
 async function picFor(p: any, pk: string | null) {
-  const links = (p.seen_on || []).filter((x: any) => x.url && (x.v === 'source' || x.v === 'ok')).concat((p.seen_on || []).filter((x: any) => x.url && x.v !== 'source' && x.v !== 'ok')).map((x: any) => String(x.url)).slice(0, 3);
+  const links = (p.seen_on || []).filter((x: any) => x.url && (x.v === 'source' || x.v === 'ok')).concat((p.seen_on || []).filter((x: any) => x.url && x.v !== 'source' && x.v !== 'ok')).map((x: any) => String(x.url)).slice(0, 4);
   if (links.length && left() > 9000) {
     const got = await Promise.all(links.map((u: string) => ogImage(u, 3500)));
     const hit = got.find(Boolean); if (hit) return hit;
@@ -114,13 +114,102 @@ export async function POST(req: Request) {
   if (!integ.gemini_key) return err('NO_GEMINI_KEY');
   const key = integ.gemini_key; const pk = (integ as any).pexels_key || null;
   try {
+    // ---------- Photos des fiches du radar (après coup, sans IA) ----------
+    if (b.action === 'pics') {
+      const ids = (Array.isArray(b.ids) ? b.ids : []).filter((x: any) => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)).slice(0, 16);
+      if (!ids.length) return NextResponse.json({ items: [] });
+      const { data: rows } = await db.from('veille_items').select('id,name,data').eq('shop_id', shop).in('id', ids);
+      const todo = (rows || []).filter((r: any) => !r.data?.image && !r.data?.pic_tried);
+      const pics = await Promise.all(todo.map((r: any) => picFor({ ...(r.data || {}), name: r.name }, pk)));
+      const out = await Promise.all(todo.map(async (r: any, i: number) => {
+        const data = { ...(r.data || {}), pic_tried: true, ...(pics[i] ? { image: pics[i] } : {}) };
+        await db.from('veille_items').update({ data }).eq('id', r.id).eq('shop_id', shop);
+        return { id: r.id, image: pics[i] || null };
+      }));
+      return NextResponse.json({ items: out });
+    }
+    // ---------- Tester ce produit : page produit complète en un clic (brouillon à relire) ----------
+    if (b.action === 'launch') {
+      const { data: it } = await db.from('veille_items').select('*').eq('id', String(b.item || '')).eq('shop_id', shop).maybeSingle();
+      if (!it) return err('NOT_FOUND', 404);
+      const d: any = it.data || {};
+      // Déjà testé : on ne recrée pas une deuxième fiche par erreur (sauf si le vendeur le demande).
+      if (d.launched?.product_id && !b.again) {
+        const { data: ex } = await db.from('products').select('id').eq('id', d.launched.product_id).eq('shop_id', shop).maybeSingle();
+        if (ex) return err('ALREADY_LAUNCHED', 409);
+      }
+      const price = int(b.price, 100, 1e8); const cost = int(b.cost, 0, 1e8) ?? 0; const stock = int(b.stock, 0, 100000) ?? 0;
+      if (!price) return err('BAD_PRICE');
+      if (cost >= price) return err('COST_TOO_HIGH');
+      const variants = (Array.isArray(b.variants) ? b.variants : []).map((x: any) => clean(x, 40)).filter(Boolean).slice(0, 10);
+      const sup = b.supplier && typeof b.supplier === 'object' ? { name: clean(b.supplier.name, 80), contact: clean(b.supplier.contact, 40), note: clean(b.supplier.note, 200) } : null;
+      const mine = Array.isArray(b.offers) ? b.offers.map((o: any) => ({ quantity: o?.quantity, price: o?.price, free_shipping: o?.free_shipping })) : null;
+      const facts = JSON.stringify({ name: it.name, summary: d.summary || d.why, problem: d.market?.problem, target: d.market?.target, why: d.market?.why || d.why, improvements: d.improvements, offer: d.offer || d.offer_line || d.offer, client: d.benefits?.client || d.client_benefit, objections: d.ads?.objections, hooks: d.ads?.hooks, angles: d.ads?.angles, durability: d.durability || d.lasting_why }).slice(0, 6000);
+      const prompt = `Tu es copywriter e-commerce pour une boutique en paiement à la livraison au ${clean(it.country, 40) || 'Mali'} (clients sur Facebook, TikTok et WhatsApp, français simple, phrases courtes, ton chaleureux et honnête).
+Écris la page produit complète à partir de ces informations : ${facts}
+Prix de vente : ${price} FCFA.${mine ? (mine.length ? ' Offres prévues : ' + mine.map((o: any) => o.quantity + ' pièces à ' + o.price + ' FCFA' + (o.free_shipping !== false ? ' avec livraison offerte' : '')).join(' ; ') + '. Ne promets pas d’autre offre ni d’autre livraison offerte.' : ' Pas d’offre en pack et pas de livraison offerte : ne les promets pas.') : ''}${variants.length ? ' Variantes : ' + variants.join(', ') + '.' : ''}
+Techniques autorisées : parler du client (vous), bénéfices avant caractéristiques, inverser le risque (paiement à la livraison, garantie), répondre aux objections avant qu'il les pose, ancrage avec le prix barré seulement s'il est réel, appel à l'action clair.
+Règles strictes : n'invente AUCUN avis client, aucun chiffre de ventes, aucune certification, aucune caractéristique technique non donnée ci-dessus. Pas de fausse urgence. Promesses vraies et vérifiables seulement. Paiement à la livraison et livraison rapide sont de vrais arguments.
+JSON attendu :
+{"name":"nom commercial court (2 à 5 mots, max 60 caractères)","tagline":"phrase d'accroche sous le nom (max 90 caractères)","badge":"étiquette courte pour la photo (max 22 caractères, ex. Nouveau à Bamako, Livraison offerte dès 2)","intro":"ouverture en méthode Problème-Agitation-Solution : 1 phrase qui nomme le problème avec les mots du client, 1 phrase qui fait sentir la gêne au quotidien, puis 1 à 2 phrases sur la solution et le résultat concret (3 à 4 phrases au total, pas de superlatifs vides)","benefits":["5 bénéfices : chacun dit ce que ça change pour le client puis la caractéristique qui le permet (ex. Restez au frais toute la journée grâce à 3 vitesses de ventilation), une phrase courte chacun"],"how":"comment l'utiliser, en 2 à 3 phrases","gift":"cadeau ou bonus simple et peu coûteux à offrir avec la commande (ex. housse, câble, guide), ou null","guarantee":"garantie réaliste (ex. échange si défaut à la livraison), ou null","offers":[{"quantity":2,"price":prix total en FCFA pour 2 pièces (réduction 10 à 20 %),"free_shipping":true},{"quantity":3,"price":prix total pour 3 pièces,"free_shipping":true}],"faq":[5 objets {"q":"question que se pose le client","a":"réponse courte et vraie"}] (inclure : paiement à la livraison, délai de livraison, comment vérifier le produit à la réception),"style":"vente|impact|luxe|doux" (luxe = montres, parfums, bijoux, haut de gamme ; doux = beauté, bébé, maison, bien-être ; impact = gadgets, sport, auto, promo forte ; vente = le reste),"closer_brief":"ce que le closeur doit savoir du produit en 4 à 6 lignes","closer_pitch":"script d'appel du closeur : salutation, rappel de la commande, 2 arguments, réponses aux 3 objections principales, confirmation de l'adresse et de l'heure"}
+${RULES}`;
+      const r = await ask(key, prompt, { search: false });
+      const c: any = r.data || {};
+      // Photos : les vôtres d'abord, puis celles trouvées sur le web (copiées dans votre stockage pour ne jamais disparaître).
+      const own = (Array.isArray(b.images) ? b.images : []).filter((u: any) => typeof u === 'string' && /^https:\/\//.test(u)).slice(0, 8);
+      const mainImg = d.image?.url && !/pexels|openverse/i.test(String(d.image?.by || '')) ? d.image.url : null;
+      const web = b.web_photos === false ? [] : Array.from(new Set([mainImg, ...((d.media?.photos || []).map((x: any) => x?.url))].filter((u: any) => typeof u === 'string' && /^https:\/\//.test(u)))).slice(0, 5) as string[];
+      async function copyImg(u: string, i: number) {
+        try {
+          const res = await fetch(u, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZelvoBot/1.0)', accept: 'image/*' }, cache: 'no-store', signal: AbortSignal.timeout(6000) });
+          const ct = res.headers.get('content-type') || ''; if (!res.ok || !/^image\/(jpeg|png|webp)/.test(ct)) return null;
+          const buf = new Uint8Array(await res.arrayBuffer()); if (buf.length < 3000 || buf.length > 5_000_000) return null;
+          const path = shop + '/veille/' + Date.now() + '-' + i + '.' + (ct.includes('png') ? 'png' : ct.includes('webp') ? 'webp' : 'jpg');
+          const { error: ue } = await db.storage.from('produits').upload(path, buf, { contentType: ct, upsert: false }); if (ue) return null;
+          return db.storage.from('produits').getPublicUrl(path).data.publicUrl as string;
+        } catch { return null; }
+      }
+      const copied = left() > 12000 ? (await Promise.all(web.map(copyImg))).filter(Boolean) as string[] : [];
+      const images = [...own, ...copied].slice(0, 8);
+      const benefits = (Array.isArray(c.benefits) ? c.benefits : []).map((x: any) => clean(x, 160)).filter(Boolean).slice(0, 6);
+      const faq = (Array.isArray(c.faq) ? c.faq : []).map((x: any) => ({ q: clean(x?.q, 160), a: clean(x?.a, 400) })).filter((x: any) => x.q && x.a).slice(0, 8);
+      const blocks: any[] = [];
+      if (c.intro) blocks.push({ type: 'text', text: clean(c.intro, 900) });
+      if (benefits.length) blocks.push({ type: 'title', text: 'Pourquoi vous allez l’adorer' }, { type: 'benefits', items: benefits });
+      if (images[1]) blocks.push({ type: 'image', url: images[1], caption: '' });
+      if (c.how) blocks.push({ type: 'title', text: 'Comment l’utiliser' }, { type: 'text', text: clean(c.how, 600) });
+      if (c.gift) blocks.push({ type: 'title', text: '🎁 Offert avec votre commande' }, { type: 'text', text: clean(c.gift, 300) });
+      if (c.guarantee) blocks.push({ type: 'title', text: '✅ Notre garantie' }, { type: 'text', text: clean(c.guarantee, 300) + '\n\nVous payez seulement à la livraison, après avoir vu le produit.' });
+      // Vos vidéos (fichiers envoyés ou liens YouTube) : en tête de la galerie de la page.
+      const vids = (Array.isArray(b.videos) ? b.videos : []).filter((u: any) => typeof u === 'string' && /^https:\/\//.test(u) && u.length < 600).slice(0, 4);
+      vids.forEach((u: string, i: number) => blocks.splice(Math.min(blocks.length, 1 + i), 0, { type: 'video', url: u, caption: '' }));
+      if (faq.length) blocks.push({ type: 'faq', items: faq });
+      const name = clean(c.name || it.name, 60) || clean(it.name, 60);
+      const description = [clean(c.intro, 900), benefits.map((x: string) => '✓ ' + x).join('\n')].filter(Boolean).join('\n\n') || name;
+      const old = int(d.offer?.old_price_fcfa, price + 1, price * 3);
+      const ins: any = { shop_id: shop, name, description, price, cost, stock, options: variants.length ? variants : ['Standard'], images, active: false,
+        tagline: clean([c.badge, c.tagline].filter(Boolean).join(' · '), 160) || null, compare_price: old || null, blocks,
+        closer_brief: clean([c.closer_brief, sup ? 'Fournisseur : ' + sup.name + (sup.contact ? ' (' + sup.contact + ')' : '') : ''].filter(Boolean).join('\n'), 2000) || null,
+        closer_pitch: clean(c.closer_pitch, 4000) || null, page_style: ['vente', 'impact', 'luxe', 'doux', 'classique'].includes(b.style) ? b.style : ['vente', 'impact', 'luxe', 'doux'].includes(c.style) ? c.style : 'vente',
+        page_accent: typeof b.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.accent) ? b.accent.toUpperCase() : null };
+      const { data: prod, error: pe } = await db.from('products').insert(ins).select('id,name,preview_token,page_style,images').single();
+      if (pe) return err('DB_ERROR', 500, pe.message);
+      // Offres en pack : celles réglées par le vendeur, sinon celles proposées par l'IA (toujours sous le prix normal et au-dessus du prix d'achat).
+      const offers = (mine ?? (Array.isArray(c.offers) ? c.offers : [])).map((o: any) => ({ product_id: prod.id, quantity: int(o?.quantity, 2, 10), bundle_price: int(o?.price, 1, 1e8), free_shipping: o?.free_shipping !== false, highlight: Number(o?.quantity) === 2 }))
+        .filter((o: any) => o.quantity && o.bundle_price && o.bundle_price < price * o.quantity && o.bundle_price > cost * o.quantity).slice(0, 3);
+      if (offers.length) await db.from('product_offers').insert(offers);
+      await db.from('veille_items').update({ status: 'test', data: { ...d, launched: { product_id: prod.id, at: new Date().toISOString(), supplier: sup, cost, price } } }).eq('id', it.id).eq('shop_id', shop);
+      return NextResponse.json({ product: prod, images: images.length, offers: offers.length, videos: vids.length, faq: faq.length, benefits: benefits.length, gift: !!c.gift, guarantee: !!c.guarantee, pitch: !!c.closer_pitch, tagline: ins.tagline });
+    }
     // ---------- Radar : deux recherches en parallèle (le monde et l'Afrique), puis fusion ----------
     if (b.action === 'radar') {
       const cat = clean(b.category, 60); const country = clean(b.country, 40) || 'Mali';
       const SHAPE = `JSON attendu : {"season":[{"label":"événement ou saison à venir dans le pays","when":"période","tip":"quoi vendre"}] (3 max),
 "products":[8 objets {"name":"nom simple en français","category":"catégorie","why":"pourquoi ça marche, 1 à 2 phrases","trend":"hausse|stable|baisse","score":0-100 pour le pays « ${country} »,"saturation":"faible|moyenne|forte" (concurrence dans ce pays),"buy_usd":prix d'achat unitaire estimé sur Alibaba en USD,"sell_fcfa":prix de vente conseillé dans ce pays en FCFA,"margin_fcfa":marge nette estimée par pièce après transport et pub en FCFA,
 "seen_on":[{"platform":"nom exact de la plateforme où tu as vu la preuve (TikTok, Facebook, Instagram, YouTube, Pinterest, Snapchat, X, Reddit, Telegram, WhatsApp, Amazon, AliExpress, Temu, Shein, Alibaba, Jumia, Jiji, Konga, Kilimall, Coin Afrique, Expat-Dakar, Avito, Google Trends…)","proof":"preuve courte et datée si possible (ex. 12 M de vues, pub active depuis 3 mois, n°1 des ventes)","url":"lien exact trouvé dans tes recherches, sinon null"}] (2 à 5),
+"lasting":"durable|saison|mode" (durable = besoin permanent ou consommable racheté ; saison = fête, chaleur, rentrée… ; mode = buzz passager),"lasting_why":"pourquoi, en 1 phrase","client_benefit":"ce que le client y gagne concrètement (problème réglé, gain de temps ou d'argent, fierté…)","seller_benefit":"ce que le vendeur y gagne (marge, rachat, peu de retours, facile à livrer et à expliquer…)","offer":"offre prête à appliquer en 1 ligne, ex. 1 pièce 9 900 F · 2 pièces 17 000 F · livraison offerte dès 2","local_source":"où l'acheter près du pays si possible (grossiste Bamako/Dakar/Abidjan/Lagos/Dubaï, Facebook Marketplace…), sinon null","video":{"platform":"TikTok|YouTube|Facebook|Instagram","url":"lien exact d'une vidéo du produit trouvée dans tes recherches, sinon null"},
 "platforms":["où faire la pub pour ce pays : TikTok|Facebook|Instagram|WhatsApp|Snapchat|Google"],"keywords_en":"mots-clés anglais pour Alibaba","keywords_zh":"mots-clés chinois","battery":true si batterie lithium,"fragile":true si fragile,"weight_kg":poids estimé emballé}]}
+Le score doit récompenser les produits qui TIENNENT dans le temps et profitent aux deux côtés : besoin réel du client, prix accessible, marge confortable après pub et livraison (au moins 30 % du prix), produit léger, peu fragile, facile à expliquer en vidéo, peu de retours et rachat possible. Baisse fortement le score des buzz passagers, des gadgets inutiles et des produits trop fragiles ou trop chers à livrer.
 Classe du meilleur score au moins bon. Évite les produits de marque (contrefaçon), les médicaments, les armes et les produits interdits à l'import.`;
       const world = `Tu es un chasseur de produits gagnants pour l'e-commerce (dropshipping et paiement à la livraison).
 ${ctx(b)}
@@ -148,6 +237,9 @@ ${SHAPE} ${RULES}`;
         seen_on: (Array.isArray(p.seen_on) ? p.seen_on : []).slice(0, 5).map((x: any) => ({ platform: clean(x?.platform, 30), proof: clean(x?.proof, 140), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform),
         signals: [] as string[], lenses: [lens],
         keywords_en: clean(p.keywords_en, 80), keywords_zh: clean(p.keywords_zh, 60), battery: !!p.battery, fragile: !!p.fragile, weight_kg: Number(p.weight_kg) || null,
+        lasting: ['durable', 'saison', 'mode'].includes(p.lasting) ? p.lasting : null, lasting_why: clean(p.lasting_why, 200),
+        client_benefit: clean(p.client_benefit, 220), seller_benefit: clean(p.seller_benefit, 220), offer: clean(p.offer, 200), local_source: clean(p.local_source, 200),
+        video: /^https:\/\//.test(String(p.video?.url || '')) ? { platform: clean(p.video?.platform, 20), url: clean(p.video.url, 400) } : null,
       });
       const list: any[] = [];
       (['monde', 'afrique'] as const).forEach((lens, k) => {
@@ -164,8 +256,8 @@ ${SHAPE} ${RULES}`;
       list.forEach((p) => { p.signals = p.seen_on.slice(0, 3).map((s: any) => s.platform + ' : ' + s.proof); p.cross = p.lenses.length > 1; });
       list.sort((a, c) => c.score - a.score);
       const allSrc = [...(okRes[0]?.sources || []), ...(okRes[1]?.sources || [])];
-      const st = await checkLinks(list.flatMap((p: any) => p.seen_on.map((x: any) => x.url)), allSrc);
-      list.forEach((p: any) => { p.seen_on = stamp(p.seen_on, st); });
+      const st = await checkLinks([...list.flatMap((p: any) => p.seen_on.map((x: any) => x.url)), ...list.map((p: any) => p.video?.url)], allSrc);
+      list.forEach((p: any) => { p.seen_on = stamp(p.seen_on, st); if (p.video && st[p.video.url] === 'mort') p.video = null; });
       const pics = await Promise.all(list.slice(0, 16).map((p: any) => picFor(p, pk)));
       list.forEach((p: any, i: number) => {
         if (pics[i]) p.image = pics[i]; p.proofs_ok = proofsOk(p.seen_on); p.reliability = reliab(p.proofs_ok);
@@ -254,18 +346,45 @@ JSON attendu :
 "shipping":{"air_fcfa_kg":tarif avion estimé par kg vers le pays,"sea_fcfa_cbm":tarif bateau estimé par m³,"air_days":"délai avion","sea_days":"délai bateau","customs":"dédouanement et taxes à prévoir","tips":["conseils transport"]},
 "certifications":["normes ou papiers utiles"]}
 ${RULES}`;
-      const [a, c] = await Promise.all([ask(key, p1, { url: !!link, image: photo }), ask(key, p2, { url: !!link, image: photo })]);
+      const p3 = `Tu es acheteur local et chasseur de contenus pour l'e-commerce en Afrique de l'Ouest.
+${ctx({ ...b, country: countries[0] })}
+${what}
+Mission 1 : trouver où acheter ce produit PRÈS du pays principal, sans passer par la Chine : grossistes et importateurs de ${countries[0] || 'Mali'} et des pays voisins (Bamako, Dakar, Abidjan, Ouagadougou, Conakry, Lagos, Accra), Facebook Marketplace et groupes Facebook de grossistes, chaînes WhatsApp et Telegram de grossistes, vendeurs Jumia/Coin Afrique qui font du gros, et les hubs Dubaï (Dragon Mart, Deira) et Guangzhou utilisés par les commerçants africains.
+Mission 2 : trouver des vidéos réelles de ce produit (TikTok, YouTube, Facebook, Instagram) : démonstrations, avis, pubs qui marchent, pour s'en inspirer.
+Mission 3 : trouver des pages avec de bonnes photos du produit.
+Mission 4 : dire si le produit tient dans le temps et ce qu'il apporte au client et au vendeur, avec 3 scénarios de vente par mois.
+JSON attendu :
+{"local_suppliers":[jusqu'à 6 {"name":"nom du vendeur, grossiste ou page","channel":"Facebook Marketplace|groupe Facebook|WhatsApp|Telegram|Jumia|Coin Afrique|boutique physique|grossiste Dubaï|grossiste Guangzhou|autre","city":"ville","country":"pays","price_fcfa":prix unitaire constaté ou null,"moq":quantité minimum ou null,"contact":"numéro WhatsApp ou téléphone publié, sinon null","url":"lien exact trouvé, sinon null","note":"remarque (fiabilité, délai)"}],
+"local_tips":["conseils pour acheter localement sans se faire arnaquer"],
+"videos":[jusqu'à 6 {"platform":"TikTok|YouTube|Facebook|Instagram","title":"titre ou description courte","url":"lien exact trouvé","why":"ce qu'il faut en retenir pour vos pubs"}],
+"photos":[jusqu'à 6 {"url":"lien direct d'une image du produit (https, se terminant si possible par .jpg/.png/.webp)","page":"page d'où vient l'image"}],
+"durability":{"lasting":"durable|saison|mode","months":durée de vie commerciale estimée en mois,"why":"explication","repeat":"rachat possible ? (consommable, accessoire, cadeau…)"},
+"benefits":{"client":["ce que le client y gagne"],"seller":["ce que le vendeur y gagne"]},
+"scenarios":[3 objets {"name":"prudent|réaliste|ambitieux","orders_month":commandes par mois,"delivered_rate":taux de livraison réussie en %,"note":"hypothèse"}]}
+${RULES}`;
+      const [a, c, m] = await Promise.all([ask(key, p1, { url: !!link, image: photo }), ask(key, p2, { url: !!link, image: photo }), ask(key, p3, { url: !!link }).catch(() => null)]);
       const up = /^https:\/\//.test(String(b.image_url || '')) ? { url: clean(b.image_url, 500), by: clean(b.image_by, 60) || 'Votre photo', page: null } : null;
       const image = up || (link ? await ogImage(link) : null) || await pexels(pk, c.data?.product?.keywords_en || name) || await openverse(c.data?.product?.keywords_en || name);
       // Vérification des liens : preuves, fournisseurs. Un lien mort est retiré.
       const sup = Array.isArray(c.data?.suppliers) ? c.data.suppliers : [];
       const seen = Array.isArray(a.data?.seen_on) ? a.data.seen_on.slice(0, 8).map((x: any) => ({ platform: clean(x?.platform, 30), proof: clean(x?.proof, 160), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform) : [];
-      const st = await checkLinks([...seen.map((x: any) => x.url), ...sup.map((x: any) => x?.url)], [...a.sources, ...c.sources]);
+      const https = (u: any) => (/^https:\/\//.test(String(u || '')) ? clean(u, 500) : null);
+      const md = m?.data || {};
+      const locals = (Array.isArray(md.local_suppliers) ? md.local_suppliers : []).slice(0, 6).filter((x: any) => x?.name).map((x: any) => ({ name: clean(x.name, 80), channel: clean(x.channel, 40), city: clean(x.city, 40), country: clean(x.country, 40), price_fcfa: int(x.price_fcfa, 0, 1e8), moq: int(x.moq, 0, 1e6), contact: clean(x.contact, 40) || null, url: https(x.url), note: clean(x.note, 200) }));
+      const vids = (Array.isArray(md.videos) ? md.videos : []).slice(0, 6).map((x: any) => ({ platform: clean(x?.platform, 20), title: clean(x?.title, 140), url: https(x?.url), why: clean(x?.why, 200) })).filter((x: any) => x.url);
+      const photos = (Array.isArray(md.photos) ? md.photos : []).slice(0, 6).map((x: any) => ({ url: https(x?.url), page: https(x?.page) })).filter((x: any) => x.url && !/logo|favicon|sprite|placeholder/i.test(x.url));
+      const st = await checkLinks([...seen.map((x: any) => x.url), ...sup.map((x: any) => x?.url), ...locals.map((x: any) => x.url), ...vids.map((x: any) => x.url), ...photos.map((x: any) => x.url)], [...a.sources, ...c.sources, ...(m?.sources || [])]);
       const seenV = stamp(seen, st);
       if (c.data && sup.length) c.data.suppliers = stamp(sup.filter((x: any) => x && x.name), st);
-      const data = { ...a.data, seen_on: seenV, proofs_ok: proofsOk(seenV), reliability: reliab(proofsOk(seenV)), sourcing: c.data, countries_asked: countries, link: link || null, image, checked_at: new Date().toISOString() };
+      for (const x of locals) { const ph = phoneOk(x.contact, x.country || countries[0] || 'Mali'); (x as any).contact_ok = ph.ok; if (ph.v) x.contact = ph.v; }
+      const local_sourcing = { suppliers: stamp(locals, st), tips: (Array.isArray(md.local_tips) ? md.local_tips : []).slice(0, 6).map((x: any) => clean(x, 200)) };
+      const media = { videos: stamp(vids, st).filter((x: any) => x.url), photos: photos.filter((x: any) => st[x.url] !== 'mort') };
+      const durability = md.durability ? { lasting: ['durable', 'saison', 'mode'].includes(md.durability.lasting) ? md.durability.lasting : null, months: int(md.durability.months, 0, 240), why: clean(md.durability.why, 300), repeat: clean(md.durability.repeat, 200) } : null;
+      const benefits = md.benefits ? { client: (Array.isArray(md.benefits.client) ? md.benefits.client : []).slice(0, 5).map((x: any) => clean(x, 200)), seller: (Array.isArray(md.benefits.seller) ? md.benefits.seller : []).slice(0, 5).map((x: any) => clean(x, 200)) } : null;
+      const scenarios = (Array.isArray(md.scenarios) ? md.scenarios : []).slice(0, 3).map((x: any) => ({ name: clean(x?.name, 20), orders_month: int(x?.orders_month, 0, 100000), delivered_rate: int(x?.delivered_rate, 0, 100), note: clean(x?.note, 160) })).filter((x: any) => x.orders_month);
+      const data = { ...a.data, local_sourcing, media, durability, benefits, scenarios, seen_on: seenV, proofs_ok: proofsOk(seenV), reliability: reliab(proofsOk(seenV)), sourcing: c.data, countries_asked: countries, link: link || null, image, checked_at: new Date().toISOString() };
       const score = int(a.data.score, 0, 100);
-      const src = uniq([...a.sources, ...c.sources]);
+      const src = uniq([...a.sources, ...c.sources, ...(m?.sources || [])]);
       const { data: row, error } = await db.from('veille_items').insert({ shop_id: shop, kind: 'dossier', name: clean(a.data.name || name || 'Produit', 140), zone: clean(b.zone, 40), country: countries[0] || 'Mali', score, status: a.data.verdict === 'go' ? 'go' : 'suivi', saved: true, data, sources: src }).select().single();
       if (error) return err('DB_ERROR', 500, error.message);
       return NextResponse.json({ item: row });

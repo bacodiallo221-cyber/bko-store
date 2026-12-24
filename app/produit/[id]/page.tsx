@@ -10,20 +10,29 @@ import IntlOrderForm from '@/components/IntlOrderForm';
 import Blocks from '@/components/Blocks';
 import { Countdown, StickyCta, Gallery, Tabs } from '@/components/Urgency';
 import { ProductCard } from '@/components/Showcase';
+import ProductLanding from '@/components/ProductLanding';
+import { getPreview } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata({ params }: { params: { id: string } }) {
+export async function generateMetadata({ params, searchParams }: { params: { id: string }; searchParams?: { apercu?: string } }) {
+  if (searchParams?.apercu) return { title: 'Aperçu', robots: { index: false, follow: false } };
   const store = await getStore(); const p = store?.products.find((x: any) => x.id === params.id);
   return p ? { title: p.name, description: p.tagline || p.description?.slice(0, 150), openGraph: { title: p.name, description: p.tagline || p.description?.slice(0, 150), images: p.images?.slice(0, 1), type: 'website' } } : {};
 }
 
-export default async function ProductPage({ params }: { params: { id: string } }) {
+export default async function ProductPage({ params, searchParams }: { params: { id: string }; searchParams?: { apercu?: string } }) {
   const B = base();
   const store = await getStore();
   if (!store) return <NotReady />;
   const { shop } = store;
-  const p = store.products.find((x: any) => x.id === params.id);
+  let p = store.products.find((x: any) => x.id === params.id);
+  // Aperçu du vendeur : la page d'un brouillon, avec le lien secret (formulaire désactivé).
+  let preview = false;
+  if (searchParams?.apercu) {
+    const d = await getPreview(params.id, String(searchParams.apercu));
+    if (d) { p = { ...(p || {}), ...d, cur: p?.cur || 'XOF' }; preview = !d.active; }
+  }
   if (!p) notFound();
   const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
   const showStock = p.stock > 0 && (p.stock_display === 'always' || (p.stock_display === 'low' && p.stock <= (p.low_stock_at || 10)));
@@ -34,6 +43,8 @@ export default async function ProductPage({ params }: { params: { id: string } }
   const cat = (store.categories || []).find((c: any) => c.id === p.category_id);
   const related = [...store.products.filter((x: any) => x.id !== p.id && x.stock > 0 && x.category_id && x.category_id === p.category_id),
     ...store.products.filter((x: any) => x.id !== p.id && x.stock > 0 && x.category_id !== p.category_id)].slice(0, 4);
+  // Page de vente moderne par défaut ; « classique » garde l'ancienne mise en page à onglets.
+  if (p.page_style !== 'classique' || preview) return <ProductLanding store={store} p={p} B={B} cat={cat} related={related} preview={preview} />;
   return (
     <main className="wrap">
       <Header shop={shop} categories={store.categories} active={cat ? 'c:' + cat.slug : 'all'} />

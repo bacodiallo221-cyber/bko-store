@@ -40,6 +40,8 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const [busy, setBusy] = useState(false); const [serverErr, setServerErr] = useState('');
   const [done, setDone] = useState<any>(null); const [upsellState, setUpsellState] = useState<'offer' | 'added' | 'no'>('offer');
   const [source, setSource] = useState<string | null>(null);
+  const [bump, setBump] = useState(false); const [exitOff, setExitOff] = useState(0);
+  useEffect(() => { try { setExitOff(sessionStorage.getItem('zv-exit') === '1' ? Number(shop.exit_offer) || 0 : 0); } catch {} }, [step, shop.exit_offer]);
   const top = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -161,7 +163,10 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
       return setServerErr(errText(error));
     }
     try { fetch('/api/push-order', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: SLUG, number: data.number }) }).catch(() => {}); } catch { /* alerte facultative */ }
-    setDone({ ...data, at: Date.now(), phone: ph.digits, items: [qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : '')] });
+    let dataX = data;
+    try { if (sessionStorage.getItem('zv-exit') === '1') { const r = await sb().rpc('apply_exit_offer', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (Number(r.data) > 0) { dataX = { ...dataX, total: dataX.total - Number(r.data) }; sessionStorage.removeItem('zv-exit'); } } } catch { /* facultatif */ }
+    if (bump && data.upsell) { const r = await sb().rpc('add_upsell', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (!r.error && r.data) { dataX = { ...dataX, total: r.data.total, upsell: null, bumped: data.upsell.name }; setUpsellState('added'); } }
+    setDone({ ...dataX, at: Date.now(), phone: ph.digits, items: [qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : ''), ...(dataX.bumped ? ['1 × ' + dataX.bumped] : [])] });
     try { (window as any).fbq?.('track', 'Purchase', { value: data.total, currency: 'XOF' }); (window as any).ttq?.track?.('CompletePayment', { value: data.total, currency: 'XOF' }); } catch {}
   }
 
@@ -177,6 +182,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     const late = new Date(done.at || Date.now()).getUTCHours() >= 18;
     return (
       <div className="ck ck-done" role="status" ref={top}>
+        <div className="cv-confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ ['--x' as any]: ((i * 37) % 100) + '%', ['--d' as any]: (i % 6) * 0.12 + 's', ['--r' as any]: (i * 47) % 360 + 'deg' }} />)}</div>
         <div className="ty-head">
           <div className="ck-ok" aria-hidden="true">✓</div>
           <h2>Merci{name.trim() ? ' ' + name.trim().split(/\s+/)[0] : ''}, commande reçue !</h2>
@@ -226,12 +232,16 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <p className="ck-sub">💵 Rien à payer maintenant : vous payez à la réception du colis.</p>
           <div className="ck-offers">{packs.map((k: any) => (
             <button type="button" key={k.quantity} className={'ck-of' + (qty === k.quantity ? ' on' : '')} onClick={() => { setQty(k.quantity); setQtyText(''); }}>
-              {k.highlight && <span className="ck-rib">LE PLUS CHOISI</span>}
+              {k.highlight && <span className="ck-rib">MEILLEURE OFFRE</span>}
               <span className="rd" />
               <span><b>{k.quantity} pièce{k.quantity > 1 ? 's' : ''}</b>
                 <small className={k.free_shipping ? '' : 'n'}>{k.free_shipping ? '🎁 Livraison offerte' + (saveOf(k) > 0 ? ' · −' + num(saveOf(k)) + ' F' : '') : (flat ? (flat.fee ? '+ ' + num(flat.fee) + ' F de livraison à ' + (shop.city_label || 'Bamako') : '🎁 Livraison offerte à ' + (shop.city_label || 'Bamako')) : '+ livraison selon le lieu')}</small></span>
               <span className="p">{num(k.bundle_price)}{(product.compare_price || k.quantity > 1) && <s>{num((product.compare_price || product.price) * k.quantity)}</s>}</span>
             </button>))}</div>
+          {(() => { const fs = packs.filter((k: any) => k.free_shipping).sort((a: any, b: any) => a.quantity - b.quantity)[0]; if (!fs) return null;
+            const ok = qty >= fs.quantity; const pc = Math.min(100, Math.round((qty / fs.quantity) * 100)); const miss = fs.quantity - qty;
+            return <div className={'ck-ship' + (ok ? ' ok' : '')}><span>{ok ? '🎉 Livraison offerte sur votre commande !' : 'Encore ' + miss + ' pièce' + (miss > 1 ? 's' : '') + ' et la livraison est offerte'}</span>
+              <i aria-hidden="true"><b style={{ width: pc + '%' }} /></i>{!ok && <button type="button" onClick={() => { setQty(fs.quantity); setQtyText(''); }}>Passer à {fs.quantity} pièces</button>}</div>; })()}
           <div className="ck-qty"><div><b>🔢 Autre quantité</b><small>Touchez le chiffre pour taper la quantité</small></div>
             <div className="stp"><button type="button" aria-label="Moins" disabled={qty <= 1} onClick={() => { setQty(Math.max(1, qty - 1)); setQtyText(''); }}>−</button>
               <input inputMode="numeric" aria-label="Quantité" value={qtyText !== '' ? qtyText : String(qty)} onChange={(e) => { const t = e.target.value.replace(/\D/g, ''); setQtyText(t); const v = parseInt(t, 10); if (v >= 1) setQty(Math.min(v, product.stock)); }} onBlur={() => setQtyText('')} />
@@ -329,7 +339,10 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
               <span>{mode === 'bus' ? '🚌 Retrait à la gare' : '📍 ' + whereTxt + (gps ? ' · position partagée' : '')} · 🕐 {SLOTS.find((s) => s[0] === slot)?.[1]}</span>
               <button type="button" className="link" onClick={() => go(1)}>✏️ Modifier mes informations</button></div>
             {loyalty > 0 && <div className="ln loy"><span>🎁 Déjà client ? −{loyalty} % appliqués automatiquement si votre numéro a déjà commandé</span></div>}
-            <div className="tot"><span>{busAfter ? 'Total produits, + frais du car à payer après l’envoi' : 'Total à payer à la livraison'}</span><b>{fmt(total)}</b></div>
+            {product.bump && <label className={'ck-bump' + (bump ? ' on' : '')}><input type="checkbox" checked={bump} onChange={(e) => setBump(e.target.checked)} />
+              {product.bump.image && <img src={product.bump.image} alt="" />}<span><b>Ajouter {product.bump.name}</b><small>{product.bump.regular > product.bump.price && <s>{num(product.bump.regular)} F</s>} {num(product.bump.price)} F seulement avec cette commande · même colis</small></span></label>}
+            {exitOff > 0 && <div className="ln loy"><span>🎁 Offre de bienvenue</span><b>−{fmt(exitOff)}</b></div>}
+            <div className="tot"><span>{busAfter ? 'Total produits, + frais du car à payer après l’envoi' : 'Total à payer à la livraison'}</span><b>{fmt(total + (bump && product.bump ? product.bump.price : 0) - exitOff)}</b></div>
           </div>
           <div className="ck-warn" role="note"><b>⚠️ Commande sérieuse uniquement</b>Répondez à notre appel et ayez le montant prêt. Les numéros qui ne décrochent pas ou refusent le colis sans raison seront bloqués.</div>
           <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => { setReady(e.target.checked); setErrs((x) => ({ ...x, ready: '' })); }} /><span>✅ J’ai compris. Je suis disponible et je paierai <b>{fmt(total)}{plusCar}</b> {busAfter ? 'au retrait du colis' : 'à la livraison'}.</span></label>
