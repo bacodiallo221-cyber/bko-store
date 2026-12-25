@@ -47,7 +47,9 @@ export function Promises({ shop }: { shop: any }) {
     setK(0);
     const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); const t0 = performance.now();
       const step = (t: number) => { const x = Math.min(1, (t - t0) / 1100); setK(1 - Math.pow(1 - x, 3)); if (x < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); }, { threshold: 0.3 });
-    io.observe(el); return () => io.disconnect();
+    // Filet de sécurité : si l'animation ne démarre pas (onglet caché, vieux téléphone), les vrais chiffres s'affichent quand même.
+    const safe = setTimeout(() => setK(1), 2500);
+    io.observe(el); return () => { io.disconnect(); clearTimeout(safe); };
   }, []);
   const c = (v: number) => <span className="n">{Math.round(v * k)}</span>;
   const h = Number(String(shop?.delivery_promise || '24').match(/\d+/g)?.slice(-1)[0]) || 24;

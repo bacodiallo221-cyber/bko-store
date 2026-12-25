@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Conditions de vente' };
 
 export default async function Conditions() {
-  const B = base();
+  const B = await base();
   const store = await getStore(); if (!store) return <NotReady />;
   const s = store.shop, d = s.refund_days || 2;
   return (

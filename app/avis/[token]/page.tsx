@@ -1,14 +1,14 @@
 'use client';
 // Page d'avis du client : lien personnel reçu après la livraison. Un seul avis par commande, marqué « Achat vérifié ».
 import { shrink } from '@/components/admin/ui';
-import { useEffect, useState } from 'react';
+import { use, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 
 const ERR: Record<string, string> = { NOT_DELIVERED: 'Vous pourrez donner votre avis une fois la commande livrée.', ALREADY_REVIEWED: 'Merci, votre avis est déjà enregistré.', ORDER_NOT_FOUND: 'Ce lien n’est pas valable.', PRODUCT_NOT_FOUND: 'Ce produit n’est plus en vente.' };
 const LABEL = ['', 'Décevant', 'Moyen', 'Bien', 'Très bien', 'Excellent'];
 
-export default function ReviewPage({ params }: { params: { token: string } }) {
-  const token = params.token;
+export default function ReviewPage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = use(params);
   const [d, setD] = useState<any>(undefined); const [rating, setRating] = useState(0); const [body, setBody] = useState(''); const [name, setName] = useState(''); const [city, setCity] = useState('');
   const [file, setFile] = useState<File | null>(null); const [prev, setPrev] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState(''); const [done, setDone] = useState(false);
   useEffect(() => {

@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Aide, livraison et retours' };
 
 export default async function Aide() {
-  const B = base();
+  const B = await base();
   const store = await getStore(); if (!store) return <NotReady />;
   const s = store.shop; const zones = store.zones || [];
   const bamako = zones.filter((z: any) => z.city === 'Bamako'), others = zones.filter((z: any) => z.city !== 'Bamako');

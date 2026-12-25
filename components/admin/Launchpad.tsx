@@ -44,7 +44,7 @@ export function Launchpad({ shop, onGo, toast }: { shop: any; onGo: (t: string) 
     { k: 'tiktok', title: 'Pixel TikTok', why: 'Seulement si vous faites de la pub TikTok.', done: st.tiktok, go: 'settings', label: 'Réglages', optional: true },
     { k: 'ai', title: 'Clé IA (OpenRouter)', why: 'Veille, textes, page produit en un clic, photos pro.', done: st.ai, go: 'veille', label: 'Veille' },
     { k: 'google', title: 'Google (Serper) pour la veille', why: 'Vraies photos et annonces locales avec les prix.', done: st.google, go: 'veille', label: 'Veille', optional: true },
-    { k: 'cutoff', title: 'Heure limite de commande', why: '« Commandez avant 15 h, livré demain » : rassure et pousse à commander.', done: st.cutoff, go: 'settings', label: 'Réglages', optional: true },
+    { k: 'cutoff', title: 'Heure limite de commande', why: '« Commandez avant 17 h, livré aujourd’hui » : rassure et pousse à commander.', done: st.cutoff, go: 'settings', label: 'Réglages', optional: true },
     { k: 'order', title: 'Commande test de bout en bout', why: 'Commandez vous-même, faites-la livrer : tout le circuit est vérifié.', done: st.order, label: 'Ouvrir la boutique', act: () => window.open(shopBase(shop.slug) || '/', '_blank') },
     { k: 'review', title: 'Premier avis client', why: 'Demandez-le après chaque livraison (encadré « Avis à demander »).', done: st.review, optional: true },
     { k: 'installed', title: 'App installée sur ce téléphone', why: 'Plus rapide, et les alertes marchent mieux.', done: st.installed, optional: true },

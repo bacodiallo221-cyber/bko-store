@@ -32,6 +32,8 @@ export function DeliveryEta({ promise, city, cutoff }: { promise?: string | null
   let days = /48/.test(p) ? 2 : /72|3 ?j/.test(p) ? 3 : /24|demain|1 ?j/.test(p) ? 1 : /même jour|aujourd/.test(p) ? 0 : null;
   if (days == null) return null;
   let left = 0;
+  // Avec une heure limite : commandé avant = livré le jour même, commandé après = le lendemain (règle du vendeur).
+  if (cutoff != null && days === 1) days = 0;
   if (cutoff != null) { const c = new Date(now); c.setHours(cutoff, 0, 0, 0); if (now >= c) days += 1; else left = Math.floor((c.getTime() - now.getTime()) / 1000); }
   const d = new Date(now); d.setDate(d.getDate() + days);
   const full = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });

@@ -8,7 +8,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const st: any = await getStore().catch(() => null);
   const name = st?.shop?.name || 'Zelvo';
   const desc = 'Commandez en ligne, payez à la livraison. ' + (st?.shop?.announcement || '');
-  let mb: URL | undefined; try { mb = new URL(siteUrl()); } catch {}
+  let mb: URL | undefined; try { mb = new URL(await siteUrl()); } catch {}
   return {
     metadataBase: mb,
     title: { default: name, template: '%s · ' + name },
@@ -21,7 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover', themeColor: '#F4F2EC' };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr" suppressHydrationWarning>
       <head>
@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" />
         <script dangerouslySetInnerHTML={{ __html: "try{var t=localStorage.getItem('zelvo-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}" }} />
       </head>
-      <body><ShopProvider slug={currentSlug()}>{children}</ShopProvider></body>
+      <body><ShopProvider slug={await currentSlug()}>{children}</ShopProvider></body>
     </html>
   );
 }

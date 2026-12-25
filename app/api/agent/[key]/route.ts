@@ -3,5 +3,5 @@ import { agentHandlers as h } from '@/lib/agentServer';
 export const dynamic = 'force-dynamic';
 export const OPTIONS = h.OPTIONS;
 export const DELETE = h.DELETE;
-export const GET = (req: Request, { params }: { params: { key: string } }) => h.GET(req, { params: { key: [params.key] } });
-export const POST = (req: Request, { params }: { params: { key: string } }) => h.POST(req, { params: { key: [params.key] } });
+export const GET = async (req: Request, { params }: { params: Promise<{ key: string }> }) => h.GET(req, { params: { key: [(await params).key] } });
+export const POST = async (req: Request, { params }: { params: Promise<{ key: string }> }) => h.POST(req, { params: { key: [(await params).key] } });

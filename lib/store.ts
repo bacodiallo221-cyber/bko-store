@@ -4,13 +4,13 @@ import { getStore as fetchStore, SHOP_SLUG, SLUG_RE, shopBase } from './supabase
 import { country, HOME, mergeGuide } from './countries';
 
 // Serveur uniquement : quelle boutique (/b/<slug>) et quel pays (?pays=SN, cookie, ou pays du visiteur) afficher.
-export function currentSlug() {
-  const h = headers().get('x-shop');
+export async function currentSlug() {
+  const h = (await headers()).get('x-shop');
   return h && SLUG_RE.test(h) ? h : SHOP_SLUG;
 }
-export function base() { return shopBase(currentSlug()); }
-export function wantedMarket() {
-  const m = headers().get('x-market');
+export async function base() { return shopBase(await currentSlug()); }
+export async function wantedMarket() {
+  const m = (await headers()).get('x-market');
   return m && /^[A-Z]{2}$/.test(m) ? m : null;
 }
 
@@ -49,16 +49,16 @@ export function viewFor(st: any, want: string | null) {
 }
 
 // Où est le visiteur (pays et ville détectés automatiquement) et a-t-il choisi lui-même son pays ?
-export function geo() {
-  const h = headers(); const c = h.get('x-geo-country'); let city = '';
+export async function geo() {
+  const h = await headers(); const c = h.get('x-geo-country'); let city = '';
   try { city = decodeURIComponent(h.get('x-geo-city') || ''); } catch {}
   return { country: c && /^[A-Z]{2}$/.test(c) ? c : null, city: city || null, auto: h.get('x-market-auto') === '1' };
 }
 
 export const getStore = cache(async () => {
-  const st = await fetchStore(currentSlug());
+  const st = await fetchStore(await currentSlug());
   if (!st) return st;
-  const v = viewFor(st, wantedMarket()); const g = geo();
+  const v = viewFor(st, await wantedMarket()); const g = await geo();
   const served = !!g.country && v.choices.some((m: any) => m.country === g.country);
   // La ville détectée sert à préremplir la livraison, seulement si le visiteur est dans le pays affiché.
   const city = g.country === v.country ? g.city : null;
@@ -66,8 +66,8 @@ export const getStore = cache(async () => {
 });
 
 // Adresse du site telle qu'ouverte (zelvo.vercel.app, bko-store.vercel.app ou votre domaine) : rien n'est écrit en dur.
-export function siteUrl() {
+export async function siteUrl() {
   if (process.env.NEXT_PUBLIC_SITE_URL) return process.env.NEXT_PUBLIC_SITE_URL;
-  const h = headers(); const host = h.get('x-forwarded-host') || h.get('host') || 'zelvo.vercel.app';
+  const h = await headers(); const host = h.get('x-forwarded-host') || h.get('host') || 'zelvo.vercel.app';
   return (host.startsWith('localhost') ? 'http://' : 'https://') + host;
 }

@@ -4,7 +4,7 @@ import { getStore } from '@/lib/store';
 import { Header, Footer } from '@/components/Shell';
 
 export default async function NotFound() {
-  const B = base();
+  const B = await base();
   const store = await getStore();
   return (
     <main className="wrap">{store && <Header shop={store.shop} categories={store.categories} />}

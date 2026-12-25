@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { errText, num } from '@/lib/format';
+import { BASE_RULE, CHANNELS, loadRules, saveRule, type Rule } from '@/lib/rules';
 import { showPhone } from '@/lib/phone';
 import { COUNTRIES, country, guide, HOME, curLabel, mergeGuide } from '@/lib/countries';
 import PhoneIntl, { CountrySelect, phoneFor } from '@/components/PhoneIntl';
@@ -109,6 +110,7 @@ function MarketCard({ m, team, products, open, onToggle, toast, onSaved, shop }:
       <div className="field"><label>Note pour l’équipe du pays</label><input value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
       {err && <p className="err">{err}</p>}
       <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : 'Enregistrer ' + c.name}</button>
+      <RulesEditor shop={shop} code={m.country} toast={toast} />
       <GuideEditor shop={shop} code={m.country} toast={toast} />
       <div className="mk-del">{!del ? <button type="button" className="btn sm ow-bad" onClick={() => setDel(true)}>Supprimer {c.name}</button> : <div className="ow-confirm">
         <span>Supprimer {c.name} ? Les prix de ce pays sont retirés et la vitrine ne le propose plus. Les anciennes commandes restent visibles. Vous pourrez le rouvrir plus tard.</span>
@@ -166,9 +168,40 @@ function HomeCard({ shop, home, team, toast, onSaved, onGo }: any) {
         <button type="button" className="btn sm" onClick={() => onGo?.('zones')}>Zones, cars, prix au km → Zones et gares</button>
       </div>
       <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : 'Enregistrer ' + c.name}</button>
+      <RulesEditor shop={shop} code={home} toast={toast} />
       <GuideEditor shop={shop} code={home} toast={toast} />
     </div>}
   </article>;
+}
+
+// Règles de vente du pays : objectifs, coûts estimés, réseaux et expérience du vendeur. Chaque pays a les siennes.
+function RulesEditor({ shop, code, toast }: { shop: any; code: string; toast: (m: string) => void }) {
+  const c = country(code); const home = shop.country_code || HOME; const cur = curLabel(c.cur);
+  const [all, setAll] = useState<any>(null); const [f, setF] = useState<any>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const fill = (r: Rule) => setF({ ...r, goal: String(r.goal), safe: String(r.safe), cpa: String(r.cpa), refus: String(r.refus), test_max: String(r.test_max), supply: r.supply == null ? '' : String(r.supply) });
+  useEffect(() => { loadRules(shop.id).then((a) => { setAll(a); fill({ ...BASE_RULE, ...(a[code] || {}) } as Rule); }); }, [shop.id, code]);
+  if (!f) return null;
+  const n = (k: string) => Number(String(f[k]).replace(/\D/g, '')) || 0;
+  async function save() {
+    setErr(''); if (n('safe') > n('goal')) return setErr('Le seuil « trop fragile » doit rester sous le bénéfice visé.'); if (n('refus') > 90) return setErr('Les refus vont de 0 à 90 %.');
+    const row: Rule = { goal: n('goal'), safe: n('safe'), cpa: n('cpa'), refus: n('refus'), test_max: n('test_max'), supply: String(f.supply).trim() === '' ? null : n('supply'), channels: f.channels, organic: f.organic, sourcing: f.sourcing, note: f.note.trim() };
+    setBusy(true); const { error } = await saveRule(shop.id, code, row); setBusy(false);
+    if (error) return setErr(errText(error)); setAll({ ...all, [code]: row }); toast('Règles de vente : ' + c.name + ' enregistré');
+  }
+  const N = (k: string, l: string, h: string) => <div className="field"><label htmlFor={'mr-' + code + k}>{l}</label><input id={'mr-' + code + k} inputMode="numeric" value={f[k]} placeholder={k === 'supply' ? 'Vide = moyenne réelle' : ''} onChange={(e) => setF({ ...f, [k]: e.target.value.replace(/\D/g, '') })} /><small className="muted">{h}</small></div>;
+  const flip = (x: string) => setF({ ...f, channels: f.channels.includes(x) ? f.channels.filter((y: string) => y !== x) : [...f.channels, x] });
+  return <details className="mk-guide"><summary>🎯 Règles de vente {c.flag} {c.name} {all[code] ? '(les vôtres)' : code === home ? '(valeurs de départ)' : '(reprises du Mali, à adapter)'}</summary>
+    <p className="muted" style={{ fontSize: 13 }}>Ces règles ne valent que pour {c.name}. Zelvo s’en sert pour la Veille et les conseils{code === home ? ', les prix et la calculette' : ''}. Montants en {cur}.</p>
+    <div className="tm-2">{N('goal', 'Bénéfice visé par vente', 'Un objectif : un bénéfice plus petit reste accepté.')}{N('safe', 'Trop fragile en dessous de', 'Zelvo conseille alors de monter le prix.')}</div>
+    <div className="tm-2">{N('cpa', 'Pub par vente (estimation)', 'Remplacée par vos vrais chiffres dès 5 ventes livrées.')}{N('refus', 'Colis refusés (%, estimation)', 'Remplacés par vos vrais refus dès 5 colis.')}</div>
+    <div className="tm-2">{N('test_max', 'Pub maximum pour un test', 'Au-delà sans vente livrée, Zelvo dit de couper.')}{N('supply', 'Commission d’appro par commande', 'Seulement s’il va chercher une pièce par commande. Un voyage de plusieurs pièces se note dans Équipe → Courses d’appro.')}</div>
+    <div className="field"><label>Où vous vendez</label><div className="mr-ch">{CHANNELS.map((x) => <button key={x} type="button" className={'btn sm' + (f.channels.includes(x) ? ' primary' : '')} aria-pressed={f.channels.includes(x)} onClick={() => flip(x)}>{x}</button>)}</div></div>
+    <label className="mk-chk"><input type="checkbox" checked={f.organic} onChange={(e) => setF({ ...f, organic: e.target.checked })} /> Je publie aussi des vidéos sans pub, et des clients m’appellent</label>
+    <div className="field"><label htmlFor={'mr-s' + code}>J’achète surtout</label><select id={'mr-s' + code} value={f.sourcing} onChange={(e) => setF({ ...f, sourcing: e.target.value })}><option value="local">Sur place, au marché</option><option value="import">À l’étranger (Chine…)</option></select></div>
+    <div className="field"><label htmlFor={'mr-n' + code}>Mon expérience dans ce pays</label><textarea id={'mr-n' + code} rows={4} maxLength={1500} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Ce qui se vend, ce qui ne marche pas, les périodes, les habitudes des clients…" /><small className="muted">L’IA en tient compte dans la Veille et les conseils.</small></div>
+    {err && <p className="err">{err}</p>}
+    <div className="ow-row"><button type="button" className="btn sm primary" disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : 'Enregistrer les règles'}</button>{code !== home && <button type="button" className="btn sm" onClick={() => fill({ ...BASE_RULE, ...(all[home] || {}), note: f.note } as Rule)}>Copier celles du pays de la boutique</button>}</div>
+  </details>;
 }
 
 // Guide du pays modifiable : on garde ce qui est proposé, on remplace, on supprime ce qu'on veut.

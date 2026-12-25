@@ -60,6 +60,8 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
   const style = ['vente', 'impact', 'luxe', 'doux'].includes(p.page_style) ? p.page_style : 'vente';
   const pal = paletteFrom(p.page_accent);
   const S = sections(p.blocks);
+  // Une question déjà écrite par le vendeur n'est pas répétée par la question automatique.
+  const asked = (re: RegExp) => S.faq.some((x: any) => re.test(x.q));
   const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
   const reviews = p.reviews || []; const avg = reviews.length ? reviews.reduce((a: number, r: any) => a + r.rating, 0) / reviews.length : 0;
   const showStock = p.stock > 0 && (p.stock_display === 'always' || (p.stock_display === 'low' && p.stock <= (p.low_stock_at || 10)));
@@ -199,9 +201,9 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
         <h2 className="lp-h2">Vos questions</h2>
         <div className="lp-faq">
           {S.faq.map((x, i) => <details key={i}><summary>{x.q}</summary><p>{x.a}</p></details>)}
-          <details><summary>Comment se passe la livraison ?</summary><p>{intl ? 'Nous vous appelons pour confirmer, puis nous livrons à l’adresse convenue.' : `À ${shop.city_label || 'Bamako'}, le livreur vous appelle et vient chez vous (${shop.delivery_promise || 'moins de 24 h'}). En région, envoi par car avec la compagnie de votre choix (48 à 72 h).`}</p></details>
-          <details><summary>Quand est-ce que je paie ?</summary><p>À la réception, en espèces, après avoir vu votre colis.</p></details>
-          <details><summary>Et si le produit ne me convient pas ?</summary><p>Satisfait ou remboursé sous {shop.refund_days || 2} jours après réception.</p></details>
+          {!asked(/livraison|livr[ée]/i) && <details><summary>Comment se passe la livraison ?</summary><p>{intl ? 'Nous vous appelons pour confirmer, puis nous livrons à l’adresse convenue.' : `À ${shop.city_label || 'Bamako'}, le livreur vous appelle et vient chez vous (${shop.delivery_promise || 'moins de 24 h'}). En région, envoi par car avec la compagnie de votre choix (48 à 72 h).`}</p></details>}
+          {!asked(/pa(ie|ye|iement)/i) && <details><summary>Quand est-ce que je paie ?</summary><p>À la réception, en espèces, après avoir vu votre colis.</p></details>}
+          {!asked(/convient|rembours|retour|échang/i) && <details><summary>Et si le produit ne me convient pas ?</summary><p>Satisfait ou remboursé sous {shop.refund_days || 2} jours après réception.</p></details>}
         </div>
       </section>
 

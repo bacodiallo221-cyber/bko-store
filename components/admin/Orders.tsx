@@ -100,7 +100,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       <div><strong>{o.customer_name}</strong><span className="muted">{o.country && o.country !== (shop.country_code || 'ML') ? country(o.country).flag + ' ' + (o.city || country(o.country).name) + ' · ' : zoneName(o.delivery_zones) + ' · '}<span className="mono">n° {o.number}</span> · {when(o.created_at)}</span></div>
       <div style={{ fontSize: 14 }}>{itemsText(o)}
         {o.scheduled_for && <span className="sched-tag">📅 {o.status === 'confirmee' ? 'Livraison programmée' : 'À rappeler'} : {fullDate(o.scheduled_for)}</span>}
-        {o.channel === 'appel' && <span className="muted">📞 Commande reçue par appel{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
+        {o.channel === 'appel' && <span className="muted">📞 Commande reçue par appel{({ facebook: ' (pub Facebook)', tiktok: ' (pub TikTok)', tiktok_organique: ' (vidéo TikTok sans pub)', facebook_organique: ' (publication Facebook sans pub)' } as any)[o.source] || ''}</span>}
         {o.channel === 'whatsapp' && <span className="muted">💬 Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
         {(o.driver || o.closer) && <span className="muted">{[o.closer ? 'Closeur : ' + o.closer.display_name : '', o.driver ? 'Livreur : ' + o.driver.display_name + (o.delegate_name ? ' · délégué à ' + o.delegate_name : '') : ''].filter(Boolean).join(' · ')}</span>}
         {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket ? ' · ticket ' + o.bus_ticket : ''}</span>}</div>
@@ -317,7 +317,7 @@ function PickupSheet({ o, onClose, update, toast }: any) {
 
 // Un client appelle (ou écrit) directement depuis une pub sans passer par le site : on enregistre sa commande ici,
 // elle suit ensuite le même parcours (numéro, livreur, fichier clients, contacts). S'il hésite, on le garde pour le relancer.
-const SRC: [string, string, string][] = [['facebook', 'appel', 'Appel depuis une pub Facebook / Instagram'], ['facebook', 'whatsapp', 'WhatsApp depuis une pub Facebook / Instagram'], ['tiktok', 'appel', 'Appel depuis TikTok'], ['whatsapp', 'whatsapp', 'WhatsApp de la boutique'], ['direct', 'appel', 'Appel direct (bouche-à-oreille, ancien client)']];
+const SRC: [string, string, string][] = [['tiktok_organique', 'appel', 'Appel depuis une vidéo TikTok SANS pub'], ['tiktok', 'appel', 'Appel depuis une pub TikTok'], ['facebook_organique', 'appel', 'Appel depuis une publication Facebook SANS pub'], ['facebook', 'appel', 'Appel depuis une pub Facebook / Instagram'], ['facebook', 'whatsapp', 'WhatsApp depuis une pub Facebook / Instagram'], ['whatsapp', 'whatsapp', 'WhatsApp de la boutique'], ['direct', 'appel', 'Appel direct (bouche-à-oreille, ancien client)']];
 function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: string) => void; onClose: () => void; onDone: () => void }) {
   const [products, setProducts] = useState<any[]>([]); const [zones, setZones] = useState<any[]>([]);
   const [mode, setMode] = useState<'order' | 'lead'>('order'); const [src, setSrc] = useState(0);

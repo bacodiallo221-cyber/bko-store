@@ -12,8 +12,8 @@ export const phones = (shop: any) => [shop?.whatsapp, shop?.phone2, shop?.phone3
 // Logo officiel WhatsApp (fourni par le vendeur, fond transparent).
 export const WaIcon = ({ size = 20 }: { size?: number }) => <img className="z-wai" src="/whatsapp-96.png" width={size} height={size} alt="" aria-hidden="true" />;
 
-export function Header({ shop, categories = [], active = '' }: { shop: any; categories?: any[]; active?: string }) {
-  const B = base();
+export async function Header({ shop, categories = [], active = '' }: { shop: any; categories?: any[]; active?: string }) {
+  const B = await base();
   const wa = waLink(shop?.whatsapp, 'Bonjour, j’ai une question.');
   return (
     <>
@@ -45,8 +45,8 @@ export function Header({ shop, categories = [], active = '' }: { shop: any; cate
   );
 }
 
-export function Footer({ shop }: { shop: any }) {
-  const B = base();
+export async function Footer({ shop }: { shop: any }) {
+  const B = await base();
   const ps = phones(shop);
   return (
     <footer className="foot2">

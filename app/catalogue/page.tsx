@@ -10,7 +10,7 @@ export const metadata = { title: 'Catalogue' };
 
 // Seules les catégories qui ont au moins un produit en ligne sont affichées (filtrées par store_get).
 export default async function Catalogue() {
-  const B = base();
+  const B = await base();
   const store = await getStore(); if (!store) return <NotReady />;
   const { shop, products } = store; const categories = store.categories || [];
   const cover = (c: any) => c.image_url || products.find((p: any) => p.category_id === c.id && p.images?.[0])?.images[0];

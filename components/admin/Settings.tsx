@@ -16,7 +16,7 @@ const FIELDS: [string, string, string][] = [
   ['announcement', 'Bandeau d’annonce (haut de la boutique)', 'Livraison rapide partout au Mali · Payez à la réception'], ['delivery_promise', 'Délai de livraison affiché', 'moins de 24 h'],
   ['apdp_number', 'N° de déclaration APDP (facultatif)', ''], ['refund_days', 'Satisfait ou remboursé (jours)', '2'],
   ['pixel_meta', 'Pixel Meta (ID)', ''], ['pixel_tiktok', 'Pixel TikTok (ID)', ''],
-  ['cutoff_hour', 'Heure limite pour une livraison le lendemain (ex. 15 = 15 h, vide = pas de compte à rebours)', ''],
+  ['cutoff_hour', 'Heure limite pour être livré le jour même (ex. 17 = 17 h ; après, livré le lendemain ; vide = pas de compte à rebours)', ''],
   ['exit_offer', 'Petit geste si un client hésite à partir (F retirés de sa commande, 0 = désactivé)', '0'],
 ];
 

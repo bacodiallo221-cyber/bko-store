@@ -149,7 +149,9 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
   const say = (m: string) => { setToast(m); setTimeout(() => setToast(''), 2600); };
   const seen = useRef<Set<string> | null>(null);
   const [cp, setCp] = useState<Record<string, { call_pay: number; counted: boolean }>>({});
+  const [mine, setMine] = useState<any[]>([]);
   const load = useCallback(async () => {
+    sb().rpc('driver_my_stock').then(({ data }: any) => setMine(data || []));
     const [a, b, g, e] = await Promise.all([sb().rpc('driver_calls'), sb().rpc('driver_deliveries'), sb().rpc('driver_delegations'), sb().rpc('driver_errands_list')]);
     if (!e.error) setErrs(e.data || []);
     if (!a.error) {
@@ -236,11 +238,13 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
             </article>);
         })}</div>)}
 
+      {tab === 'livrer' && mine.length > 0 && <div className="lv-mine"><b>📦 Chez vous</b>{mine.map((x) => <span key={x.product_id} className={x.left_qty <= 2 ? 'low' : ''}>{x.name} : <b>{x.left_qty}</b></span>)}</div>}
       {tab === 'livrer' && errs.filter((x) => x.status === 'a_faire').length > 0 && <div className="lv-list" style={{ marginBottom: 10 }}>{errs.filter((x) => x.status === 'a_faire').map((x) => (
         <article key={x.id} className="lv-item lv-errand">
           <div className="lv-ih"><span className="lv-pill vio">🛒 Course d’approvisionnement</span><b className="lv-amt">+{num(x.fee)} F</b></div>
           <h3>{x.title}</h3>
           {x.place && <p className="lv-place">{x.place}</p>}
+          {x.product_name && <p className="lv-prod"><b>{x.qty} pièces</b>{x.unit_price ? ' · prix prévu ' + num(x.unit_price) + ' F pièce' : ''} · {x.keep === 'livreur' ? 'vous les gardez avec vous' : 'à rapporter à la boutique'}</p>}
           {x.items && <p className="lv-prod">{x.items}</p>}
           {x.advance > 0 && <p className="lv-earn">Avance reçue de la boutique : <b>{num(x.advance)} F</b></p>}
           <div className="lv-acts">{x.place && <a className="lv-btn ghost" href={maps(x.place + ', Bamako, Mali')} target="_blank" rel="noopener">🧭 Itinéraire</a>}{x.contact && /\d{8}/.test(x.contact.replace(/\D/g, '')) && <a className="lv-btn ghost" href={telHref(x.contact.replace(/\D/g, '').slice(-8))}>📞 Appeler le vendeur</a>}</div>
@@ -297,7 +301,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       {sheet?.k === 'paid' && <Confirm title={'Livré à ' + first(sheet.o.customer_name)} text={'Vous avez encaissé ' + num(sheet.o.amount_due) + ' F ? Cet argent sera à remettre à la boutique.'} ok="Oui, livré et encaissé" onClose={() => setSheet(null)} onOk={() => report(sheet.o, 'livree')} />}
       {sheet?.k === 'refuse' && <Confirm title="Refusé à la porte" text={'Le client ' + first(sheet.o.customer_name) + ' refuse le colis. Rapportez-le à la boutique.'} ok="Confirmer le refus" danger onClose={() => setSheet(null)} onOk={() => report(sheet.o, 'refusee')} />}
       {sheet?.k === 'ticket' && <TicketSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (t, fee, url) => { const o = sheet.o; const ok = await report(o, 'remis', t, fee, url); if (ok && o.customer_phone) setSheet({ k: 'tell', o: { ...o, ticket: t, fee, url } }); }} />}
-      {sheet?.k === 'errand' && <ErrandSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (spent, url, note) => { const { error } = await sb().rpc('driver_errand_done', { p_id: sheet.o.id, p_spent: spent, p_receipt: url, p_note: note }); if (error) return say(msg(error)); setSheet(null); say('Course enregistrée : +' + num(sheet.o.fee) + ' F'); load(); }} />}
+      {sheet?.k === 'errand' && <ErrandSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (spent, url, note, qty) => { const { error } = await sb().rpc('driver_errand_done', { p_id: sheet.o.id, p_spent: spent, p_receipt: url, p_note: note, ...(qty != null ? { p_qty: qty } : {}) }); if (error) return say(msg(error)); setSheet(null); say('Course enregistrée : +' + num(sheet.o.fee) + ' F'); load(); }} />}
       {sheet?.k === 'delegate' && <DelegateSheet o={sheet.o} me={me} cur={dg[sheet.o.order_id]} onClose={() => setSheet(null)} onChanged={load} say={say} />}
       {sheet?.k === 'remise' && <DiscountSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onRefresh={async () => { await load(); setSheet(null); say('Montant actualisé'); }} />}
       {sheet?.k === 'tell' && <TellSheet o={sheet.o} me={me} onClose={() => setSheet(null)} />}
@@ -372,15 +376,16 @@ function ReceiptSheet({ o, me, onClose, onOk }: { o: Del; me: Me; onClose: () =>
     <button type="button" className="lv-btn acc big" disabled={fee === '' || (!url && o.has_receipt === false)} onClick={() => onOk(Number(fee), url || null)}>Enregistrer</button>
   </Sheet>;
 }
-function ErrandSheet({ o, me, onClose, onOk }: { o: any; me: Me; onClose: () => void; onOk: (spent: number, url: string | null, note: string) => void }) {
-  const [fee, setFee] = useState(''); const [url, setUrl] = useState(''); const [note, setNote] = useState('');
+function ErrandSheet({ o, me, onClose, onOk }: { o: any; me: Me; onClose: () => void; onOk: (spent: number, url: string | null, note: string, qty: number | null) => void }) {
+  const [qty, setQty] = useState(o.qty ? String(o.qty) : ''); const [fee, setFee] = useState(''); const [url, setUrl] = useState(''); const [note, setNote] = useState('');
   const net = (Number(fee) || 0) + o.fee - o.advance;
   return <Sheet title={'Récupéré · ' + o.title} onClose={onClose}>
     <p className="lv-mute">Notez ce que vous avez payé au vendeur et prenez le reçu ou la facture en photo.</p>
+    {o.product_name && <label className="lv-f"><span>Pièces vraiment récupérées</span><input id="lv-eq" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} /></label>}
     <ReceiptFields me={me} fee={fee} setFee={setFee} url={url} setUrl={setUrl} label="Montant payé au vendeur (F)" />
     <label className="lv-f"><span>Remarque (facultatif)</span><input id="lv-en" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Ex. le prix a monté, 9 lampes au lieu de 10" /></label>
     {fee !== '' && <p className={'lv-msg'}>{net >= 0 ? 'La boutique vous doit ' + num(net) + ' F (prime ' + num(o.fee) + ' F + ' + num(Number(fee)) + ' F payés − ' + num(o.advance) + ' F d’avance).' : 'Vous devez rendre ' + num(-net) + ' F à la boutique (avance non dépensée, après votre prime).'}</p>}
-    <button type="button" className="lv-btn acc big" disabled={fee === ''} onClick={() => onOk(Number(fee), url || null, note.trim())}>Enregistrer</button>
+    <button type="button" className="lv-btn acc big" disabled={fee === '' || (!!o.product_name && qty === '')} onClick={() => onOk(Number(fee), url || null, note.trim(), o.product_name ? Number(qty) : null)}>Enregistrer</button>
   </Sheet>;
 }
 function DelegateSheet({ o, me, cur, onClose, onChanged, say }: { o: Del; me: Me; cur: any; onClose: () => void; onChanged: () => void; say: (m: string) => void }) {

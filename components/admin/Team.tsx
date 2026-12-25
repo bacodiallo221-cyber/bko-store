@@ -374,7 +374,7 @@ function PayLines({ r, from, to, toast, onClose, onChanged }: any) {
 
 // Courses d'approvisionnement : un livreur va chercher des produits (Grand marché, fournisseur, dépôt…).
 function Errands({ shop, toast, drivers }: { shop: any; toast: (m: string) => void; drivers: any[] }) {
-  const [rows, setRows] = useState<any[] | null>(null); const [add, setAdd] = useState(false);
+  const [rows, setRows] = useState<any[] | null>(null); const [add, setAdd] = useState<any>(null);
   const load = useCallback(async () => {
     const { data, error } = await sb().from('driver_errands').select('*, m:shop_members(display_name)').eq('shop_id', shop.id).or('status.eq.a_faire,done_at.gte.' + new Date(Date.now() - 7 * 864e5).toISOString()).order('created_at', { ascending: false });
     if (error) return toast(errText(error)); setRows(data || []);
@@ -383,37 +383,46 @@ function Errands({ shop, toast, drivers }: { shop: any; toast: (m: string) => vo
   async function cancel(x: any) { const { error } = await sb().from('driver_errands').update({ status: 'annule' }).eq('id', x.id); if (error) return toast(errText(error)); toast('Course annulée'); load(); }
   return (
     <section className="tp">
-      <div className="tp-h"><div><h3>Courses d’approvisionnement</h3><p className="muted">Envoyez un livreur chercher des produits (Grand marché, fournisseur, dépôt). Il note ce qu’il a payé et photographie le reçu. Il reçoit sa prime + ce qu’il a payé − l’avance que vous lui avez donnée.</p></div>
-        <button type="button" className="btn primary" onClick={() => setAdd(true)}>＋ Nouvelle course</button></div>
+      <div className="tp-h"><div><h3>Courses d’approvisionnement</h3><p className="muted">Envoyez un livreur chercher des produits (Grand marché, fournisseur, dépôt). Il note ce qu’il a payé et photographie le reçu. Il reçoit sa prime + ce qu’il a payé − l’avance que vous lui avez donnée. Choisissez le produit : le stock, le prix d’achat et ce que le livreur garde se mettent à jour à son retour.</p></div>
+        <button type="button" className="btn primary" onClick={() => setAdd({})}>＋ Nouvelle course</button></div>
       {!rows ? <p className="muted">Chargement…</p> : !rows.filter((x) => x.status !== 'annule').length ? <p className="empty">Aucune course cette semaine.</p> :
         <ul className="rows">{rows.filter((x) => x.status !== 'annule').map((x) => (
           <li key={x.id}><div className="grow"><strong>{x.title}</strong> <span className={'pill t-' + (x.status === 'fait' ? 'ok' : 'warn')}>{x.status === 'fait' ? 'Fait' : 'À faire'}</span>
             <span className="muted">{x.m?.display_name || '—'} · {x.place || 'lieu non précisé'} · avance {num(x.advance)} F · prime {num(x.fee)} F{x.status === 'fait' ? ' · payé au vendeur ' + num(x.spent || 0) + ' F · ' + ((x.fee + (x.spent || 0) - x.advance) >= 0 ? 'à lui payer ' + num(x.fee + (x.spent || 0) - x.advance) + ' F' : 'il doit rendre ' + num(x.advance - x.fee - (x.spent || 0)) + ' F') : ''}</span>
+            {x.product_id && <span className="muted">{x.status === 'fait' ? (x.got ?? 0) + ' pièces ajoutées au stock' + (x.got ? ' · prime ' + num(Math.ceil(x.fee / x.got)) + ' F par pièce' : '') : x.qty + ' pièces à prendre'} · {x.keep === 'livreur' ? 'gardées par ' + (x.m?.display_name || 'le livreur') : 'rapportées à la boutique'}</span>}
             {x.note && <span className="muted">« {x.note} »</span>}</div>
             {x.receipt_url && <a className="btn sm" href={x.receipt_url} target="_blank" rel="noopener">Reçu</a>}
+            {x.status === 'fait' && <button type="button" className="btn sm" onClick={() => setAdd(x)}>↻ Renvoyer</button>}
             {x.status === 'a_faire' && <button type="button" className="btn sm danger" onClick={() => cancel(x)}>Annuler</button>}
           </li>))}</ul>}
-      {add && <ErrandForm shop={shop} drivers={drivers} toast={toast} onClose={() => setAdd(false)} onDone={() => { setAdd(false); load(); }} />}
+      {add && <ErrandForm shop={shop} drivers={drivers} toast={toast} from={add} onClose={() => setAdd(null)} onDone={() => { setAdd(null); load(); }} />}
     </section>
   );
 }
-function ErrandForm({ shop, drivers, toast, onClose, onDone }: any) {
-  const [f, setF] = useState<any>({ member_id: drivers[0]?.id || '', title: '', place: '', contact: '', items: '', advance: '', fee: '500' }); const [err, setErr] = useState('');
+function ErrandForm({ shop, drivers, toast, from: r, onClose, onDone }: any) {
+  const [f, setF] = useState<any>({ member_id: drivers.some((d: any) => d.id === r.member_id) ? r.member_id : drivers[0]?.id || '', product_id: r.product_id || '', qty: r.qty ? String(r.qty) : '', unit: r.unit_price ? String(r.unit_price) : '', keep: r.keep || 'livreur', title: r.product_id ? '' : r.title || '', place: r.place || '', contact: r.contact || '', items: r.items || '', advance: '', fee: r.fee != null ? String(r.fee) : '500' }); const [err, setErr] = useState('');
+  const [prods, setProds] = useState<any[]>([]); useEffect(() => { sb().from('products').select('id,name,stock').eq('shop_id', shop.id).order('name').then(({ data }: any) => setProds(data || [])); }, [shop.id]);
+  const pr = prods.find((x) => x.id === f.product_id); const n = (k: string) => Number(String(f[k]).replace(/\D/g, '')) || 0;
   const set = (k: string, v: string) => setF({ ...f, [k]: v });
   async function save() {
-    if (!f.member_id) return setErr('Choisissez un livreur.'); if (f.title.trim().length < 3) return setErr('Dites ce qu’il faut récupérer.');
-    const { error } = await sb().from('driver_errands').insert({ shop_id: shop.id, member_id: f.member_id, title: f.title.trim(), place: f.place.trim() || null, contact: f.contact.trim() || null, items: f.items.trim() || null, advance: Number(String(f.advance).replace(/\D/g, '')) || 0, fee: Number(String(f.fee).replace(/\D/g, '')) || 0 });
+    if (!f.member_id) return setErr('Choisissez un livreur.'); if (f.product_id && !n('qty')) return setErr('Combien de pièces doit-il prendre ?'); if (!f.product_id && f.title.trim().length < 3) return setErr('Dites ce qu’il faut récupérer.');
+    const { error } = await sb().from('driver_errands').insert({ shop_id: shop.id, member_id: f.member_id, title: pr ? (n('qty') + ' × ' + pr.name).slice(0, 120) : f.title.trim(), ...(pr ? { product_id: pr.id, qty: n('qty'), unit_price: n('unit') || null, keep: f.keep } : {}), place: f.place.trim() || null, contact: f.contact.trim() || null, items: f.items.trim() || null, advance: Number(String(f.advance).replace(/\D/g, '')) || 0, fee: Number(String(f.fee).replace(/\D/g, '')) || 0 });
     if (error) return setErr(errText(error)); toast('Course envoyée au livreur'); onDone();
   }
   return (
     <Sheet title="Nouvelle course d’approvisionnement" onClose={onClose}>
       <div className="field"><label htmlFor="er-m">Livreur</label><select id="er-m" value={f.member_id} onChange={(e) => set('member_id', e.target.value)}>{drivers.map((d: any) => <option key={d.id} value={d.id}>{d.display_name}</option>)}</select></div>
-      <div className="field"><label htmlFor="er-t">Quoi récupérer</label><input id="er-t" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Ex. 10 lampes solaires" /></div>
+      <div className="field"><label htmlFor="er-pr">Produit de la boutique</label><select id="er-pr" value={f.product_id} onChange={(e) => set('product_id', e.target.value)}><option value="">Autre chose (pas dans la boutique)</option>{prods.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.stock} en stock</option>)}</select></div>
+      {f.product_id ? <><div className="two"><div className="field"><label htmlFor="er-q">Nombre de pièces</label><input id="er-q" inputMode="numeric" value={f.qty} onChange={(e) => set('qty', e.target.value.replace(/\D/g, ''))} placeholder="10" /></div>
+        <div className="field"><label htmlFor="er-u">Prix prévu par pièce (F)</label><input id="er-u" inputMode="numeric" value={f.unit} onChange={(e) => set('unit', e.target.value.replace(/\D/g, ''))} placeholder="Facultatif" /></div></div>
+        <div className="field"><label htmlFor="er-k">Qui garde les pièces ?</label><select id="er-k" value={f.keep} onChange={(e) => set('keep', e.target.value)}><option value="livreur">Le livreur (il vend et livre directement)</option><option value="boutique">Moi, il me les rapporte</option></select></div></>
+      : <div className="field"><label htmlFor="er-t">Quoi récupérer</label><input id="er-t" value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Ex. 50 sachets d’emballage" /></div>}
       <div className="two"><div className="field"><label htmlFor="er-p">Où</label><input id="er-p" value={f.place} onChange={(e) => set('place', e.target.value)} placeholder="Grand marché, boutique Sylla" /></div>
         <div className="field"><label htmlFor="er-c">Contact du vendeur</label><input id="er-c" value={f.contact} onChange={(e) => set('contact', e.target.value)} placeholder="Sylla · 76 00 00 00" /></div></div>
       <div className="field"><label htmlFor="er-i">Détails (facultatif)</label><input id="er-i" value={f.items} onChange={(e) => set('items', e.target.value)} placeholder="Modèle 200 W, vérifier les télécommandes" /></div>
       <div className="two"><div className="field"><label htmlFor="er-a">Avance donnée au livreur (F)</label><input id="er-a" inputMode="numeric" value={f.advance} onChange={(e) => set('advance', e.target.value)} placeholder="0" /></div>
         <div className="field"><label htmlFor="er-f">Prime de la course (F)</label><input id="er-f" inputMode="numeric" value={f.fee} onChange={(e) => set('fee', e.target.value)} /></div></div>
+      {f.product_id && n('qty') > 0 && n('fee') > 0 && <p className="muted">La prime de {num(n('fee'))} F se partage sur {n('qty')} pièce{n('qty') > 1 ? 's' : ''} : {num(Math.ceil(n('fee') / n('qty')))} F par pièce, ajoutés au prix d’achat.{n('unit') > 0 ? ' Budget à prévoir : ' + num(n('unit') * n('qty')) + ' F.' : ''}</p>}
       {err && <p className="err">{err}</p>}
       <button type="button" className="btn primary wide" onClick={save}>Envoyer la course</button>
     </Sheet>

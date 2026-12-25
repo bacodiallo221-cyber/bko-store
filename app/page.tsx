@@ -12,7 +12,7 @@ import { waLink } from '@/lib/phone';
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
-  const B = base();
+  const B = await base();
   const store = await getStore();
   if (!store) return <NotReady />;
   const { shop, products } = store;
@@ -50,7 +50,7 @@ export default async function Home() {
 
       {loyalty > 0 && <Reveal className="z-loy"><b>−{loyalty} %</b><p><strong>Déjà client ?</strong> Votre réduction s’applique toute seule avec votre numéro.</p></Reveal>}
 
-      <section className="homeblock" id="produits"><div className="section-h"><h2>Tous nos produits</h2><Link href={B + '/produits'} className="z-more">{products.length} articles →</Link></div>
+      <section className="homeblock" id="produits"><div className="section-h"><h2>Tous nos produits</h2><Link href={B + '/produits'} className="z-more">{products.length} article{products.length > 1 ? 's' : ''} →</Link></div>
         {products.length === 0 ? <p className="empty">Les produits arrivent bientôt.</p> : <FilterGrid products={products} categories={categories} loyalty={loyalty} />}</section>
 
       <Reveal className="homeblock"><h2 className="b-title">Comment ça marche</h2>

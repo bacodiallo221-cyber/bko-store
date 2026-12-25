@@ -8,6 +8,8 @@ import { GuideBox } from './Markets';
 import { sb, shopBase } from '@/lib/supabase';
 import { fmt, errText } from '@/lib/format';
 import { Sheet, copy, uploadFile } from './ui';
+import { loadCoach, PriceChip, PriceLine, PackLine, PriceSheet, BuyCalc, useAutoPrice, type Coach } from './PriceCoach';
+import { costsOf, netOf } from '@/lib/pricing';
 import { candidateColors, paletteFrom } from '@/lib/palette';
 
 export default function Products({ shop, toast }: { shop: any; toast: (m: string) => void }) {
@@ -21,6 +23,11 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
     if (error) return toast(errText(error)); setList(data || []); setCats(c.data || []);
   }, [shop.id, toast]);
   useEffect(() => { load(); }, [load]);
+  const [co, setCo] = useState<Coach | null>(null); const [calc, setCalc] = useState(false); const [priceId, setPriceId] = useState<string | null>(null);
+  const loadCo = useCallback(async () => { const c = await loadCoach(shop.id); setCo(c); return c; }, [shop.id]);
+  const refresh = useCallback(() => { load(); loadCo(); }, [load, loadCo]);
+  useEffect(() => { loadCo(); }, [loadCo]);
+  const autoId = useAutoPrice(shop, co, loadCo);
   async function stock(p: any, d: number) {
     const v = Math.max(0, p.stock + d);
     const { error } = await sb().from('products').update({ stock: v }).eq('id', p.id);
@@ -29,7 +36,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
   return (
     <>
       <div className="toolbar"><span className="muted">{list ? list.length + ' produit(s)' : ''}</span>
-        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
+        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{co && <button className="btn" onClick={() => setCalc(true)}>🛒 Calculette d’achat</button>}<button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
       {cats.length > 0 && <div className="cat-chips"><a href="#" className={!filter ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(''); }}>Tous</a>{cats.map((c) => <a key={c.id} href="#" className={filter === c.id ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(c.id); }}>{c.name}</a>)}</div>}
       {!list ? <p className="muted">Chargement…</p> : !list.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun produit. Ajoutez le premier.</p> :
         <ul className="rows">{list.filter((p) => !filter || p.category_id === filter).map((p) => (
@@ -37,7 +44,8 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
             <span className="pic" style={{ width: 52, aspectRatio: '1', fontSize: 14 }}>{p.images?.[0] ? <img src={p.images[0]} alt="" /> : p.name.slice(0, 2).toUpperCase()}</span>
             <div className="grow"><strong>{p.name}</strong>{p.category_id && <span className="badge t-info" style={{ marginLeft: 6 }}>{cats.find((c) => c.id === p.category_id)?.name}</span>}{!p.active && <span className="badge t-mute" style={{ marginLeft: 6 }}>Masqué</span>}
               {p.promo_ends_at && new Date(p.promo_ends_at) > new Date() && <span className="badge t-warn" style={{ marginLeft: 6 }}>Promo en cours</span>}
-              <span className="muted">Vendu {fmt(p.price)}{p.compare_price ? ' (au lieu de ' + fmt(p.compare_price) + ')' : ''} · acheté {fmt(p.cost)} · marge {fmt(p.price - p.cost)}</span></div>
+              <span className="muted">Vendu {fmt(p.price)}{p.compare_price ? ' (au lieu de ' + fmt(p.compare_price) + ')' : ''} · acheté {fmt(p.cost)} · marge {fmt(p.price - p.cost)}</span>
+              <PriceChip co={co} id={p.id} busy={autoId === p.id} onOpen={() => setPriceId(p.id)} /></div>
             <span className={'pill t-' + (p.stock <= 0 ? 'bad' : p.stock <= 5 ? 'warn' : 'ok')}>{p.stock <= 0 ? 'Épuisé' : p.stock <= 5 ? 'Stock bas' : 'En stock'}</span>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               <button className="btn sm" aria-label="Retirer une unité" onClick={() => stock(p, -1)} disabled={p.stock <= 0}>−</button>
@@ -48,7 +56,9 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
             <button className="btn sm primary" onClick={() => setEdit(p)}>Modifier</button>
           </li>))}</ul>}
       {catEdit && <CategoriesSheet shop={shop} cats={cats} toast={toast} onClose={() => setCatEdit(false)} onChanged={load} />}
-      {edit && <ProductForm shop={shop} p={edit} all={list || []} cats={cats} onCats={load} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); toast('Produit enregistré'); }} />}
+      {edit && <ProductForm shop={shop} p={edit} co={co} all={list || []} cats={cats} onCats={load} onClose={() => setEdit(null)} onSaved={async (id: string, check: boolean) => { setEdit(null); load(); toast('Produit enregistré'); const c = await loadCo(); if (check && c?.facts.products.some((x) => x.id === id)) setPriceId(id); }} />}
+      {calc && co && <BuyCalc co={co} onClose={() => setCalc(false)} />}
+      {priceId && co && co.facts.products.some((x) => x.id === priceId) && <PriceSheet key={priceId} shop={shop} id={priceId} co={co} toast={toast} onClose={() => setPriceId(null)} onChanged={refresh} />}
       {reviews && <Reviews shop={shop} p={reviews} toast={toast} onClose={() => setReviews(null)} />}
       {adLink && <AdLink p={adLink} shop={shop} toast={toast} onClose={() => setAdLink(null)} />}
     </>
@@ -60,6 +70,8 @@ const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 function AdLink({ p, shop, toast, onClose }: any) {
   const base = location.origin + shopBase(shop?.slug) + '/produit/' + p.id;
   const links = [
+    ['Vidéo ou bio TikTok, sans pub', base + '?utm_source=tiktok_organique'],
+    ['Publication Facebook, sans pub', base + '?utm_source=facebook_organique'],
     ['Meta Ads (Facebook / Instagram)', base + '?utm_source=facebook&utm_medium=paid&utm_campaign=' + slug(p.name)],
     ['TikTok Ads', base + '?utm_source=tiktok&utm_medium=paid&utm_campaign=' + slug(p.name)],
     ['Lien simple (WhatsApp, statut…)', base],
@@ -86,12 +98,12 @@ function toLocal(iso?: string | null) {
   return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes());
 }
 
-function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
+function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) {
   const offer = (q: number) => (p.product_offers || []).find((o: any) => o.quantity === q)?.bundle_price || '';
   const [f, setF] = useState<any>({
     name: p.name || '', tagline: p.tagline || '', price: p.price || '', compare: p.compare_price || '', cost: p.cost ?? '', stock: p.stock ?? '',
     option_label: p.option_label || 'Couleur', options: (p.options || ['Standard']).join(', '), description: p.description || '', images: p.images || [],
-    pack2: offer(2), pack3: offer(3), upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
+    pack2: offer(2), pack3: offer(3), pack_free: (p.product_offers || []).length ? (p.product_offers || []).every((o: any) => o.free_shipping) : false, upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
     promo: toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
     brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'), home_on: p.home_on ?? true,
     page_style: p.page_style || 'vente', page_accent: p.page_accent || '',
@@ -117,6 +129,7 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
   const [blocks, setBlocks] = useState<Block[]>(p.blocks || []);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [up, setUp] = useState(''); const [aiPitch, setAiPitch] = useState(false);
   const [aiBusy, setAiBusy] = useState(''); const [aiMsg, setAiMsg] = useState(''); const [aiStyle, setAiStyle] = useState<'hd' | 'packshot' | 'scene' | 'lifestyle'>('hd');
+  const [lossOk, setLossOk] = useState(false);
   async function enhance(u: string) {
     setAiBusy(u); setAiMsg('L’IA retouche la photo… (15 à 40 secondes)');
     try { const nu = await enhancePhoto(shop.id, u, aiStyle, f.name); setF((x: any) => { const im = [...x.images]; im.splice(im.indexOf(u) + 1, 0, nu); return { ...x, images: im }; }); setAiMsg('✓ Photo IA ajoutée juste après l’originale : gardez la meilleure, puis enregistrez la fiche.'); }
@@ -174,6 +187,9 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     if (!(price > 0)) return setErr('Indiquez le prix de vente.');
     if (cost >= price) return setErr('Le prix d’achat doit être plus bas que le prix de vente.');
     if (compare && compare <= price) return setErr('Le prix barré doit être plus haut que le prix de vente.');
+    // Jamais en perte sans le savoir : à l'activation, on bloque une première fois si la vente ferait perdre de l'argent.
+    if (f.active && cost > 0 && co && !lossOk) { const q = co.facts.products.find((x: any) => x.id === p.id) || { delivered: 0, refused: 0, ads: 0 }; const n = netOf(price, cost, 1, costsOf(co.facts, q, co.cpa)); if (n < 0) { setLossOk(true); return setErr('À ce prix, chaque vente vous fait perdre ' + fmt(-n) + ' (pub et livraison comprises). Montez le prix, ou touchez encore « Enregistrer » pour garder quand même.'); }
+      for (const [k, v] of [[2, f.pack2], [3, f.pack3]] as [number, string][]) { const pr = Number(v) || 0; if (!pr) continue; if (pr >= price * k) { return setErr('Le pack de ' + k + ' coûte autant ou plus cher que ' + k + ' pièces à l’unité : baissez-le ou videz-le.'); } const m = netOf(pr, cost, k, costsOf(co.facts, q, co.cpa), !!f.pack_free); if (m < 0) { setLossOk(true); return setErr('Le pack de ' + k + ' vous fait perdre ' + fmt(-m) + ' par vente. Montez son prix ou videz-le, ou touchez encore « Enregistrer » pour garder quand même.'); } } }
     if (f.promo && !compare) return setErr('Pour un compte à rebours, indiquez le prix barré : c’est le prix qui s’applique à la fin.');
     const options = f.options.split(',').map((s: string) => s.trim()).filter(Boolean);
     const clean = blocks.map((b) => ({ ...b, items: b.type === 'benefits' ? (b.items || []).map((x: string) => x.trim()).filter(Boolean) : b.type === 'faq' ? (b.items || []).filter((x: any) => x.q?.trim() && x.a?.trim()) : undefined }))
@@ -191,13 +207,14 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
     if (res.error) { setBusy(false); return setErr(errText(res.error)); }
     const id = res.data.id;
     await sb().from('product_offers').delete().eq('product_id', id);
-    const offers = [[2, f.pack2], [3, f.pack3]].filter(([, v]) => Number(v) > 0).map(([q, v], i) => ({ product_id: id, quantity: q, bundle_price: Number(v), free_shipping: true, highlight: i === 0 }));
+    const offers = [[2, f.pack2], [3, f.pack3]].filter(([, v]) => Number(v) > 0).map(([q, v], i) => ({ product_id: id, quantity: q, bundle_price: Number(v), free_shipping: !!f.pack_free, highlight: i === 0 }));
     if (offers.length) { const o = await sb().from('product_offers').insert(offers); if (o.error) { setBusy(false); return setErr(errText(o.error)); } }
     const rows = mks.filter((m) => pms[m.country]).map((m) => { const x = pms[m.country]; return { product_id: id, shop_id: shop.id, country: m.country,
       price: Number(x.price) || 1, compare_price: Number(x.compare) > Number(x.price) ? Number(x.compare) : null, stock: Math.max(0, Number(x.stock) || 0),
       delivery: x.delivery === 'km' ? 'km' : 'gratuite', active: !!x.on && Number(x.price) > 0 }; });
     if (rows.length) { const r = await sb().from('product_markets').upsert(rows); if (r.error) { setBusy(false); return setErr(errText(r.error)); } }
-    setBusy(false); onSaved();
+    // Nouveau produit, mis en ligne, ou prix changé : l'analyse de prix s'ouvre toute seule.
+    setBusy(false); onSaved(id, !!f.active && cost > 0 && (!p.id || !p.active || p.price !== price || p.cost !== cost));
   }
 
   return (
@@ -218,6 +235,7 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
           <div className="field"><label htmlFor="pb">Prix barré (facultatif)</label><input id="pb" inputMode="numeric" value={f.compare} onChange={set('compare')} placeholder="Prix habituel" /></div></div>
         <div className="two"><div className="field"><label htmlFor="pc">Prix d’achat (FCFA)</label><input id="pc" inputMode="numeric" value={f.cost} onChange={set('cost')} /></div>
           <div className="field"><label htmlFor="ps">Stock</label><input id="ps" inputMode="numeric" value={f.stock} onChange={set('stock')} /></div></div>
+        <PriceLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} onUse={(n) => setF((x: any) => ({ ...x, price: String(n) }))} />
         <div className="two"><div className="field"><label htmlFor="pl">Nom de l’option</label><input id="pl" value={f.option_label} onChange={set('option_label')} placeholder="Couleur, Pointure…" /></div>
           <div className="field"><label htmlFor="po">Choix (séparés par des virgules)</label><input id="po" value={f.options} onChange={set('options')} placeholder="Noir, Blanc" /></div></div>
         <div className="field"><label htmlFor="pi">Photos de la galerie (photos ou GIF)</label><label className="btn up-btn" htmlFor="pi">{up ? 'Envoi en cours…' : '📷 Ajouter des photos'}</label><input id="pi" type="file" accept="image/*" multiple onChange={upload} hidden />
@@ -274,6 +292,8 @@ function ProductForm({ shop, p, all, cats, onCats, onClose, onSaved }: any) {
         <p className="kicker" style={{ marginTop: 22 }}>4 · Offres</p>
         <div className="two"><div className="field"><label htmlFor="p2">Prix pack 2 pièces (facultatif)</label><input id="p2" inputMode="numeric" value={f.pack2} onChange={set('pack2')} /></div>
           <div className="field"><label htmlFor="p3">Prix pack 3 pièces (facultatif)</label><input id="p3" inputMode="numeric" value={f.pack3} onChange={set('pack3')} /></div></div>
+        <label className="check"><input type="checkbox" checked={!!f.pack_free} onChange={(e) => setF((x: any) => ({ ...x, pack_free: e.target.checked }))} /> Livraison offerte sur les packs (c’est vous qui payez le livreur)</label>
+        <PackLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} packs={[[2, Number(f.pack2) || 0], [3, Number(f.pack3) || 0]]} free={!!f.pack_free} onUse={(a, b) => setF((x: any) => ({ ...x, pack2: a ? String(a) : '', pack3: b ? String(b) : '' }))} />
         <div className="two"><div className="field"><label htmlFor="pu">Offre après la commande</label><select id="pu" value={f.upsell} onChange={set('upsell')}><option value="">Aucune</option>{all.filter((x: any) => x.id !== p.id).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
           <div className="field"><label htmlFor="pr">Réduction de l’offre (%)</label><input id="pr" inputMode="numeric" value={f.discount} onChange={set('discount')} /></div></div>
         <p className="kicker" style={{ marginTop: 22 }}>5 · Pour les closeurs</p>

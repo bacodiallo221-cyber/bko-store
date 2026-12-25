@@ -39,6 +39,7 @@ const ERR: Record<string, string> = {
   ORDER_CLOSED: 'Cette commande est terminée.',
   NOT_HANDED_TO_CARRIER: 'Le colis n’a pas encore été remis au transporteur.',
   DELIVERY_IN_PROGRESS: 'Ce livreur a des colis en cours.',
+  COST_OVER_PRICE: 'Le prix d’achat dépasse le prix de vente : montez d’abord le prix du produit.', products_check: 'Le prix d’achat dépasse le prix de vente : montez d’abord le prix du produit.',
   FORBIDDEN: 'Action non autorisée.',
 };
 export function errText(e: any) {

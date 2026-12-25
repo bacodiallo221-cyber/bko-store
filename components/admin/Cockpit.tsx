@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { Launchpad, ReviewQueue } from './Launchpad';
+import { WeeklyAdvice } from './PriceCoach';
 import { num, errText } from '@/lib/format';
 import { fmtPhone, telHref } from '@/lib/phone';
 
@@ -19,7 +20,7 @@ function range(k: string): [string, string] {
 }
 const profit = (d: any) => (d ? d.revenue - d.goods - d.delivery - d.ads - (d.closers || 0) - (d.expenses || 0) : 0);
 const pc = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
-const SRC: Record<string, [string, string]> = { Facebook: ['#257de0', '#338ced'], WhatsApp: ['#00b894', '#00a888'], 'Accès direct': ['#f2a600', '#d28e05'], TikTok: ['#ee7fac', '#e24d8b'] };
+const SRC: Record<string, [string, string]> = { Facebook: ['#257de0', '#338ced'], WhatsApp: ['#00b894', '#00a888'], 'Accès direct': ['#f2a600', '#d28e05'], TikTok: ['#ee7fac', '#e24d8b'], 'TikTok sans pub': ['#9b6bdf', '#a57ee6'], 'Facebook sans pub': ['#5bb8c9', '#4aa5b6'] };
 const ST: Record<string, [string, string]> = { a_appeler: ['🛒', 'Nouvelle commande'], pas_reponse: ['📵', 'Pas de réponse'], a_rappeler: ['⏰', 'À rappeler'], confirmee: ['✅', 'Commande confirmée'], en_route: ['🛵', 'Partie en livraison'], livree: ['💰', 'Livrée et encaissée'], refusee: ['✖️', 'Refusée à la porte'], annulee: ['↩️', 'Annulée'] };
 const ago = (t: string) => { const m = Math.max(0, Math.round((Date.now() - +new Date(t)) / 60000)); return m < 1 ? 'à l’instant' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j'; };
 
@@ -105,11 +106,11 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
   const prods = (d?.products || []).filter((p: any) => p.orders > 0).sort((a: any, b: any) => b.profit - a.profit).slice(0, 4);
   const srcTotal = (d?.sources || []).reduce((a: number, s: any) => a + s.orders, 0);
   const areaTotal = d ? d.areas.bamako + d.areas.regions : 0;
-  const goalPct = goal > 0 && mo ? Math.min(100, Math.round((mo.revenue / goal) * 100)) : 0;
+  const goalPct = goal > 0 && mo ? Math.max(0, Math.min(100, Math.round((profit(mo) / goal) * 100))) : 0;
   const choose = (p: string) => { setPer(p); try { localStorage.setItem('zelvo-per', p); } catch {} };
   function saveGoal(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); const v = Number(String(new FormData(e.currentTarget).get('g') || '').replace(/\D/g, '')) || 0;
-    setGoal(v); setEditGoal(false); try { localStorage.setItem('zelvo-goal-' + shop.id, String(v)); } catch {} toast(v ? 'Objectif du mois : ' + num(v) + ' F' : 'Objectif retiré');
+    setGoal(v); setEditGoal(false); try { localStorage.setItem('zelvo-goal-' + shop.id, String(v)); } catch {} toast(v ? 'Bénéfice visé ce mois : ' + num(v) + ' F' : 'Objectif retiré');
   }
 
   if (!d || !k) return <div className="cp"><div className="cp-skel" /><div className="cp-skel s2" /></div>;
@@ -122,6 +123,7 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
       </div>
       <Launchpad shop={shop} onGo={onGo} toast={toast} />
       <ReviewQueue shop={shop} toast={toast} />
+      <WeeklyAdvice goal={goal} net={mo ? profit(mo) : null} shop={shop} onGo={onGo} toast={toast} />
 
       <section className="cp-hero">
         <div className="cp-hero-top">
@@ -129,11 +131,11 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
             <div className="cp-big"><b><Count v={d.revenue} /></b><small>FCFA</small><Delta cur={d.revenue} old={pv?.revenue} /></div>
             <div className="cp-meta"><span><b>{d.delivered}</b> colis livrés</span><span><b className={k.net < 0 ? 'neg' : ''}>{num(k.net)} F</b> de bénéfice</span><span><b>{num(d.ads)} F</b> de pub</span>{d.pipeline > 0 && <span><b>{num(d.pipeline)} F</b> en route</span>}</div></div>
           <div className="cp-goal">
-            {editGoal ? <form onSubmit={saveGoal}><label htmlFor="cpg-in">Objectif du mois (F)</label><input id="cpg-in" name="g" inputMode="numeric" defaultValue={goal || ''} placeholder="1 000 000" autoFocus /><button className="cp-btn">OK</button></form>
+            {editGoal ? <form onSubmit={saveGoal}><label htmlFor="cpg-in">Bénéfice visé ce mois (F)</label><input id="cpg-in" name="g" inputMode="numeric" defaultValue={goal || ''} placeholder="1 000 000" autoFocus /><button className="cp-btn">OK</button></form>
               : goal > 0 ? <button type="button" className="cp-ring" onClick={() => setEditGoal(true)} aria-label="Modifier l’objectif du mois">
                 <svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="34" fill="none" stroke="var(--line)" strokeWidth="9" /><circle cx="42" cy="42" r="34" fill="none" stroke="var(--cp-acc)" strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(2 * Math.PI * 34 * goalPct) / 100} 999`} transform="rotate(-90 42 42)" className="cp-ringv" /></svg>
-                <span><b>{goalPct} %</b>de l’objectif<small>{num(mo?.revenue || 0)} / {num(goal)} F</small></span></button>
-              : <button type="button" className="cp-setgoal" onClick={() => setEditGoal(true)}>🎯 Fixer un objectif du mois</button>}
+                <span><b>{goalPct} %</b>de l’objectif<small>{num(profit(mo))} / {num(goal)} F de bénéfice</small></span></button>
+              : <button type="button" className="cp-setgoal" onClick={() => setEditGoal(true)}>🎯 Fixer mon bénéfice du mois</button>}
           </div>
         </div>
         <div className="cp-lg"><span><i className="a" />{per === 'today' ? '7 derniers jours' : 'Cette période'}</span><span><i className="b" />Période précédente</span></div>

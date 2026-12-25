@@ -7,13 +7,15 @@ import { ProductCard } from '@/components/Showcase';
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata({ params }: { params: { slug: string } }) {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const store = await getStore(); const c = store?.categories?.find((x: any) => x.slug === params.slug);
   return c ? { title: c.name } : {};
 }
 
-export default async function Collection({ params }: { params: { slug: string } }) {
-  const B = base();
+export default async function Collection(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
+  const B = await base();
   const store = await getStore(); if (!store) return <NotReady />;
   const c = (store.categories || []).find((x: any) => x.slug === params.slug); if (!c) notFound();
   const items = store.products.filter((p: any) => p.category_id === c.id);

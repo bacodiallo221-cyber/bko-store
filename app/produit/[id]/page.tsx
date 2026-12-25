@@ -16,7 +16,8 @@ import { getPreview } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata({ params, searchParams }: { params: { id: string }; searchParams?: { apercu?: string } }) {
+export async function generateMetadata(props: { params: Promise<{ id: string }>; searchParams: Promise<{ apercu?: string }> }) {
+  const params = await props.params, searchParams = await props.searchParams;
   if (searchParams?.apercu) return { title: 'Aperçu', robots: { index: false, follow: false } };
   const store = await getStore(); const p = store?.products.find((x: any) => x.id === params.id);
   if (!p) return {};
@@ -25,8 +26,9 @@ export async function generateMetadata({ params, searchParams }: { params: { id:
   return { title: p.name, description: d, openGraph: { title: p.name, description: d, images: p.images?.slice(0, 1), type: 'website' } };
 }
 
-export default async function ProductPage({ params, searchParams }: { params: { id: string }; searchParams?: { apercu?: string } }) {
-  const B = base();
+export default async function ProductPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ apercu?: string }> }) {
+  const params = await props.params, searchParams = await props.searchParams;
+  const B = await base();
   const store = await getStore();
   if (!store) return <NotReady />;
   const { shop } = store;
