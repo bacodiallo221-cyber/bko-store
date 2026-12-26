@@ -16,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
     description: desc.trim(),
     manifest: '/manifest.webmanifest',
     appleWebApp: { capable: true, title: 'Zelvo', statusBarStyle: 'default' },
-    icons: { icon: '/icon-192.png', apple: '/apple-touch-icon.png' },
+    icons: { icon: '/icon-192.png', apple: '/apple-touch-icon-v2.png' },
     openGraph: { type: 'website', locale: 'fr_FR', siteName: name, title: name, description: desc.trim(), images: st?.shop?.logo_url ? [st.shop.logo_url] : ['/icon-512.png'] },
   };
 }
