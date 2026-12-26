@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { enhancePhoto } from '@/lib/enhance';
 import { CATEGORY_GROUPS, ALL_CATEGORIES, groupIcon } from '@/lib/categories';
 import { norm } from '@/lib/places';
@@ -36,7 +37,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
   return (
     <>
       <div className="toolbar"><span className="muted">{list ? list.length + ' produit(s)' : ''}</span>
-        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{co && <button className="btn" onClick={() => setCalc(true)}>🛒 Calculette d’achat</button>}<button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
+        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{co && <button className="btn" onClick={() => setCalc(true)}>{I.shoppingCart} Calculette d’achat</button>}<button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
       {cats.length > 0 && <div className="cat-chips"><a href="#" className={!filter ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(''); }}>Tous</a>{cats.map((c) => <a key={c.id} href="#" className={filter === c.id ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(c.id); }}>{c.name}</a>)}</div>}
       {!list ? <p className="muted">Chargement…</p> : !list.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun produit. Ajoutez le premier.</p> :
         <ul className="rows">{list.filter((p) => !filter || p.category_id === filter).map((p) => (
@@ -53,6 +54,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
               <button className="btn sm" aria-label="Ajouter une unité" onClick={() => stock(p, 1)}>+</button></span>
             <button className="btn sm" onClick={() => setAdLink(p)}>Lien pub</button>
             <button className="btn sm" onClick={() => setReviews(p)}>Avis</button>
+            <button className="btn sm" onClick={() => setEdit({ ...p, id: undefined, preview_token: null, name: p.name + ' (copie)', active: false, stock: 0, promo_ends_at: null })}>Dupliquer</button>
             <button className="btn sm primary" onClick={() => setEdit(p)}>Modifier</button>
           </li>))}</ul>}
       {catEdit && <CategoriesSheet shop={shop} cats={cats} toast={toast} onClose={() => setCatEdit(false)} onChanged={load} />}
@@ -78,7 +80,7 @@ function AdLink({ p, shop, toast, onClose }: any) {
   ];
   return (
     <Sheet title={'Liens de ' + p.name} onClose={onClose}>
-      <p className="muted">Collez le lien Meta comme « URL du site web » de vos publicités. La dépense de chaque pub qui pointe vers ce lien est rattachée à ce produit dans le tableau de bord, et les commandes venues de la pub sont comptées.</p>
+      <p className="muted">Collez ce lien dans vos pubs : dépenses et commandes sont rattachées à ce produit.</p>
       <div className="stack" style={{ marginTop: 12 }}>{links.map(([l, u]) => (
         <div key={l} className="panel" style={{ padding: 12 }}>
           <strong style={{ fontSize: 14 }}>{l}</strong>
@@ -103,7 +105,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
   const [f, setF] = useState<any>({
     name: p.name || '', tagline: p.tagline || '', price: p.price || '', compare: p.compare_price || '', cost: p.cost ?? '', stock: p.stock ?? '',
     option_label: p.option_label || 'Couleur', options: (p.options || ['Standard']).join(', '), description: p.description || '', images: p.images || [],
-    pack2: offer(2), pack3: offer(3), pack_free: (p.product_offers || []).length ? (p.product_offers || []).every((o: any) => o.free_shipping) : false, upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
+    pack2: offer(2), pack3: offer(3), free_delivery: !!p.free_delivery, pack_free: (p.product_offers || []).length ? (p.product_offers || []).every((o: any) => o.free_shipping) : false, upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
     promo: toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
     brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'), home_on: p.home_on ?? true,
     page_style: p.page_style || 'vente', page_accent: p.page_accent || '',
@@ -188,8 +190,8 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
     if (cost >= price) return setErr('Le prix d’achat doit être plus bas que le prix de vente.');
     if (compare && compare <= price) return setErr('Le prix barré doit être plus haut que le prix de vente.');
     // Jamais en perte sans le savoir : à l'activation, on bloque une première fois si la vente ferait perdre de l'argent.
-    if (f.active && cost > 0 && co && !lossOk) { const q = co.facts.products.find((x: any) => x.id === p.id) || { delivered: 0, refused: 0, ads: 0 }; const n = netOf(price, cost, 1, costsOf(co.facts, q, co.cpa)); if (n < 0) { setLossOk(true); return setErr('À ce prix, chaque vente vous fait perdre ' + fmt(-n) + ' (pub et livraison comprises). Montez le prix, ou touchez encore « Enregistrer » pour garder quand même.'); }
-      for (const [k, v] of [[2, f.pack2], [3, f.pack3]] as [number, string][]) { const pr = Number(v) || 0; if (!pr) continue; if (pr >= price * k) { return setErr('Le pack de ' + k + ' coûte autant ou plus cher que ' + k + ' pièces à l’unité : baissez-le ou videz-le.'); } const m = netOf(pr, cost, k, costsOf(co.facts, q, co.cpa), !!f.pack_free); if (m < 0) { setLossOk(true); return setErr('Le pack de ' + k + ' vous fait perdre ' + fmt(-m) + ' par vente. Montez son prix ou videz-le, ou touchez encore « Enregistrer » pour garder quand même.'); } } }
+    if (f.active && cost > 0 && co && !lossOk) { const q = co.facts.products.find((x: any) => x.id === p.id) || { delivered: 0, refused: 0, ads: 0 }; const qf = { ...q, free_delivery: !!f.free_delivery }; const n = netOf(price, cost, 1, costsOf(co.facts, qf, co.cpa)); if (n < 0) { setLossOk(true); return setErr('À ce prix, chaque vente vous fait perdre ' + fmt(-n) + ' (pub et livraison comprises). Montez le prix, ou touchez encore « Enregistrer » pour garder quand même.'); }
+      for (const [k, v] of [[2, f.pack2], [3, f.pack3]] as [number, string][]) { const pr = Number(v) || 0; if (!pr) continue; if (pr >= price * k) { return setErr('Le pack de ' + k + ' coûte autant ou plus cher que ' + k + ' pièces à l’unité : baissez-le ou videz-le.'); } const m = netOf(pr, cost, k, costsOf(co.facts, qf, co.cpa), !!f.pack_free || !!f.free_delivery); if (m < 0) { setLossOk(true); return setErr('Le pack de ' + k + ' vous fait perdre ' + fmt(-m) + ' par vente. Montez son prix ou videz-le, ou touchez encore « Enregistrer » pour garder quand même.'); } } }
     if (f.promo && !compare) return setErr('Pour un compte à rebours, indiquez le prix barré : c’est le prix qui s’applique à la fin.');
     const options = f.options.split(',').map((s: string) => s.trim()).filter(Boolean);
     const clean = blocks.map((b) => ({ ...b, items: b.type === 'benefits' ? (b.items || []).map((x: string) => x.trim()).filter(Boolean) : b.type === 'faq' ? (b.items || []).filter((x: any) => x.q?.trim() && x.a?.trim()) : undefined }))
@@ -199,7 +201,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
       upsell_product_id: f.upsell || null, upsell_discount: Number(f.discount) || 0, active: !!f.active,
       promo_ends_at: f.promo ? new Date(f.promo).toISOString() : null, category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean,
       closer_brief: f.brief.trim() || null, closer_pitch: f.pitch.trim() || null,
-      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on,
+      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on, free_delivery: !!f.free_delivery,
       page_style: f.page_style || 'vente', page_accent: /^#[0-9A-Fa-f]{6}$/.test(f.page_accent || '') ? f.page_accent.toUpperCase() : null };
     for (const m of mks) { const x = pms[m.country]; if (x?.on && !(Number(x.price) > 0)) return setErr('Indiquez le prix pour ' + country(m.country).name + '.'); }
     setBusy(true);
@@ -207,7 +209,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
     if (res.error) { setBusy(false); return setErr(errText(res.error)); }
     const id = res.data.id;
     await sb().from('product_offers').delete().eq('product_id', id);
-    const offers = [[2, f.pack2], [3, f.pack3]].filter(([, v]) => Number(v) > 0).map(([q, v], i) => ({ product_id: id, quantity: q, bundle_price: Number(v), free_shipping: !!f.pack_free, highlight: i === 0 }));
+    const offers = [[2, f.pack2], [3, f.pack3]].filter(([, v]) => Number(v) > 0).map(([q, v], i) => ({ product_id: id, quantity: q, bundle_price: Number(v), free_shipping: !!f.pack_free || !!f.free_delivery, highlight: i === 0 }));
     if (offers.length) { const o = await sb().from('product_offers').insert(offers); if (o.error) { setBusy(false); return setErr(errText(o.error)); } }
     const rows = mks.filter((m) => pms[m.country]).map((m) => { const x = pms[m.country]; return { product_id: id, shop_id: shop.id, country: m.country,
       price: Number(x.price) || 1, compare_price: Number(x.compare) > Number(x.price) ? Number(x.compare) : null, stock: Math.max(0, Number(x.stock) || 0),
@@ -226,7 +228,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
           {newCat === null ? <select id="pk2" value={f.category_id} onChange={(e) => { const v = e.target.value; if (v === '__new') setNewCat(''); else if (v.startsWith('p:')) createCat(v.slice(2)); else setF({ ...f, category_id: v }); }}>
             <option value="">Aucune</option>
             {cats.length > 0 && <optgroup label="Vos catégories">{cats.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>}
-            {CATEGORY_GROUPS.map(([g, l]) => { const rest = l.filter((n) => !cats.some((c: any) => norm(c.name) === norm(n))); return rest.length ? <optgroup key={g} label={groupIcon(g) + ' ' + g}>{rest.map((n) => <option key={n} value={'p:' + n}>{n}</option>)}</optgroup> : null; })}
+            {CATEGORY_GROUPS.map(([g, l]) => { const rest = l.filter((n) => !cats.some((c: any) => norm(c.name) === norm(n))); return rest.length ? <optgroup key={g} label={g}>{rest.map((n) => <option key={n} value={'p:' + n}>{n}</option>)}</optgroup> : null; })}
             <option value="__new">+ Autre catégorie (à nommer)…</option></select>
             : <div style={{ display: 'flex', gap: 8 }}><input autoFocus value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="Ex. Maison, Beauté, Électronique" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); createCat(); } }} /><button type="button" className="btn sm primary" onClick={() => createCat()}>Créer</button><button type="button" className="btn sm" onClick={() => setNewCat(null)}>Annuler</button></div>}</div>
         <PageLook f={f} setF={setF} shop={shop} pid={p.id} live={p.active} token={p.preview_token} />
@@ -235,13 +237,14 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
           <div className="field"><label htmlFor="pb">Prix barré (facultatif)</label><input id="pb" inputMode="numeric" value={f.compare} onChange={set('compare')} placeholder="Prix habituel" /></div></div>
         <div className="two"><div className="field"><label htmlFor="pc">Prix d’achat (FCFA)</label><input id="pc" inputMode="numeric" value={f.cost} onChange={set('cost')} /></div>
           <div className="field"><label htmlFor="ps">Stock</label><input id="ps" inputMode="numeric" value={f.stock} onChange={set('stock')} /></div></div>
-        <PriceLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} onUse={(n) => setF((x: any) => ({ ...x, price: String(n) }))} />
+        <label className="check"><input type="checkbox" checked={!!f.free_delivery} onChange={(e) => setF((x: any) => ({ ...x, free_delivery: e.target.checked }))} /> {I.gift} Livraison gratuite (vous payez le livreur)</label>
+        <PriceLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} free={!!f.free_delivery} onUse={(n) => setF((x: any) => ({ ...x, price: String(n) }))} />
         <div className="two"><div className="field"><label htmlFor="pl">Nom de l’option</label><input id="pl" value={f.option_label} onChange={set('option_label')} placeholder="Couleur, Pointure…" /></div>
           <div className="field"><label htmlFor="po">Choix (séparés par des virgules)</label><input id="po" value={f.options} onChange={set('options')} placeholder="Noir, Blanc" /></div></div>
-        <div className="field"><label htmlFor="pi">Photos de la galerie (photos ou GIF)</label><label className="btn up-btn" htmlFor="pi">{up ? 'Envoi en cours…' : '📷 Ajouter des photos'}</label><input id="pi" type="file" accept="image/*" multiple onChange={upload} hidden />
+        <div className="field"><label htmlFor="pi">Photos de la galerie (photos ou GIF)</label><label className="btn up-btn" htmlFor="pi">{up ? 'Envoi en cours…' : (I.camera + ' Ajouter des photos')}</label><input id="pi" type="file" accept="image/*" multiple onChange={upload} hidden />
           {up === 'photos' && <span className="muted">Envoi en cours…</span>}
-          {f.images.length > 0 && <div className="thumbs">{f.images.map((u: string, i: number) => <span key={u} style={{ position: 'relative' }}><img src={u} alt="" />{i === 0 && <span className="badge t-ok" style={{ position: 'absolute', left: 2, bottom: 2 }}>Principale</span>}<button type="button" className="x" style={{ position: 'absolute', top: -6, right: -6, width: 24, height: 24, fontSize: 14 }} aria-label="Retirer la photo" onClick={() => setF({ ...f, images: f.images.filter((x: string) => x !== u) })}>×</button><button type="button" className="ia" disabled={!!aiBusy} title="Améliorer cette photo avec l’IA" onClick={() => enhance(u)}>{aiBusy === u ? '…' : '✨'}</button></span>)}</div>}
-          {f.images.length > 0 && <div className="ia-row"><span>✨ Photo pro avec l’IA :</span><select value={aiStyle} onChange={(e) => setAiStyle(e.target.value as any)} aria-label="Style"><option value="hd">Même photo, ultra nette et pro</option><option value="packshot">Fond blanc (catalogue)</option><option value="scene">Mise en scène réaliste</option><option value="lifestyle">Portée par une personne</option></select><small>{aiMsg || 'Touchez ✨ sur une photo : la version IA s’ajoute juste après, gardez la meilleure.'}</small></div>}</div>
+          {f.images.length > 0 && <div className="thumbs">{f.images.map((u: string, i: number) => <span key={u} style={{ position: 'relative' }}><img src={u} alt="" />{i === 0 && <span className="badge t-ok" style={{ position: 'absolute', left: 2, bottom: 2 }}>Principale</span>}<button type="button" className="x" style={{ position: 'absolute', top: -6, right: -6, width: 24, height: 24, fontSize: 14 }} aria-label="Retirer la photo" onClick={() => setF({ ...f, images: f.images.filter((x: string) => x !== u) })}>×</button><button type="button" className="ia" disabled={!!aiBusy} title="Améliorer cette photo avec l’IA" onClick={() => enhance(u)}>{aiBusy === u ? '…' : I.sparkles}</button></span>)}</div>}
+          {f.images.length > 0 && <div className="ia-row"><span>{I.sparkles} Photo pro avec l’IA :</span><select value={aiStyle} onChange={(e) => setAiStyle(e.target.value as any)} aria-label="Style"><option value="hd">Même photo, ultra nette et pro</option><option value="packshot">Fond blanc (catalogue)</option><option value="scene">Mise en scène réaliste</option><option value="lifestyle">Portée par une personne</option></select><small>{aiMsg || ('Touchez ' + I.sparkles + ' sur une photo : la version IA s’ajoute juste après, gardez la meilleure.')}</small></div>}</div>
         <div className="field"><label htmlFor="pd">Description courte</label><textarea id="pd" rows={3} value={f.description} onChange={set('description')} /></div>
 
         <p className="kicker" style={{ marginTop: 22 }}>2 · Urgence</p>
@@ -253,13 +256,13 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
             <button type="button" className="btn sm" onClick={() => promoIn(72)}>3 jours</button>
             {f.promo && <button type="button" className="btn sm" onClick={() => setF({ ...f, promo: '' })}>Sans minuteur</button>}
           </div>
-          <span className="muted" style={{ marginTop: 6 }}>À la fin, le prix passe automatiquement au prix barré : le compte à rebours est réel, conforme à la loi sur les prix.</span></div>
+          <span className="muted" style={{ marginTop: 6 }}>À la fin, le prix repasse au prix barré.</span></div>
         <div className="two"><div className="field"><label htmlFor="pk">Afficher le stock restant</label>
           <select id="pk" value={f.stock_display} onChange={set('stock_display')}><option value="low">Seulement quand il en reste peu</option><option value="always">Toujours</option><option value="never">Jamais</option></select></div>
           <div className="field"><label htmlFor="pq">« Peu de stock » à partir de</label><input id="pq" inputMode="numeric" value={f.low_at} onChange={set('low_at')} /></div></div>
 
         <p className="kicker" style={{ marginTop: 22 }}>3 · Contenu de la page</p>
-        <p className="muted" style={{ marginTop: 4 }}>Ajoutez des blocs dans l’ordre où le client les verra : GIF de démonstration, photos avant/après, points forts, questions fréquentes…</p>
+        <p className="muted" style={{ marginTop: 4 }}>Ajoutez des blocs dans l’ordre voulu : GIF, photos, points forts, questions.</p>
         <div className="stack" style={{ marginTop: 10 }}>{blocks.map((b, i) => (
           <div key={i} className="panel" style={{ padding: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
@@ -292,15 +295,15 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
         <p className="kicker" style={{ marginTop: 22 }}>4 · Offres</p>
         <div className="two"><div className="field"><label htmlFor="p2">Prix pack 2 pièces (facultatif)</label><input id="p2" inputMode="numeric" value={f.pack2} onChange={set('pack2')} /></div>
           <div className="field"><label htmlFor="p3">Prix pack 3 pièces (facultatif)</label><input id="p3" inputMode="numeric" value={f.pack3} onChange={set('pack3')} /></div></div>
-        <label className="check"><input type="checkbox" checked={!!f.pack_free} onChange={(e) => setF((x: any) => ({ ...x, pack_free: e.target.checked }))} /> Livraison offerte sur les packs (c’est vous qui payez le livreur)</label>
-        <PackLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} packs={[[2, Number(f.pack2) || 0], [3, Number(f.pack3) || 0]]} free={!!f.pack_free} onUse={(a, b) => setF((x: any) => ({ ...x, pack2: a ? String(a) : '', pack3: b ? String(b) : '' }))} />
+        {!f.free_delivery && <label className="check"><input type="checkbox" checked={!!f.pack_free} onChange={(e) => setF((x: any) => ({ ...x, pack_free: e.target.checked }))} /> Livraison offerte sur les packs (c’est vous qui payez le livreur)</label>}
+        <PackLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} packs={[[2, Number(f.pack2) || 0], [3, Number(f.pack3) || 0]]} free={!!f.pack_free || !!f.free_delivery} allFree={!!f.free_delivery} onUse={(a, b) => setF((x: any) => ({ ...x, pack2: a ? String(a) : '', pack3: b ? String(b) : '' }))} />
         <div className="two"><div className="field"><label htmlFor="pu">Offre après la commande</label><select id="pu" value={f.upsell} onChange={set('upsell')}><option value="">Aucune</option>{all.filter((x: any) => x.id !== p.id).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
           <div className="field"><label htmlFor="pr">Réduction de l’offre (%)</label><input id="pr" inputMode="numeric" value={f.discount} onChange={set('discount')} /></div></div>
         <p className="kicker" style={{ marginTop: 22 }}>5 · Pour les closeurs</p>
         <p className="muted" style={{ marginTop: 4 }}>Visible seulement dans l’espace closeur : ce qu’il faut savoir et dire au client au téléphone.</p>
         <div className="field"><label htmlFor="cb">Explication du produit</label><textarea id="cb" rows={4} maxLength={2000} value={f.brief} onChange={set('brief')} placeholder="À quoi il sert, comment il marche, ce qu’il y a dans le carton, la garantie…" /></div>
         <div className="field"><label htmlFor="cpi">Ce que le closeur peut dire pour convaincre</label><textarea id="cpi" rows={6} maxLength={4000} value={f.pitch} onChange={set('pitch')} placeholder={'Phrases simples, une par ligne. Ex. :\n« Vous l’essayez devant le livreur, vous payez seulement s’il vous plaît. »\nC’est trop cher ? → « Le pack de 2 revient à … »'} />
-          {(shop.has_ai ?? true) && <button type="button" className="link" disabled={aiPitch} onClick={writePitch}>{aiPitch ? 'Rédaction en cours…' : '✨ Rédiger avec l’IA (explication, arguments et réponses aux objections)'}</button>}</div>
+          {(shop.has_ai ?? true) && <button type="button" className="link" disabled={aiPitch} onClick={writePitch}>{aiPitch ? 'Rédaction en cours…' : (I.sparkles + ' Rédiger avec l’IA (explication, arguments et réponses aux objections)')}</button>}</div>
         <div className="field"><label htmlFor="cv">Vidéos du produit (un lien par ligne)</label><textarea id="cv" rows={3} value={f.videos} onChange={set('videos')} placeholder={'https://www.tiktok.com/@…/video/…\nhttps://youtu.be/…\nhttps://www.facebook.com/…/videos/…'} /></div>
         <p className="kicker" style={{ marginTop: 22 }}>6 · Pays de vente</p>
         <label className="check"><input type="checkbox" checked={f.home_on} onChange={set('home_on')} /><span>{country(shop.country_code || HOME).flag} Vendu au {country(shop.country_code || HOME).name} (prix et stock ci-dessus)</span></label>
@@ -316,7 +319,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
                   <option value="gratuite">Gratuite (incluse dans le prix)</option><option value="km">Au kilomètre{m.km_on ? '' : ' (si le closeur l’active)'}</option></select></div>
               </div>
               <p className="muted" style={{ fontSize: 12.5, margin: '2px 0 6px' }}>{x.delivery === 'km' ? 'Le client paie la livraison selon la distance (si le closeur a activé le kilométrage).' : 'Livraison gratuite pour le client : comptez-la dans votre prix. Le closeur paie le livreur en espèces.'}</p>
-              <div className="ow-row"><button type="button" className="btn sm" onClick={() => setF({ ...f, description: (f.description.trim() ? f.description.trim() + '\n\n' : '') + pageTemplate(m.country, f.name || 'Votre produit', money(Number(x.price) || 0, m.currency)) })}>📝 Modèle de page {c.name}</button></div>
+              <div className="ow-row"><button type="button" className="btn sm" onClick={() => setF({ ...f, description: (f.description.trim() ? f.description.trim() + '\n\n' : '') + pageTemplate(m.country, f.name || 'Votre produit', money(Number(x.price) || 0, m.currency)) })}>{I.fileText} Modèle de page {c.name}</button></div>
               <GuideBox code={m.country} />
             </>}
           </div>; })}
@@ -346,7 +349,7 @@ function Reviews({ shop, p, toast, onClose }: any) {
   async function del(r: any) { await sb().from('product_reviews').delete().eq('id', r.id); load(); }
   return (
     <Sheet title={'Avis · ' + p.name} onClose={onClose}>
-      <p className="muted">Ajoutez les vrais retours de vos clients : leur message WhatsApp (en capture), la photo du colis reçu. Des avis inventés sont interdits et font perdre la confiance.</p>
+      <p className="muted">Seulement de vrais avis : message WhatsApp ou photo du colis reçu.</p>
       <form onSubmit={addReview} className="panel" style={{ marginTop: 10, padding: 12 }}>
         <div className="two"><div className="field" style={{ marginTop: 0 }}><label htmlFor="ra">Prénom du client</label><input id="ra" value={f.author} onChange={(e) => setF({ ...f, author: e.target.value })} placeholder="Awa K." /></div>
           <div className="field" style={{ marginTop: 0 }}><label htmlFor="rc">Ville</label><input id="rc" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder="Bamako" /></div></div>
@@ -409,6 +412,8 @@ const LOOKS: [string, string, string][] = [
   ['impact', 'Impact', 'Gros titres, énergie promo : gadgets, sport, auto'],
   ['luxe', 'Luxe', 'Élégant, beaucoup d’air : montres, parfums, bijoux'],
   ['doux', 'Doux', 'Pastel et arrondi : beauté, bébé, maison'],
+  ['nuit', 'Nuit', 'Fond sombre : high-tech, audio, lumière'],
+  ['magazine', 'Magazine', 'Grandes photos, peu de cadres : mode, déco'],
   ['classique', 'Classique', 'L’ancienne page à onglets'],
 ];
 function PageLook({ f, setF, shop, pid, live, token }: any) {

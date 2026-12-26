@@ -6,7 +6,7 @@ import { themeOf, themeCss, themeFontHref } from '@/lib/themes';
 export function ZMark({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" style={{ flex: 'none' }}>
-      <rect width="64" height="64" fill="#C8F031" />
+      <rect width="64" height="64" rx="17" fill="#C8F031" />
       <path d="M14 14h36v9L27 41h23v9H14v-9l23-18H14z" fill="#0C0C0E" />
     </svg>
   );
@@ -34,7 +34,7 @@ export function ThemeButton() {
     const next = effective() === 'light' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', next); paint();
     try { localStorage.setItem(KEY, next); } catch {}
-    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', next === 'dark' ? '#0C0C0E' : '#F4F2EC');
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', next === 'dark' ? '#07110D' : '#F5F7F4');
   }
   return (
     <button type="button" className="theme-btn" onClick={toggle} aria-label="Mode jour ou nuit" title="Mode jour / nuit">

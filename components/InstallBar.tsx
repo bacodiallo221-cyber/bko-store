@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useEffect, useState } from 'react';
 
 // Bandeau « installer l'app » partagé : vendeur (/admin) et équipe (/equipe, /livreur).
@@ -48,7 +49,7 @@ export default function InstallBar({ app, storeKey }: { app: string; storeKey: s
   const later = () => { try { localStorage.setItem(storeKey, 'non'); } catch {} setShow(false); };
   async function copy() { try { await navigator.clipboard.writeText(location.href); setCopied(true); } catch { setCopied(false); } }
   return <div className="ib" role="region" aria-label="Installer l’application">
-    <b>📲 Installez {app} sur votre téléphone</b>
+    <b>{I.smartphone} Installez {app} sur votre téléphone</b>
     {iab ? <>
       <span>Cette page est ouverte dans Facebook ou TikTok : on ne peut pas installer d’ici. Touchez <DotsIcon /> en haut, puis « Ouvrir dans {os === 'ios' ? 'Safari' : 'Chrome'} ».</span>
       <div className="ib-row"><button type="button" className="btn sm" onClick={copy}>{copied ? 'Lien copié ✓' : 'Copier le lien'}</button></div>

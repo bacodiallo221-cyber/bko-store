@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb, shopBase } from '@/lib/supabase';
 import { errText, num } from '@/lib/format';
@@ -70,8 +71,8 @@ export default function Owner({ toast, onCount }: { toast: (m: string) => void; 
       {!pending.length && <p className="muted">Aucune demande en attente. Les personnes de votre cercle se connectent sur <b>{typeof location !== 'undefined' ? location.host : ''}/connexion</b> puis remplissent la demande.</p>}
       {pending.map((r: any) => <article key={r.user_id} className="ow-card">
         <div className="ow-h"><b>{r.full_name}</b><span className="ow-pill warn">En attente</span></div>
-        <p className="ow-l">🏪 {r.shop_name}</p>
-        <p className="ow-l">✉️ {r.email || '—'}{r.phone && <> · 📞 <a href={telHref(r.phone)}>{fmtPhone(r.phone)}</a> · <a href={waLink(r.phone, 'Bonjour ' + r.full_name.split(' ')[0] + ', c’est au sujet de votre demande sur Zelvo.')} target="_blank" rel="noopener">WhatsApp</a></>}</p>
+        <p className="ow-l">{I.store} {r.shop_name}</p>
+        <p className="ow-l">{I.mail} {r.email || '—'}{r.phone && <> · {I.phone} <a href={telHref(r.phone)}>{fmtPhone(r.phone)}</a> · <a href={waLink(r.phone, 'Bonjour ' + r.full_name.split(' ')[0] + ', c’est au sujet de votre demande sur Zelvo.')} target="_blank" rel="noopener">WhatsApp</a></>}</p>
         {r.message && <p className="ow-msg">« {r.message} »</p>}
         <p className="ow-s">Demandé {ago(r.created_at)}</p>
         <div className="ow-row">
@@ -99,8 +100,8 @@ export default function Owner({ toast, onCount }: { toast: (m: string) => void; 
 
     {tab === 'shops' && shops.map((s: any) => <article key={s.id} className={'ow-card' + (s.suspended_at ? ' off' : '')}>
       <div className="ow-h"><b>{s.name}</b>{s.mine ? <span className="ow-pill">Vous</span> : <span className={'ow-pill ' + (s.suspended_at ? 'bad' : 'ok')}>{s.suspended_at ? 'Suspendue' : 'Active'}</span>}</div>
-      <p className="ow-l">🔗 <a href={(shopBase(s.slug) || '/')} target="_blank" rel="noopener">{(typeof location !== 'undefined' ? location.host : '') + (shopBase(s.slug) || '/')}</a></p>
-      <p className="ow-l">✉️ {s.owner_email || '—'}{s.whatsapp ? ' · 📞 ' + fmtPhone(String(s.whatsapp).replace(/\D/g, '').slice(-8)) : ''} · connecté {ago(s.owner_last_sign_in)}</p>
+      <p className="ow-l">{I.link} <a href={(shopBase(s.slug) || '/')} target="_blank" rel="noopener">{(typeof location !== 'undefined' ? location.host : '') + (shopBase(s.slug) || '/')}</a></p>
+      <p className="ow-l">{I.mail} {s.owner_email || '—'}{s.whatsapp ? (' · ' + I.phone + ' ') + fmtPhone(String(s.whatsapp).replace(/\D/g, '').slice(-8)) : ''} · connecté {ago(s.owner_last_sign_in)}</p>
       <div className="ow-stats">
         <span><b>{num(s.orders_30)}</b>commandes 30 j</span><span><b>{num(s.delivered_30)}</b>livrées 30 j</span>
         <span><b>{num(s.sales_30)} F</b>ventes 30 j</span><span><b>{num(s.products)}</b>produits</span><span><b>{num(s.staff)}</b>équipe</span>
@@ -115,7 +116,7 @@ export default function Owner({ toast, onCount }: { toast: (m: string) => void; 
       <input className="ow-search" type="search" placeholder="Chercher un nom, un numéro, une boutique…" value={q} onChange={(e) => setQ(e.target.value)} />
       {!staff.length && <p className="muted">Personne à afficher.</p>}
       {staff.map((m: any) => <article key={m.id} className={'ow-card slim' + (m.banned_at ? ' off' : '')}>
-        <div className="ow-h"><b>{m.kind === 'closeur' ? '📞' : '🛵'} {m.name}</b>
+        <div className="ow-h"><b>{m.kind === 'closeur' ? I.phone : I.bike} {m.name}</b>
           <span className={'ow-pill ' + (m.banned_at ? 'bad' : live(m) ? 'ok' : '')}>{m.banned_at ? 'Banni' : m.status === 'invited' ? 'Invité' : live(m) ? 'En ligne' : 'Vu ' + ago(m.seen_at)}</span></div>
         <p className="ow-l">{m.kind === 'closeur' ? 'Closeur' : 'Livreur'} · {m.shop} · <a href={telHref(m.phone)}>{fmtPhone(m.phone)}</a>{m.lat && m.lng && !m.banned_at ? <> · <a href={'https://www.google.com/maps?q=' + m.lat + ',' + m.lng} target="_blank" rel="noopener">position</a></> : null}</p>
         {m.banned_at && <p className="ow-s">Banni {ago(m.banned_at)}{m.banned_reason ? ' : ' + m.banned_reason : ''}</p>}
@@ -157,8 +158,8 @@ function PlatformHealth({ toast }: { toast: (m: string) => void }) {
   const okKa = ka && ka.ok; const ageH = okKa && ka.at ? Math.round((Date.now() - new Date(ka.at).getTime()) / 36e5) : null;
   return <div className="ow-card ow-health">
     <div className="ow-h"><b>Santé de la plateforme</b></div>
-    <p className="ow-l">{ka === undefined ? '… vérification du signal d’activité' : okKa ? '✓ Signal d’activité Supabase OK (la base ne se met pas en pause). Vercel l’envoie chaque jour.' : '⚠ Signal d’activité injoignable : vérifiez que vercel.json et app/api/keepalive/route.ts sont sur GitHub.'}{ageH != null && ageH > 30 ? ' Dernier passage automatique il y a ' + ageH + ' h.' : ''}</p>
-    <p className="ow-l">{pub === undefined ? '…' : pub ? '✓ Notifications même app fermée : clé créée.' : '🔔 Notifications même app fermée : pas encore activées.'}</p>
+    <p className="ow-l">{ka === undefined ? '… vérification du signal d’activité' : okKa ? '✓ Signal d’activité Supabase OK (la base ne se met pas en pause). Vercel l’envoie chaque jour.' : (I.triangleAlert + ' Signal d’activité injoignable : vérifiez que vercel.json et app/api/keepalive/route.ts sont sur GitHub.')}{ageH != null && ageH > 30 ? ' Dernier passage automatique il y a ' + ageH + ' h.' : ''}</p>
+    <p className="ow-l">{pub === undefined ? '…' : pub ? '✓ Notifications même app fermée : clé créée.' : (I.bell + ' Notifications même app fermée : pas encore activées.')}</p>
     {priv ? <div className="ow-key">
       <p className="ow-l"><b>Dernière étape (2 min), à faire une seule fois :</b></p>
       <ol className="ow-l" style={{ paddingLeft: 18, margin: '4px 0' }}>

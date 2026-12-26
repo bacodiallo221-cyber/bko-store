@@ -1,11 +1,12 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useEffect, useState } from 'react';
 import { detectOS, inAppBrowser, isInstalled, useInstall, ShareIcon, DotsIcon, type OS } from '@/components/InstallBar';
 
 // Page publique /installer : choisir son rôle et son téléphone, puis suivre 3 gestes.
 // Le vendeur peut aussi envoyer le lien à un livreur ou un closeur par WhatsApp.
 type Role = 'vendeur' | 'livreur' | 'closeur' | 'agence';
-const ROLES: [Role, string, string][] = [['vendeur', '🏪', 'Vendeur'], ['livreur', '🛵', 'Livreur'], ['closeur', '📞', 'Closeur'], ['agence', '🏢', 'Agence']];
+const ROLES: [Role, string, string][] = [['vendeur', I.store, 'Vendeur'], ['livreur', I.bike, 'Livreur'], ['closeur', I.phone, 'Closeur'], ['agence', I.building2, 'Agence']];
 const PAGE: Record<Role, string> = { vendeur: '/admin', livreur: '/equipe', closeur: '/equipe', agence: '/equipe' };
 
 export default function Installer() {
@@ -61,7 +62,7 @@ export default function Installer() {
           </>}
         </>}
         <li className="last"><b>Ouvrez l’icône et connectez-vous</b>{team
-          ? <span>Choisissez « {role === 'livreur' ? '🛵 Livreur' : role === 'agence' ? '🏢 Agence' : '📞 Closeur'} », tapez votre numéro et le <b>code à 6 chiffres</b> donné par la boutique, puis touchez « Autoriser » pour la position. C’est tout : vous restez connecté.</span>
+          ? <span>Choisissez « {role === 'livreur' ? (I.bike + ' Livreur') : role === 'agence' ? (I.building2 + ' Agence') : (I.phone + ' Closeur')} », tapez votre numéro et le <b>code à 6 chiffres</b> donné par la boutique, puis touchez « Autoriser » pour la position. C’est tout : vous restez connecté.</span>
           : <span>Tapez votre e-mail, touchez « Recevoir mon code », puis recopiez le code reçu par e-mail. Vous restez connecté ensuite.</span>}</li>
       </ol>
     </div>

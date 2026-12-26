@@ -1,10 +1,15 @@
 'use client';
+import { I } from '@/lib/icons';
+import { Q, find, km, norm, tier } from '@/lib/places';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { pushState, enablePush, refreshPush, pushHelp, type PushState } from '@/lib/push';
 import { country } from '@/lib/countries';
 import { sb } from '@/lib/supabase';
 import { fmt, num, zoneName, errText } from '@/lib/format';
 import { fmtPhone, waLink, mlPhone, telHref, showPhone } from '@/lib/phone';
+import { QuickMsgs } from './Daily';
+import EditOrder from '@/components/EditOrder';
+import { TestAlert, muteAlarm } from '@/components/OrderAlarm';
 import { playSound, getPref } from '@/lib/sounds';
 import { Sheet, copy, when, fullDate } from './ui';
 
@@ -82,7 +87,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
     return <div className="badges">{b.map(([t, l]) => <span key={l} className={'badge t-' + t}>{l}</span>)}</div>;
   };
   const action = (o: any) => {
-    if (CALL.includes(o.status)) return <div className="oc-2"><button className="btn cta wide" onClick={() => setSheet({ k: 'call', o })}>Appeler{o.call_attempts ? ' (essai ' + (o.call_attempts + 1) + '/3)' : ''}</button><button className="btn wide" onClick={() => setSheet({ k: 'hand', list: [o] })}>{o.driver ? 'Relancer ' + o.driver.display_name.split(' ')[0] : 'Confier au livreur'}</button></div>;
+    if (CALL.includes(o.status)) return <div className="oc-2"><button className="btn cta wide" onClick={() => setSheet({ k: 'call', o })}>{I.phone} Appeler{o.call_attempts ? ' (essai ' + (o.call_attempts + 1) + '/3)' : ''}</button><button className="btn wide" onClick={() => setSheet({ k: 'hand', list: [o] })}>{o.driver ? 'Relancer ' + o.driver.display_name.split(' ')[0] : 'Confier'}</button></div>;
     if (o.status === 'confirmee') return <button className="btn primary wide" onClick={() => setSheet({ k: 'ship', o })}>{o.depot_id ? 'Envoyer par car' : 'Envoyer au livreur'}</button>;
     if (o.status === 'en_route' && o.depot_id && o.handed_at) return <button className="btn primary wide" onClick={() => setSheet({ k: 'pickup', o })}>Le client a-t-il récupéré ?</button>;
     if (o.status === 'en_route') return <button className="btn wide" onClick={() => setSheet({ k: 'result', o })}>{o.depot_id ? 'Suivre le dépôt à la gare' : 'Résultat de la livraison'}</button>;
@@ -99,14 +104,17 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       <div className="oc-top"><span className={'pill t-' + TONE[o.status]}>{stLabel(o)}</span><span className="amt">{fmt(total(o), o.currency)}</span></div>
       <div><strong>{o.customer_name}</strong><span className="muted">{o.country && o.country !== (shop.country_code || 'ML') ? country(o.country).flag + ' ' + (o.city || country(o.country).name) + ' · ' : zoneName(o.delivery_zones) + ' · '}<span className="mono">n° {o.number}</span> · {when(o.created_at)}</span></div>
       <div style={{ fontSize: 14 }}>{itemsText(o)}
-        {o.scheduled_for && <span className="sched-tag">📅 {o.status === 'confirmee' ? 'Livraison programmée' : 'À rappeler'} : {fullDate(o.scheduled_for)}</span>}
-        {o.channel === 'appel' && <span className="muted">📞 Commande reçue par appel{({ facebook: ' (pub Facebook)', tiktok: ' (pub TikTok)', tiktok_organique: ' (vidéo TikTok sans pub)', facebook_organique: ' (publication Facebook sans pub)' } as any)[o.source] || ''}</span>}
-        {o.channel === 'whatsapp' && <span className="muted">💬 Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
+        {o.scheduled_for && <span className="sched-tag">{I.calendar} {o.status === 'confirmee' ? 'Livraison programmée' : 'À rappeler'} : {fullDate(o.scheduled_for)}</span>}
+        {o.channel === 'appel' && <span className="muted">{I.phone} Commande reçue par appel{({ facebook: ' (pub Facebook)', tiktok: ' (pub TikTok)', tiktok_organique: ' (vidéo TikTok sans pub)', facebook_organique: ' (publication Facebook sans pub)' } as any)[o.source] || ''}</span>}
+        {o.channel === 'whatsapp' && <span className="muted">{I.messageCircle} Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
         {(o.driver || o.closer) && <span className="muted">{[o.closer ? 'Closeur : ' + o.closer.display_name : '', o.driver ? 'Livreur : ' + o.driver.display_name + (o.delegate_name ? ' · délégué à ' + o.delegate_name : '') : ''].filter(Boolean).join(' · ')}</span>}
-        {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket ? ' · ticket ' + o.bus_ticket : ''}</span>}</div>
-      {badges(o)}{action(o)}
-      {!CALL.includes(o.status) && o.status !== 'annulee' && <div className="oc-2"><button className="btn sm" onClick={() => invoice(o)}>{o.status === 'livree' ? 'Facture' : 'Proforma'}</button>
+        {o.edit_note && <span className="muted">{I.pencil} {o.edit_note}</span>}
+        {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket && !o.bus_no_receipt ? ' · ticket ' + o.bus_ticket : ''}</span>}
+        {o.bus_no_receipt && <span className="muted">Sans reçu · {num(o.bus_fee_paid || 0)} F{o.bus_usual_fee ? ' (d’habitude ' + num(o.bus_usual_fee) + ' F)' : ''} · <a href={telHref(o.bus_contact)}>{I.phone} agent</a>{o.bus_receipt_url && <> · <a href={o.bus_receipt_url} target="_blank" rel="noopener">{I.camera} photo</a></>}{o.bus_usual_fee && o.bus_fee_paid > o.bus_usual_fee * 1.3 ? <b className="t-bad"> · à vérifier</b> : null}</span>}</div>
+      <Rail o={o} />{badges(o)}{action(o)}
+      {!CALL.includes(o.status) && o.status !== 'annulee' && <div className="oc-2">{waLink(o.customer_phone, '') && <button className="btn sm" onClick={() => setSheet({ k: 'msg', o })}>{I.messageCircle} Message</button>}<button className="btn sm" onClick={() => invoice(o)}>{o.status === 'livree' ? 'Facture' : 'Proforma'}</button>
         {o.status === 'livree' && o.review_token && waLink(o.customer_phone, '') && <a className="btn sm" href={waLink(o.customer_phone, 'Bonjour ' + o.customer_name.split(' ')[0] + ', merci pour votre commande chez ' + shop.name + ' ! 🙏 Votre avis compte beaucoup pour nous : donnez une note en 30 secondes ici 👉 ' + location.origin + '/avis/' + o.review_token)} target="_blank" rel="noopener">⭐ Demander un avis</a>}
+        {o.status === 'confirmee' && !o.handed_at && (!o.country || o.country === (shop.country_code || 'ML')) && <button className="btn sm" onClick={() => setSheet({ k: 'edit', o })}>{I.pencil} Modifier</button>}
         {['confirmee', 'en_route'].includes(o.status) && <button className="btn sm" onClick={() => setSheet({ k: 'remise', o })}>Remise{o.discount ? ' · −' + num(o.discount) + ' F' : ''}</button>}
         {(o.status === 'livree' || o.status === 'refusee') && o.driver && waLink(o.customer_phone, '') && <a className="btn sm" href={waLink(o.customer_phone, 'Bonjour ' + o.customer_name.split(' ')[0] + ', ici ' + shop.name + '. ' + (o.status === 'livree' ? 'Votre commande n° ' + o.number + ' a été livrée par ' + o.driver.display_name.split(' ')[0] + '. Tout est en ordre ? Vous avez bien payé ' + num(total(o)) + ' F et rien de plus ?' : 'Notre livreur ' + o.driver.display_name.split(' ')[0] + ' nous dit que vous avez refusé la commande n° ' + o.number + '. Est-ce bien le cas ? Pouvez-vous nous dire pourquoi ?') + ' Merci !') || '#'} target="_blank" rel="noopener" title="Contrôle qualité : vérifier auprès du client">Vérifier auprès du client</a>}</div>}
     </li>
@@ -135,22 +143,22 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
         <div style={{ display: 'flex', gap: 6 }}>
           <button className={'btn sm' + (show === 'todo' ? ' primary' : '')} onClick={() => setShow('todo')}>À faire</button>
           <button className={'btn sm' + (show === 'done' ? ' primary' : '')} onClick={() => setShow('done')}>Terminées</button>
-          {ccs.length > 1 && <select className="oc-cc" aria-label="Pays" value={cc} onChange={(e) => setCc(e.target.value)}><option value="">🌍 Tous les pays</option>{ccs.map((c) => <option key={c} value={c}>{country(c).flag} {country(c).name}</option>)}</select>}
+          {ccs.length > 1 && <select className="oc-cc" aria-label="Pays" value={cc} onChange={(e) => setCc(e.target.value)}><option value=""> Tous les pays</option>{ccs.map((c) => <option key={c} value={c}>{country(c).flag} {country(c).name}</option>)}</select>}
         </div>
-        <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => setPhoneOrder(true)}>📞 Commande reçue par appel</button><NotifButton toast={toast} /></span>
+        <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => setPhoneOrder(true)}>{I.phone} Commande reçue par appel</button><NotifButton toast={toast} /></span>
       </div>
       {phoneOrder && <PhoneOrder shop={shop} toast={toast} onClose={() => setPhoneOrder(false)} onDone={() => { setPhoneOrder(false); load(); }} />}
       {!loaded ? <p className="muted">Chargement…</p> : show === 'done' ? group('Terminées', done) : <>
-        {calls.length > 0 && closers > 0 && <div className="hand-bar cl-bar"><div><b>📞 Vos closeurs s’occupent des appels</b><span className="muted">{closers} closeur{closers > 1 ? 's' : ''} connecté{closers > 1 ? 's' : ''} : ils confirment puis envoient chaque commande au livreur. Vous pouvez toujours appeler vous-même.</span></div></div>}
-        {calls.length > 0 && closers === 0 && <div className="hand-bar"><div><b>Pas le temps d’appeler ?</b><span className="muted">Envoyez les {calls.length} client{calls.length > 1 ? 's' : ''} à appeler à un livreur sur WhatsApp : nom, numéro, quartier, produit et montant. Il appelle, confirme et livre.</span></div>
-          <button className="btn primary" onClick={() => setSheet({ k: 'hand', list: calls })}>📲 Confier les {calls.length} appels à un livreur</button></div>}
+        {calls.length > 0 && closers > 0 && <div className="hand-bar cl-bar"><div><b>{I.phone} Vos closeurs s’occupent des appels</b><span className="muted">{closers} closeur{closers > 1 ? 's' : ''} connecté{closers > 1 ? 's' : ''} : ils confirment et envoient au livreur.</span></div></div>}
+        {calls.length > 0 && closers === 0 && <div className="hand-bar"><div><b>Pas le temps d’appeler ?</b><span className="muted">Envoyez les {calls.length} client{calls.length > 1 ? 's' : ''} à appeler à un livreur sur WhatsApp. Il appelle, confirme et livre.</span></div>
+          <button className="btn primary" onClick={() => setSheet({ k: 'hand', list: calls })}>{I.smartphone} Confier les {calls.length} appels à un livreur</button></div>}
         {group('1. Appeler', calls, 'du plus ancien au plus récent')}
         {group('2. Envoyer', toShip)}
         {group('3. Chez le livreur', road)}
         {group('4. Dans le car', bus, 'envois vers les régions')}
       </>}
       {banner && <div className="notif" role="status"><span style={{ flex: 1 }}><strong>Tching ! Nouvelle commande n° {banner.n}</strong>{banner.name}</span><button className="btn sm cta" onClick={() => setBanner(null)}>OK</button></div>}
-      {sheet?.k === 'call' && <CallSheet o={sheet.o} shop={shop} onClose={() => setSheet(null)} toast={toast}
+      {sheet?.k === 'call' && <CallSheet onEdited={load} onMsg={() => setSheet({ k: 'msg', o: sheet.o })} o={sheet.o} shop={shop} onClose={() => setSheet(null)} toast={toast}
         confirm={() => update(sheet.o, { status: 'confirmee' }, 'n° ' + sheet.o.number + ' confirmée')}
         later={(at: string | null) => update(sheet.o, { status: 'a_rappeler', scheduled_for: at }, 'n° ' + sheet.o.number + (at ? ' à rappeler le ' + fullDate(at) : ' à rappeler'))}
         plan={(at: string) => update(sheet.o, { status: 'confirmee', scheduled_for: at }, 'n° ' + sheet.o.number + ' programmée le ' + fullDate(at))}
@@ -161,6 +169,8 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       {sheet?.k === 'hand' && <HandSheet list={sheet.list} shop={shop} toast={toast} onClose={() => setSheet(null)} onDone={() => { setSheet(null); load(); }} />}
       {sheet?.k === 'remise' && <RemiseSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'result' && <ResultSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
+      {sheet?.k === 'msg' && <QuickMsgs o={sheet.o} shop={shop} total={total(sheet.o)} onClose={() => setSheet(null)} />}
+      {sheet?.k === 'edit' && <Sheet title={'Modifier · commande n° ' + sheet.o.number} onClose={() => setSheet(null)}><EditOrder id={sheet.o.id} onDone={(m) => { toast(m); setSheet(null); load(); }} /></Sheet>}
       {sheet?.k === 'pickup' && <PickupSheet o={sheet.o} onClose={() => setSheet(null)} update={update} toast={toast} />}
     </>
   );
@@ -200,7 +210,7 @@ function HandSheet({ list, shop, toast, onClose, onDone }: any) {
           <button className="btn primary wide" disabled={!d || busy || !waLink(d?.phone, 'x')} onClick={send}>{busy ? 'Envoi…' : 'Envoyer sur WhatsApp à ' + (d?.display_name.split(' ')[0] || 'livreur')}</button>
           {d && <button className="btn wide" onClick={() => copy(text, toast, 'Message copié')}>Copier le message</button>}
         </div>
-        <p className="muted" style={{ marginTop: 10 }}>Quand il vous répond, ouvrez chaque commande et touchez « Le client confirme », « Pas de réponse » ou « Le client annule ». Le livreur reste choisi pour la livraison.</p></>}
+        <p className="muted" style={{ marginTop: 10 }}>Quand il répond, notez le résultat dans chaque commande.</p></>}
     </Sheet>
   );
 }
@@ -208,31 +218,38 @@ function HandSheet({ list, shop, toast, onClose, onDone }: any) {
 function NotifButton({ toast }: { toast: (m: string) => void }) {
   const [st, setSt] = useState<PushState | null>(null);
   useEffect(() => { refreshPush().then(() => pushState()).then(setSt); }, []);
-  if (st === 'on') return <button className="btn sm" title="Alertes actives même app fermée" onClick={() => playSound(getPref('snd', 'tching'), 1)}>🔔 Alertes actives · tester le son</button>;
+  if (st === 'on') return <TestAlert />;
   return <button className="btn sm" onClick={async () => { try { const r = await enablePush(); setSt(r); toast(r === 'on' ? 'Alertes activées : vous serez prévenu même app fermée' : pushHelp(r) || 'Notifications refusées'); playSound(getPref('snd', 'tching'), 1); } catch { toast('Activation impossible. Réessayez.'); } }}>Activer les notifications</button>;
 }
 
-function CallSheet({ o, shop, onClose, toast, confirm, later, plan, cancel, noAnswer, badges }: any) {
-  const [mode, setMode] = useState<'' | 'plan' | 'later' | 'cancel'>(''); const [at, setAt] = useState(localDT(24)); const [why, setWhy] = useState(''); const [note, setNote] = useState('');
+// Le chemin de la commande en quatre temps : appel, livreur, route, argent encaissé.
+function Rail({ o }: { o: any }) {
+  const s = CALL.includes(o.status) ? 0 : o.status === 'confirmee' ? 1 : o.status === 'en_route' ? 2 : o.status === 'livree' ? 4 : -1;
+  if (s < 0) return null;
+  return <ol className="rail4" aria-label="Avancement">{['Appel', 'Livreur', o.depot_id ? 'Car' : 'En route', 'Payé'].map((l, i) => <li key={l} className={i < s ? 'ok' : i === s ? 'now' : ''}>{l}</li>)}</ol>;
+}
+
+function CallSheet({ o, shop, onClose, toast, confirm, later, plan, cancel, noAnswer, badges, onEdited, onMsg }: any) {
+  const [mode, setMode] = useState<'' | 'plan' | 'later' | 'cancel' | 'edit'>(''); const [at, setAt] = useState(localDT(24)); const [why, setWhy] = useState(''); const [note, setNote] = useState('');
   const text = 'Bonjour ' + o.customer_name.split(' ')[0] + ', ici ' + shop.name + '. Vous avez commandé ' + itemsText(o) + ' pour ' + fmt(total(o)) + ', livraison à ' + zoneName(o.delivery_zones) + '.\nSerez-vous disponible pour recevoir le colis ? Répondez OUI pour confirmer.';
   const iso = (v: string) => new Date(v).toISOString();
   return (
     <Sheet title={o.customer_name} onClose={onClose}>
-      <p style={{ font: '600 20px var(--font-display)', margin: '0 0 8px' }}>{showPhone(o.customer_phone)}</p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <a className="btn primary" href={telHref(o.customer_phone)}>Appeler</a>
-        {o.whatsapp !== 'non' && <a className="btn wa" href={'https://wa.me/223' + o.customer_phone + '?text=' + encodeURIComponent(text)} target="_blank" rel="noopener">WhatsApp</a>}
-        <button className="btn" onClick={() => copy('+223' + o.customer_phone, toast, 'Numéro copié')}>Copier</button>
-      </div>
+      <div className="cs-tel"><p>{showPhone(o.customer_phone)}<button className="cs-ic" aria-label="Copier le numéro" onClick={() => copy('+223' + o.customer_phone, toast, 'Numéro copié')}>{I.copy}</button></p>
+        <a className="btn primary" href={telHref(o.customer_phone)}>{I.phone} Appeler</a>
+        {o.whatsapp !== 'non' && <a className="btn wa" href={'https://wa.me/223' + o.customer_phone + '?text=' + encodeURIComponent(text)} target="_blank" rel="noopener">WhatsApp</a>}</div>
       <dl className="sum"><div><dt>Commande</dt><dd>{itemsText(o)}</dd></div><div><dt>Passée le</dt><dd>{fullDate(o.created_at)}</dd></div><div><dt>Adresse</dt><dd>{zoneName(o.delivery_zones)}, {o.landmark}</dd></div><div className="tot"><dt>À encaisser</dt><dd>{fmt(total(o))}</dd></div></dl>
       {badges}
-      {mode === '' && <div className="stack" style={{ marginTop: 14 }}>
-        <button className="btn primary wide" onClick={confirm}>✅ Le client confirme</button>
-        <button className="btn wide" onClick={() => setMode('plan')}>📅 Programmer la livraison à une date</button>
-        <button className="btn wide" onClick={noAnswer}>📵 Pas de réponse ({o.call_attempts + 1}/3)</button>
-        <button className="btn wide" onClick={() => setMode('later')}>⏰ Rappeler plus tard</button>
-        <button className="btn danger wide" onClick={() => setMode('cancel')}>❌ Le client annule</button>
+      {mode === '' && <div className="cs-acts">
+        <button className="btn cta" onClick={confirm}>✓ Le client confirme</button>
+        {(!o.country || o.country === (shop.country_code || 'ML')) && <button className="btn" onClick={() => setMode('edit')}>{I.pencil} Modifier</button>}
+        <button className="btn" onClick={noAnswer}>{I.phoneOff} Pas de réponse</button>
+        <button className="btn" onClick={() => setMode('later')}>{I.alarmClock} Rappeler</button>
+        <button className="btn" onClick={() => setMode('plan')}>{I.calendar} Programmer</button>
+        {waLink(o.customer_phone, '') && <button className="btn full" onClick={() => onMsg?.()}>{I.messageCircle} Messages prêts</button>}
+        <button className="btn danger" onClick={() => setMode('cancel')}>✕ Annuler</button>
       </div>}
+      {mode === 'edit' && <div className="stack" style={{ marginTop: 14 }}><EditOrder id={o.id} onDone={(m) => { toast(m); onClose(); onEdited?.(); }} /><button className="btn sm" onClick={() => setMode('')}>← Retour</button></div>}
       {(mode === 'plan' || mode === 'later') && <div className="stack" style={{ marginTop: 14 }}>
         <label className="field" style={{ marginTop: 0 }}><span>{mode === 'plan' ? 'Livrer le' : 'Rappeler le'}</span><input type="datetime-local" value={at} min={localDT(0)} onChange={(e) => setAt(e.target.value)} /></label>
         <div className="chips2">{[['Ce soir', 4], ['Demain', 24], ['Après-demain', 48], ['Dans 1 semaine', 168]].map(([l, h]: any) => <button key={l} type="button" className="btn sm" onClick={() => setAt(localDT(h))}>{l}</button>)}</div>
@@ -267,7 +284,7 @@ function ShipSheet({ o, shop, onClose, assign }: any) {
         <div className="packs" style={{ marginTop: 12 }}>{drivers.map((d) => (
           <label key={d.id} className={'pack' + (pick === d.id ? ' on' : '')} style={{ opacity: d.ok ? 1 : 0.5 }}>
             <input type="radio" name="drv" disabled={!d.ok} checked={pick === d.id} onChange={() => setPick(d.id)} />
-            <span className="lbl"><strong>{d.display_name}{d.kind === 'agence' ? ' 🏢 agence' : ''}</strong><span className="muted">{d.status !== 'active' ? 'Pas encore connecté à l’application' : !d.allowed ? 'Pas autorisé pour ces produits' : (d.area || '') + (d.all_products ? '' : ' · dédié à ces produits')}</span></span>
+            <span className="lbl"><strong>{d.display_name}{d.kind === 'agence' ? (' ' + I.building2 + ' agence') : ''}</strong><span className="muted">{d.status !== 'active' ? 'Pas encore connecté à l’application' : !d.allowed ? 'Pas autorisé pour ces produits' : (d.area || '') + (d.all_products ? '' : ' · dédié à ces produits')}</span></span>
           </label>))}</div>}
       <div style={{ marginTop: 14 }}><button className="btn primary wide" disabled={!pick} onClick={() => { const d = drivers.find((x) => x.id === pick); assign(pick, d.display_name); }}>Confier le colis</button></div>
     </Sheet>
@@ -326,11 +343,15 @@ function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: st
   const [confirmed, setConfirmed] = useState(true); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   useEffect(() => {
     Promise.all([
-      sb().from('products').select('id,name,price,options').eq('shop_id', shop.id).eq('active', true).order('name'),
-      sb().from('delivery_zones').select('id,city,label,fee,mode').eq('shop_id', shop.id).eq('country', shop.country_code || 'ML').eq('active', true).order('city').order('label'),
+      sb().from('products').select('id,name,price,options,free_delivery').eq('shop_id', shop.id).eq('active', true).order('name'),
+      sb().from('delivery_zones').select('id,city,label,fee,mode,by_distance').eq('shop_id', shop.id).eq('country', shop.country_code || 'ML').eq('active', true).order('city').order('label'),
     ]).then(([p, z]: any) => { setProducts(p.data || []); setZones(z.data || []); });
   }, [shop.id]);
   const prod = products.find((p) => p.id === pid);
+  // Prix selon la distance : le quartier du client donne le prix de livraison et la paie du livreur.
+  const [qn, setQn] = useState(''); const isDist = !!zones.find((z) => z.id === zid)?.by_distance; const spot = isDist ? Q.find((q) => norm(q[0]) === norm(qn)) || (norm(qn).length > 3 ? find(Q, qn)[0]?.[1] : undefined) : undefined;
+  const dkm = spot ? km({ lat: Number(shop.base_lat) || 12.676, lng: Number(shop.base_lng) || -7.979 }, { lat: spot[1], lng: spot[2] }) : null; const dfee = dkm != null ? tier(shop.fee_tiers || [], dkm) : null;
+  useEffect(() => { if (!zid && zones.length === 1) setZid(zones[0].id); else if (!zid) { const z = zones.find((x) => x.by_distance); if (z) setZid(z.id); } }, [zones]); // eslint-disable-line
   useEffect(() => { setOpt(prod?.options?.[0] || ''); }, [pid]); // eslint-disable-line
   async function save() {
     setErr('');
@@ -344,9 +365,11 @@ function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: st
       toast('Prospect gardé : il apparaît dans « Paniers abandonnés » du fichier clients pour la relance'); return onDone();
     }
     if (!zid) { setBusy(false); return setErr('Choisissez le quartier ou la ville.'); }
+    if (isDist && !spot) { setBusy(false); return setErr('Tapez le quartier du client et choisissez-le dans la liste : il fixe le prix de la livraison.'); }
     if (where.trim().length < 2) { setBusy(false); return setErr('Ajoutez un repère (ex. derrière la pharmacie).'); }
     const z = zones.find((x) => x.id === zid);
-    const { data, error } = await sb().rpc('place_order', { p_slug: shop.slug, p_product: pid, p_quantity: qty, p_option: opt || 'Standard', p_name: name.trim(), p_phone: ph.digits, p_zone: zid, p_landmark: where.trim(), p_optin: true, p_ready: true, p_source: SRC[src][0], p_city: z?.mode === 'bus' ? z.city : null });
+    muteAlarm();
+    const { data, error } = await sb().rpc('place_order', { p_slug: shop.slug, p_product: pid, p_quantity: qty, p_option: opt || 'Standard', p_name: name.trim(), p_phone: ph.digits, p_zone: zid, p_landmark: spot ? spot[0] + ' · ' + where.trim() : where.trim(), p_optin: true, p_ready: true, ...(spot ? { p_qlat: spot[1], p_qlng: spot[2] } : {}), p_source: SRC[src][0], p_city: z?.mode === 'bus' ? z.city : null });
     if (error) { setBusy(false); return setErr(errText(error)); }
     const { data: row } = await sb().from('orders').select('id').eq('shop_id', shop.id).eq('number', data.number).maybeSingle();
     if (row) await sb().from('orders').update({ channel: SRC[src][1], ...(confirmed ? { status: 'confirmee' } : {}) }).eq('id', row.id);
@@ -361,12 +384,13 @@ function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: st
       <div className="two"><div className="field"><label htmlFor="po-pr">Produit</label><select id="po-pr" value={pid} onChange={(e) => setPid(e.target.value)}><option value="">Choisir…</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name} · {num(p.price)} F</option>)}</select></div>
         <div className="field"><label htmlFor="po-q">Quantité</label><input id="po-q" type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} /></div></div>
       {prod?.options?.length > 1 && <div className="field"><label htmlFor="po-o">Option</label><select id="po-o" value={opt} onChange={(e) => setOpt(e.target.value)}>{prod.options.map((o: string) => <option key={o}>{o}</option>)}</select></div>}
-      {mode === 'order' && <div className="field"><label htmlFor="po-z">Quartier ou ville</label><select id="po-z" value={zid} onChange={(e) => setZid(e.target.value)}><option value="">Choisir…</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.city === 'Bamako' ? 'Bamako · ' + z.label : z.city + (z.mode === 'bus' ? ' (par car)' : '')} · {num(z.fee)} F</option>)}</select></div>}
+      {mode === 'order' && <div className="field"><label htmlFor="po-z">Quartier ou ville</label><select id="po-z" value={zid} onChange={(e) => setZid(e.target.value)}><option value="">Choisir…</option>{zones.map((z) => <option key={z.id} value={z.id}>{z.city === 'Bamako' ? 'Bamako · ' + z.label : z.city + (z.mode === 'bus' ? ' (par car)' : '')}{z.by_distance ? '' : ' · ' + num(z.fee) + ' F'}</option>)}</select></div>}
+      {mode === 'order' && isDist && <div className="field"><label htmlFor="po-qn">Quartier du client</label><input id="po-qn" list="po-ql" value={qn} onChange={(e) => setQn(e.target.value)} placeholder="Ex. Kalaban Coura" /><datalist id="po-ql">{Q.map((q) => <option key={q[0]} value={q[0]} />)}</datalist>{spot && dfee != null && <small className="muted">{spot[0]} · environ {Math.round(dkm!)} km · livraison {prod?.free_delivery ? <b>gratuite pour le client (la boutique paie le livreur)</b> : <><b>{num(dfee)} F</b> à annoncer au client</>}</small>}</div>}
       <div className="field"><label htmlFor="po-w">{mode === 'order' ? 'Repère pour le livreur' : 'Quartier (facultatif)'}</label><input id="po-w" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="Derrière la pharmacie Badialan III" /></div>
       {mode === 'order' && <label className="check"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> Déjà confirmée au téléphone (pas besoin de rappeler)</label>}
       {err && <p className="err" role="alert">{err}</p>}
       <button type="button" className="btn primary wide" disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : mode === 'order' ? 'Enregistrer la commande' : 'Garder pour la relance'}</button>
-      <p className="muted" style={{ fontSize: 12.5 }}>La commande prend le numéro suivant, compte dans les statistiques de la pub, arrive dans le fichier clients et dans vos contacts Google.</p>
+      <p className="muted" style={{ fontSize: 12.5 }}>Elle compte dans vos statistiques et votre fichier clients.</p>
     </Sheet>
   );
 }
@@ -383,7 +407,7 @@ function RemiseSheet({ o, onClose, update }: any) {
   }
   return (
     <Sheet title={'Remise · commande n° ' + o.number} onClose={onClose}>
-      <p className="muted">À utiliser seulement si le client insiste et que vous acceptez. Le livreur n’a pas le droit de baisser le prix lui-même.</p>
+      <p className="muted">Vous seul accordez une remise, jamais le livreur.</p>
       <div className="rm-now"><span>Montant actuel</span><b>{fmt(total(o))}</b></div>
       <div className="rm-chips">{[500, 1000, 1500, 2000].filter((x) => x <= max).map((x) => <button key={x} type="button" className={'btn sm' + (n === x ? ' primary' : '')} onClick={() => { setV(String(x)); setErr(''); }}>−{num(x)} F</button>)}</div>
       <div className="field"><label htmlFor="rm-v">Autre montant (F)</label><input id="rm-v" inputMode="numeric" value={v} onChange={(e) => { setV(e.target.value); setErr(''); }} placeholder="Ex. 1000" /></div>

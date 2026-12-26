@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { country } from '@/lib/countries';
 import { sb } from '@/lib/supabase';
@@ -71,7 +72,7 @@ export default function Dashboard({ shop, toast }: { shop: any; toast: (m: strin
     <>
       <div className="toolbar" style={{ alignItems: 'flex-end' }}>
         <div className="chips">{PRESETS.map(([key, l]) => <button key={key} type="button" className={'chip' + (p === key ? ' on' : '')} onClick={() => { setP(key); setRange(preset(key)); }}>{l}</button>)}</div>
-        {mks.length > 0 && <div className="chips">{['', shop.country_code || 'ML', ...mks].map((c) => <button key={c || 'all'} type="button" className={'chip' + (cc === c ? ' on' : '')} onClick={() => setCc(c)}>{c ? country(c).flag + ' ' + country(c).name : '🌍 Tous les pays'}</button>)}</div>}
+        {mks.length > 0 && <div className="chips">{['', shop.country_code || 'ML', ...mks].map((c) => <button key={c || 'all'} type="button" className={'chip' + (cc === c ? ' on' : '')} onClick={() => setCc(c)}>{c ? country(c).flag + ' ' + country(c).name : (I.globe + ' Tous les pays')}</button>)}</div>}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           <input type="date" className="blockin" style={{ width: 'auto' }} value={range[0]} max={range[1]} onChange={(e) => { setP('custom'); setRange([e.target.value, range[1]]); }} aria-label="Du" />
           <span className="muted">→</span>
@@ -162,7 +163,7 @@ function SpendSheet({ shop, init, onClose, onSaved }: any) {
   }
   return (
     <Sheet title="Dépense pub (saisie manuelle)" onClose={onClose}>
-      <p className="muted">Pour les pubs hors Meta, ou si Meta n’est pas connecté. Le montant remplace celui déjà saisi pour ce produit et ce jour.</p>
+      <p className="muted">Pour les pubs hors Meta. Remplace le montant déjà saisi ce jour.</p>
       <form onSubmit={save}>
         <div className="field"><label htmlFor="sp-p">Produit</label><select id="sp-p" value={product} onChange={(e) => setProduct(e.target.value)}><option value="">Toute la boutique (sans produit)</option>{products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
         <div className="two"><div className="field"><label htmlFor="sp-d">Jour</label><input id="sp-d" type="date" value={day} onChange={(e) => setDay(e.target.value)} /></div>

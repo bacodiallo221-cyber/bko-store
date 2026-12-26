@@ -1,5 +1,5 @@
-export const num = (n: number) => Number(n || 0).toLocaleString('fr-FR');
-export const fmt = (n: number, cur?: string) => num(n) + (!cur || cur === 'XOF' || cur === 'XAF' ? ' FCFA' : ' ' + cur);
+export const num = (n: number) => Number(n || 0).toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0');
+export const fmt = (n: number, cur?: string) => num(n) + (!cur || cur === 'XOF' || cur === 'XAF' ? '\u00a0FCFA' : '\u00a0' + cur);
 
 export function promise(z: any) {
   if (!z) return '';
@@ -40,6 +40,9 @@ const ERR: Record<string, string> = {
   NOT_HANDED_TO_CARRIER: 'Le colis n’a pas encore été remis au transporteur.',
   DELIVERY_IN_PROGRESS: 'Ce livreur a des colis en cours.',
   COST_OVER_PRICE: 'Le prix d’achat dépasse le prix de vente : montez d’abord le prix du produit.', products_check: 'Le prix d’achat dépasse le prix de vente : montez d’abord le prix du produit.',
+  AGENT_PHONE_REQUIRED: 'Mettez le numéro de l’agent de la gare (8 chiffres).',
+  SHOP_PAUSED: 'La boutique est en pause : les commandes reprennent bientôt.',
+  NOT_EDITABLE: 'Cette commande ne peut plus être modifiée (déjà partie, livrée ou annulée).',
   FORBIDDEN: 'Action non autorisée.',
 };
 export function errText(e: any) {

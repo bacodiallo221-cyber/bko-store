@@ -5,6 +5,9 @@ import Link from 'next/link';
 import { waLink, fmtPhone, showPhone } from '@/lib/phone';
 import { ThemeButton, ShopTheme } from './Brand';
 import CatMenu from './CatMenu';
+import Search from './Search';
+import { getStore } from '@/lib/store';
+import { shopAmbiance } from '@/lib/ambiances';
 
 const ph = (p?: string | null) => String(p || '').replace(/\D/g, '').slice(-8);
 export const phones = (shop: any) => [shop?.whatsapp, shop?.phone2, shop?.phone3].map(ph).filter((x) => x.length === 8);
@@ -15,9 +18,14 @@ export const WaIcon = ({ size = 20 }: { size?: number }) => <img className="z-wa
 export async function Header({ shop, categories = [], active = '' }: { shop: any; categories?: any[]; active?: string }) {
   const B = await base();
   const wa = waLink(shop?.whatsapp, 'Bonjour, j’ai une question.');
+  const st: any = await getStore(); const am = shopAmbiance(shop); const cats = new Map((st?.categories || []).map((c: any) => [c.id, c.name]));
+  const items = (st?.products || []).map((p: any) => ({ id: p.id, name: p.name, price: p.price, cur: p.cur, img: p.images?.[0], cat: cats.get(p.category_id) as string, out: p.stock <= 0 }));
+  const band = [am?.banner, shop?.announcement].filter(Boolean);
   return (
     <>
-      {shop?.announcement && <div className="annonce" aria-label="Annonce"><div className="annonce-track">{[0, 1, 2, 3].map((i) => <span key={i} aria-hidden={i > 0}>{shop.announcement}</span>)}</div></div>}
+      {am && <style>{`:root:root{--night:${am.night};--night-2:${am.night2};--gold:${am.gold}}`}</style>}
+      {shop?.pause && <div className="pz-top" role="status">Commandes en pause, reprise le {new Date(shop.pause.until).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}.</div>}
+      {band.length > 0 && <div className="annonce" aria-label="Annonce"><div className="annonce-track">{[0, 1, 2, 3].flatMap((i) => band.map((b: any) => <span key={i + b} aria-hidden={i > 0}>{b}</span>))}</div></div>}
       <header className="bar2">
         <ShopTheme theme={shop?.theme} color={shop?.accent} />
         <div className="bar2-top">
@@ -27,6 +35,7 @@ export async function Header({ shop, categories = [], active = '' }: { shop: any
           <div className="right">
             {shop?.choices?.length > 1 && <details className="mk-pick"><summary aria-label="Choisir votre pays">{country(shop.country).flag}<span>{country(shop.country).code}</span></summary>
               <div className="mk-list">{shop.choices.map((m: any) => <a key={m.country} href={'?pays=' + m.country} className={m.country === shop.country ? 'on' : ''}>{country(m.country).flag} {country(m.country).name}</a>)}</div></details>}
+            <Search items={items} base={B} />
             {wa && <a className="bar2-wa" href={wa} target="_blank" rel="noopener" aria-label="WhatsApp"><WaIcon /><span>WhatsApp</span></a>}
             {(!shop?.theme || shop.theme === 'classique') && <ThemeButton />}
           </div>

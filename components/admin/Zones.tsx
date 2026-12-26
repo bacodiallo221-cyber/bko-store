@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { fmt, num, errText } from '@/lib/format';
@@ -38,7 +39,7 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
 
   async function enableDistance() {
     const { error } = distAny ? await sb().from('delivery_zones').update({ active: true }).eq('id', distAny.id)
-      : await sb().from('delivery_zones').insert({ shop_id: shop.id, city: 'Bamako', label: 'Selon la distance', fee: tiers[0]?.[1] || 1500, delay_days: 1, mode: 'livreur', by_distance: true, driver_cost: 1000 });
+      : await sb().from('delivery_zones').insert({ shop_id: shop.id, city: 'Bamako', label: 'Selon la distance', fee: tiers[0]?.[1] || 1500, delay_days: 1, mode: 'livreur', by_distance: true, driver_cost: (tiers[0] as any)?.[2] ?? tiers[0]?.[1] ?? 1500 });
     if (error) return toast(errText(error));
     if (legacy.length) await sb().from('delivery_zones').update({ active: false }).in('id', legacy.map((z) => z.id));
     toast('Prix au kilomètre activé'); load();
@@ -71,12 +72,12 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
 
   return (
     <>
-      <h2 style={{ fontSize: 16, marginTop: 18 }}>📍 {city0} et environs : prix de la livraison</h2>
+      <h2 style={{ fontSize: 16, marginTop: 18 }}>{I.mapPin} {city0} et environs : prix de la livraison</h2>
       <div className="zn-mode" role="radiogroup" aria-label="Façon de calculer la livraison">
         <button type="button" role="radio" aria-checked={fixedOn} className={fixedOn ? 'on' : ''} onClick={() => setFx({ fee: String(fixed?.fee ?? 1000), cost: String(fixed?.driver_cost ?? 1000) })}>
-          <b>💵 Prix unique</b><small>Le même prix partout à {city0}. Pas de distance, pas de position. Idéal pour démarrer.</small></button>
+          <b>{I.banknote} Prix unique</b><small>Le même prix partout à {city0}. Pas de distance, pas de position. Idéal pour démarrer.</small></button>
         <button type="button" role="radio" aria-checked={!!dist} className={dist ? 'on' : ''} onClick={() => !dist && useKm()}>
-          <b>📏 Selon la distance</b><small>Le prix change selon les kilomètres depuis le point de départ du livreur.</small></button>
+          <b>{I.ruler} Selon la distance</b><small>Le prix change selon les kilomètres depuis le point de départ du livreur.</small></button>
       </div>
       {fixedOn && fixed && <div className="panel" style={{ marginTop: 10 }}><span className="badge t-ok">Actif</span> <strong>{fixed.fee ? num(fixed.fee) + ' F' : 'Offerte'}</strong> partout à {city0} · le livreur touche <strong>{num(fixed.driver_cost)} F</strong> par livraison réussie
         <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => setFx({ fee: String(fixed.fee), cost: String(fixed.driver_cost) })}>Modifier</button></div></div>}
@@ -88,27 +89,27 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
         </form></Sheet>}
       {!fixedOn && <div className="panel" style={{ marginTop: 10 }}>
         {!dist ? <>
-          <p style={{ margin: 0 }}>Le client tape son quartier : le prix se calcule selon la distance depuis le point de départ de votre livreur.</p>
+          <p style={{ margin: 0 }}>Le prix se calcule selon la distance.</p>
           <button className="btn primary" style={{ marginTop: 10 }} onClick={enableDistance}>Activer le prix au kilomètre</button>
           {legacy.length > 0 && <p className="muted" style={{ marginTop: 6 }}>Vos {legacy.length} anciennes zones par commune seront désactivées.</p>}
         </> : <>
           <p style={{ margin: 0 }}><span className="badge t-ok">Actif</span> Départ : <strong>{shop.base_label}</strong></p>
-          <div className="tiers-adm">{tiers.map(([k, f], i) => <div key={i}><b>{num(f)} F</b>{i === 0 ? 'jusqu’à ' + k + ' km' : Number(k) >= 999 ? 'plus de ' + tiers[i - 1][0] + ' km' : tiers[i - 1][0] + ' à ' + k + ' km'}</div>)}</div>
+          <div className="tiers-adm">{tiers.map(([k, f, dv]: any, i) => <div key={i}><b>{num(f)} F</b>{dv != null ? <small>livreur {num(dv)} F</small> : null}{i === 0 ? 'jusqu’à ' + k + ' km' : Number(k) >= 999 ? 'plus de ' + tiers[i - 1][0] + ' km' : tiers[i - 1][0] + ' à ' + k + ' km'}</div>)}</div>
           <button className="btn sm" onClick={() => setBase(true)}>Modifier le départ et les tarifs</button>
         </>}
       </div>}
 
-      <h2 style={{ fontSize: 16, marginTop: 24 }}>🚉 Gares des compagnies</h2>
+      <h2 style={{ fontSize: 16, marginTop: 24 }}>{I.trainFront} Gares des compagnies</h2>
       <p className="muted">Votre livreur y est guidé (itinéraire, numéro, horaires) et son arrivée vous est signalée.</p>
       <ul className="rows">{depots.map((d) => (
-        <li key={d.id}><div className="grow"><strong>{d.company} · {d.label}</strong><span className="muted">{d.phone ? '📞 ' + d.phone + ' · ' : ''}{d.hours || 'horaires ?'}{d.last_departure ? ' · dernier départ ' + d.last_departure : ''}</span></div>
+        <li key={d.id}><div className="grow"><strong>{d.company} · {d.label}</strong><span className="muted">{d.phone ? (I.phone + ' ') + d.phone + ' · ' : ''}{d.hours || 'horaires ?'}{d.last_departure ? ' · dernier départ ' + d.last_departure : ''}</span></div>
           <button className="btn sm" onClick={() => setEditD(d)}>Modifier</button></li>))}</ul>
       <div style={{ marginTop: 10 }}><button className="btn" onClick={() => setEditD({})}>+ Ajouter une gare</button></div>
 
-      <div className="toolbar" style={{ marginTop: 24 }}><h2 style={{ fontSize: 16 }}>🚌 Envois par car : compagnies par ville</h2>
+      <div className="toolbar" style={{ marginTop: 24 }}><h2 style={{ fontSize: 16 }}>{I.bus} Envois par car : compagnies par ville</h2>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button className="btn" onClick={suggestLines}>Préremplir les lignes habituelles</button><button className="btn primary" onClick={() => setEditZ({ mode: 'bus' })}>+ Ligne</button></span></div>
-      <p className="muted">Le client tape sa ville (Kéniéba, Douentza…) : elle est reliée à sa grande gare et il choisit la compagnie.</p>
-      <p className="info-line t-info">Les compagnies ne publient pas leurs tarifs colis en ligne. Par défaut, le client ne voit <b>aucun montant</b> : seulement le nom de la compagnie et une notice indiquant que les frais du car s’ajoutent au prix, à payer après l’envoi (montant du reçu). Un prix n’est affiché que si vous cochez « Tarif officiel vérifié » et indiquez la source.</p>
+      <p className="muted">Le client tape sa ville et choisit sa compagnie.</p>
+      <p className="info-line t-info">Les compagnies ne publient pas leurs tarifs colis en ligne. Par défaut, le client ne voit <b>aucun montant</b> : la compagnie, et des frais de car payés au retrait. Un prix s’affiche seulement s’il est officiel.</p>
       {!zones ? <p className="muted">Chargement…</p> : !bus.length ? <p className="empty" style={{ marginTop: 12 }}>Aucune ligne. Utilisez « Préremplir les lignes habituelles ».</p> :
         hubs.map((h) => (
           <div key={h} style={{ marginTop: 12 }}><strong style={{ fontSize: 14 }}>{h}</strong>
@@ -126,14 +127,15 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
 function BaseForm({ shop, onClose, onSaved }: any) {
   const t0: [number, number][] = Array.isArray(shop.fee_tiers) && shop.fee_tiers.length ? shop.fee_tiers : [[10, 1500], [15, 2000], [20, 2500], [999, 3000]];
   const [label, setLabel] = useState(shop.base_label || 'Boulkassoumbougou'); const [lat, setLat] = useState(shop.base_lat); const [lng, setLng] = useState(shop.base_lng);
-  const [tiers, setTiers] = useState(t0.map(([k, f]) => [String(k), String(f)])); const [freeBus, setFreeBus] = useState(!!shop.free_shipping_bus); const [pay, setPay] = useState(shop.region_payment || 'gare');
+  const [tiers, setTiers] = useState(t0.map(([k, f, dv]: any) => [String(k), String(f), String(dv ?? f)])); const [freeBus, setFreeBus] = useState(!!shop.free_shipping_bus); const [pay, setPay] = useState(shop.region_payment || 'gare');
   const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
   function pickQ(n: string) { const x = Q.find((q) => q[0] === n); if (x) { setLabel(x[0]); setLat(x[1]); setLng(x[2]); } }
   function here() { setMsg('Recherche…'); navigator.geolocation?.getCurrentPosition((p) => { setLat(+p.coords.latitude.toFixed(6)); setLng(+p.coords.longitude.toFixed(6)); setMsg('Position exacte enregistrée.'); }, () => setMsg('Position refusée.'), { enableHighAccuracy: true, timeout: 10000 }); }
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const ft = tiers.map(([k, f], i) => [i === tiers.length - 1 ? 999 : Number(k), Number(f)]);
-    if (ft.some(([k, f]) => !(k > 0) || !(f >= 0))) return setErr('Vérifiez les distances et les prix.');
+    const ft = tiers.map(([k, f, dv], i) => [i === tiers.length - 1 ? 999 : Number(k), Number(f), Number(dv)]);
+    if (ft.some(([k], i) => i > 0 && k <= ft[i - 1][0])) return setErr('Les distances doivent aller de la plus petite à la plus grande.');
+    if (ft.some(([k, f, dv]) => !(k > 0) || !(f >= 0) || !(dv >= 0))) return setErr('Vérifiez les distances et les prix.');
     const { error } = await sb().from('shops').update({ base_label: label.trim(), base_lat: Number(lat), base_lng: Number(lng), fee_tiers: ft, free_shipping_bus: freeBus, region_payment: pay }).eq('id', shop.id);
     if (error) return setErr(errText(error)); onSaved();
   }
@@ -143,10 +145,13 @@ function BaseForm({ shop, onClose, onSaved }: any) {
         <div className="field" style={{ marginTop: 0 }}><label htmlFor="bq">Quartier de départ du livreur</label>
           <select id="bq" value={Q.some((q) => q[0] === label) ? label : ''} onChange={(e) => pickQ(e.target.value)}><option value="">— choisir —</option>{Q.map((q) => <option key={q[0]} value={q[0]}>{q[0]}</option>)}</select></div>
         <div className="field"><button type="button" className="btn sm" onClick={here}>Je suis au point de départ : prendre ma position exacte</button>{msg && <span className="muted">{msg}</span>}</div>
-        <p className="muted" style={{ marginTop: 10 }}>Prix de livraison selon la distance (par la route, estimée) :</p>
+        <p className="muted" style={{ marginTop: 10 }}>Selon la distance par la route (estimée) : ce que paie le client et ce que touche le livreur.</p>
         {tiers.map(([k, f], i) => (
-          <div className="two" key={i}><div className="field"><label>{i === tiers.length - 1 ? 'Au-delà' : 'Jusqu’à (km)'}</label><input inputMode="numeric" disabled={i === tiers.length - 1} value={i === tiers.length - 1 ? '∞' : k} onChange={(e) => setTiers(tiers.map((t, j) => (j === i ? [e.target.value, t[1]] : t)))} /></div>
-            <div className="field"><label>Prix (FCFA)</label><input inputMode="numeric" value={f} onChange={(e) => setTiers(tiers.map((t, j) => (j === i ? [t[0], e.target.value] : t)))} /></div></div>))}
+          <div className="tier3" key={i}><div className="field"><label>{i === tiers.length - 1 ? 'Au-delà' : 'Jusqu’à (km)'}</label><input inputMode="numeric" disabled={i === tiers.length - 1} value={i === tiers.length - 1 ? '∞' : k} onChange={(e) => setTiers(tiers.map((t, j) => (j === i ? [e.target.value, t[1], t[2]] : t)))} /></div>
+            <div className="field"><label>Client paie (F)</label><input inputMode="numeric" value={f} onChange={(e) => setTiers(tiers.map((t, j) => (j === i ? [t[0], e.target.value, t[2]] : t)))} /></div>
+            <div className="field"><label>Livreur touche (F)</label><input inputMode="numeric" value={tiers[i][2]} onChange={(e) => setTiers(tiers.map((t, j) => (j === i ? [t[0], t[1], e.target.value] : t)))} /></div></div>))}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{tiers.length < 8 && <button type="button" className="btn sm" onClick={() => { const n = tiers.length - 1, prev = tiers[n - 1] || ['0', '0', '0']; setTiers([...tiers.slice(0, n), [String((Number(prev[0]) || 0) + 5), prev[1], prev[2]], tiers[n]]); }}>+ Palier</button>}{tiers.length > 2 && <button type="button" className="btn sm" onClick={() => setTiers([...tiers.slice(0, -2), tiers[tiers.length - 1]])}>− Palier</button>}</div>
+        {tiers.some((t) => Number(t[2]) > Number(t[1])) && <p className="info-line t-warn">Attention : sur une distance, le livreur vous coûte plus que ce que paie le client.</p>}
         <label className="check"><input type="checkbox" checked={freeBus} onChange={(e) => setFreeBus(e.target.checked)} /><span>« Livraison offerte » des packs aussi pour les envois par car</span></label>
         <div className="field"><label htmlFor="rp">Paiement des clients en région</label><select id="rp" value={pay} onChange={(e) => setPay(e.target.value)}><option value="gare">À la réception, à la gare</option><option value="avance">Avant l’envoi (Orange Money, Moov, Wave)</option></select></div>
         {err && <p className="err">{err}</p>}
@@ -180,7 +185,7 @@ function LineForm({ shop, z, depots, onClose, onSaved }: any) {
         <label className="check"><input type="checkbox" checked={f.fee_official} onChange={set('fee_official')} /><span>Tarif officiel vérifié (publié par la compagnie)</span></label>
         {f.fee_official ? <div className="two"><div className="field"><label htmlFor="lf">Prix officiel d’un colis (FCFA)</label><input id="lf" inputMode="numeric" value={f.fee} onChange={set('fee')} /></div>
           <div className="field"><label htmlFor="ls">Lien de la page officielle</label><input id="ls" type="url" value={f.fee_source} onChange={set('fee_source')} placeholder="https://…" /></div></div>
-          : <p className="muted" style={{ marginTop: 6 }}>Sans tarif officiel, le client voit seulement le nom de la compagnie et paie les frais du reçu après l’envoi.</p>}
+          : <p className="muted" style={{ marginTop: 6 }}>Sans tarif officiel, le client paie les frais au retrait.</p>}
         <div className="field"><label htmlFor="lg">Gare de départ à Bamako</label><select id="lg" value={f.depot_id} onChange={set('depot_id')}><option value="">Automatique (même compagnie)</option>{depots.map((d: any) => <option key={d.id} value={d.id}>{d.company} · {d.label}</option>)}</select></div>
         <label className="check"><input type="checkbox" checked={f.active} onChange={set('active')} /><span>Proposée aux clients</span></label>
         {err && <p className="err">{err}</p>}

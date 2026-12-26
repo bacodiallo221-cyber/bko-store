@@ -1,5 +1,6 @@
 'use client';
 // Retour de TikTok après « Autoriser » : échange du code contre le jeton, choix du compte publicitaire.
+import { I } from '@/lib/icons';
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 
@@ -30,7 +31,7 @@ export default function TikTokBack() {
       {st.k === 'wait' && <p>Connexion en cours…</p>}
       {st.k === 'err' && <><p>{st.msg}</p><a className="btn" href="/admin#stats">Retour à mon espace</a></>}
       {st.k === 'ok' && <>
-        <p>✅ TikTok Ads est connecté.{(st.ids || []).length > 1 ? ' Choisissez le compte publicitaire de la boutique :' : ''}</p>
+        <p>{I.circleCheck} TikTok Ads est connecté.{(st.ids || []).length > 1 ? ' Choisissez le compte publicitaire de la boutique :' : ''}</p>
         {(st.ids || []).length > 1 && <div style={{ display: 'grid', gap: 6 }}>{st.ids!.map((id) => <label key={id} className="check"><input type="radio" name="adv" checked={pick === id} onChange={() => setPick(id)} /><span>{id}</span></label>)}</div>}
         {!(st.ids || []).length && <p className="muted">Aucun compte publicitaire n’a été autorisé : recommencez en cochant votre compte sur la page TikTok.</p>}
         <button type="button" className="btn primary" onClick={choose}>Continuer : synchroniser mes pubs</button>

@@ -12,6 +12,9 @@ const security = [
 const nextConfig = {
   images: { unoptimized: true },
   poweredByHeader: false,
-  async headers() { return [{ source: '/:path*', headers: security }]; },
+  async headers() { return [{ source: '/:path*', headers: security },
+    // Polices gardées dans le téléphone : les visites suivantes s'ouvrent sans les retélécharger.
+    { source: '/:f(titre|texte).woff2', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+    { source: '/icones.woff2', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] }]; },
 };
 export default nextConfig;

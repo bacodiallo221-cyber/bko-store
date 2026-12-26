@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num, errText } from '@/lib/format';
@@ -9,8 +10,8 @@ import { periodRange } from '@/lib/period';
 
 const PER: [string, string][] = [['today', 'Aujourd’hui'], ['yesterday', 'Hier'], ['week', 'Cette semaine'], ['month', 'Ce mois-ci'], ['lastmonth', 'Mois dernier'], ['3m', '3 derniers mois'], ['year', 'Cette année']];
 export const CATS: [string, string, string][] = [
-  ['ia', '✨', 'IA (OpenRouter, Studio, images)'], ['pub', '📣', 'Pub hors Meta (TikTok manuel, affiches…)'], ['produits', '📦', 'Achats hors commandes (échantillons, stock perdu)'],
-  ['emballage', '🎁', 'Emballages'], ['transport', '🚚', 'Transport, transitaire, dédouanement'], ['salaire', '👥', 'Salaires et primes'], ['abonnement', '💳', 'Abonnements (internet, site, outils)'], ['autre', '🧾', 'Autre'],
+  ['ia', I.sparkles, 'IA (OpenRouter, Studio, images)'], ['pub', I.megaphone, 'Pub hors Meta (TikTok manuel, affiches…)'], ['produits', I.package, 'Achats hors commandes (échantillons, stock perdu)'],
+  ['emballage', I.gift, 'Emballages'], ['transport', I.truck, 'Transport, transitaire, dédouanement'], ['salaire', I.users, 'Salaires et primes'], ['abonnement', I.creditCard, 'Abonnements (internet, site, outils)'], ['autre', I.receiptText, 'Autre'],
 ];
 const catOf = (k: string) => CATS.find((c) => c[0] === k) || CATS[CATS.length - 1];
 
@@ -29,10 +30,10 @@ export default function Finance({ shop, toast }: { shop: any; toast: (m: string)
   const lines = useMemo(() => {
     if (!d) return [];
     const l: [string, string, number, string][] = [
-      ['goods', '📦', d.goods, 'Produits achetés (coût des produits livrés)'],
-      ['drivers', '🛵', d.drivers, 'Livreurs (courses, refus payés, car, appro)'],
-      ['closers', '📞', d.closers, 'Closeurs'],
-      ['ads', '📣', d.ads_meta, 'Pub Meta et TikTok (synchronisée)'],
+      ['goods', I.package, d.goods, 'Produits achetés (coût des produits livrés)'],
+      ['drivers', I.bike, d.drivers, 'Livreurs (courses, refus payés, car, appro)'],
+      ['closers', I.phone, d.closers, 'Closeurs'],
+      ['ads', I.megaphone, d.ads_meta, 'Pub Meta et TikTok (synchronisée)'],
       ...CATS.filter(([k]) => (d.expenses || {})[k]).map(([k, ic, t]) => ['x-' + k, ic, d.expenses[k], t] as [string, string, number, string]),
     ];
     return l;
@@ -57,7 +58,7 @@ export default function Finance({ shop, toast }: { shop: any; toast: (m: string)
 
         <section className="panel fi-bd">
           <h2>D’où vient le bénéfice</h2>
-          <div className="fi-row in"><span className="ic">💰</span><span className="t">Ventes encaissées</span><b>+{num(d.sales)} F</b><i style={{ width: '100%' }} /></div>
+          <div className="fi-row in"><span className="ic">{I.wallet}</span><span className="t">Ventes encaissées</span><b>+{num(d.sales)} F</b><i style={{ width: '100%' }} /></div>
           {lines.map(([k, ic, v, t]) => (
             <div key={k} className="fi-row"><span className="ic">{ic}</span><span className="t">{t}</span><b>{v ? '−' + num(v) + ' F' : '0 F'}</b>
               <i style={{ width: (d.sales ? Math.min(100, (v / d.sales) * 100) : 0) + '%' }} /><em>{d.sales && v ? Math.round((v / d.sales) * 100) + ' %' : ''}</em></div>))}
@@ -87,7 +88,7 @@ function Expenses({ shop, list, toast, onChanged, from, to }: { shop: any; list:
   return (
     <section className="panel fi-ex">
       <h2>Autres dépenses</h2>
-      <p className="muted">Ce qui n’est pas compté automatiquement : IA, emballages, transitaire, abonnements… Les produits, livreurs, closeurs et la pub synchronisée sont déjà calculés.</p>
+      <p className="muted">Seulement ce que Zelvo ne compte pas : IA, emballages, transitaire, abonnements.</p>
       <form className="fi-form" onSubmit={add}>
         <div className="fi-cats">{CATS.map(([k, ic, t]) => <button key={k} type="button" className={cat === k ? 'on' : ''} onClick={() => setCat(k)} title={t}><span aria-hidden="true">{ic}</span>{t.split(' (')[0]}</button>)}</div>
         <div className="fi-in">
@@ -115,7 +116,7 @@ function Simulator({ shop }: { shop: any }) {
   const F: [string, string, string][] = [['price', 'Prix de vente', 'F'], ['cost', 'Coût d’achat du produit', 'F'], ['driver', 'Livreur par livraison', 'F'], ['closer', 'Closeur par commande', 'F'], ['cpo', 'Pub par commande reçue', 'F'], ['rate', 'Commandes livrées sur 100 reçues', '%'], ['other', 'Emballage, IA, divers', 'F']];
   return (
     <section className="panel fi-sim">
-      <h2>🧮 Calculateur par produit</h2>
+      <h2>{I.calculator} Calculateur par produit</h2>
       <p className="muted">Testez un prix avant de lancer une pub : ce qui reste vraiment par commande livrée.</p>
       <div className="fi-sg">{F.map(([k, l, u]) => <label key={k}><span>{l}</span><div><input inputMode="numeric" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} /><em>{u}</em></div></label>)}</div>
       <div className="fi-res">

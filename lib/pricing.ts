@@ -2,7 +2,7 @@
 // L'IA ne choisit jamais le prix : elle dit seulement quelles annonces montrent le même produit.
 export type Facts = { min_net: number; zone: { label: string; fee: number; driver: number; driver_max?: number | null } | null; closer: number; supply?: number; supply_set?: boolean; safe?: number | null; cpa_rule?: number | null; refus_rule?: number | null; test_max?: number | null; rule?: any; ads: number; delivered: number; refused: number; products: PF[] };
 export type PF = { id: string; name: string; price: number; compare: number | null; cost: number; stock: number; active: boolean; image?: string | null; advice?: any; advice_at?: string | null;
-  packs: { q: number; price: number; free: boolean }[]; orders: number; pending: number; delivered: number; refused: number; cancelled: number; ads: number; organic?: number; test_from?: string | null; buys?: { qty: number; unit_cost: number; extra: number; supplier: string | null; keeper?: string | null; created_at: string }[]; held?: { id: string; name: string; left: number }[] };
+  packs: { q: number; price: number; free: boolean }[]; orders: number; pending: number; delivered: number; refused: number; cancelled: number; ads: number; organic?: number; test_from?: string | null; buys?: { qty: number; unit_cost: number; extra: number; supplier: string | null; keeper?: string | null; created_at: string }[]; free_delivery?: boolean; held?: { id: string; name: string; left: number }[] };
 export type Costs = { fee: number; driver: number; driverMax: number; closer: number; supply: number; refus: number; refusRate: number; refusReal: boolean; cpa: number; cpaReal: boolean; cpaPaid: number; safe: number; testMax: number };
 
 export const DEFAULT_CPA = 2500;      // pub par vente livrée, tant qu'il n'y a pas assez de vraies ventes
@@ -17,7 +17,7 @@ export function niceUp(x: number) {
 }
 export function niceNear(x: number) { const r = Math.round(x / 1000) * 1000; return Math.max(500, r > 1000 ? r - 100 : r); }
 
-export function costsOf(f: Facts, p: Pick<PF, 'delivered' | 'refused' | 'ads'> & { organic?: number }, cpaSet?: number | null): Costs {
+export function costsOf(f: Facts, p: Pick<PF, 'delivered' | 'refused' | 'ads'> & { organic?: number; free_delivery?: boolean }, cpaSet?: number | null): Costs {
   const z = f.zone || { fee: 0, driver: 0, label: '' };
   const out = p.delivered + p.refused, outShop = f.delivered + f.refused;
   const refusReal = out >= MIN_SALES || outShop >= MIN_SALES;
@@ -29,6 +29,9 @@ export function costsOf(f: Facts, p: Pick<PF, 'delivered' | 'refused' | 'ads'> &
   const org = Math.min(p.organic || 0, p.delivered), paid = p.delivered - org;
   const cpaReal = p.delivered >= MIN_SALES && (p.ads > 0 || paid === 0);
   const cpa = cpaReal ? Math.round(p.ads / p.delivered) : cpaSet != null ? cpaSet : f.cpa_rule ?? DEFAULT_CPA;
+  // Livraison gratuite sur ce produit : la boutique paie la course, comptée au tarif de la zone la plus chère.
+  const top = Math.max(z.driver, ('driver_max' in z && z.driver_max) || 0);
+  if (p.free_delivery) return { fee: 0, driver: top, driverMax: top, closer: f.closer, supply: f.supply || 0, refus: Math.round((top / 2) * (rr / (1 - rr))), refusRate: rate, refusReal, cpa, cpaReal, cpaPaid: paid > 0 ? Math.round(p.ads / paid) : 0, safe: f.safe ?? SAFE_NET, testMax: f.test_max ?? 30000 };
   return { fee: z.fee, driver: z.driver, driverMax: Math.max(z.driver, ('driver_max' in z && z.driver_max) || 0), closer: f.closer, supply: f.supply || 0, refus, refusRate: rate, refusReal, cpa, cpaReal, cpaPaid: paid > 0 ? Math.round(p.ads / paid) : 0, safe: f.safe ?? SAFE_NET, testMax: f.test_max ?? 30000 };
 }
 // Livraison offerte : comptée au tarif de la zone la plus chère, pour ne perdre nulle part.

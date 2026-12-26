@@ -1,3 +1,4 @@
+import { I } from '@/lib/icons';
 import { fmtPhone } from '@/lib/phone';
 
 // Consignes de paiement : espèces à la livraison, ou dépôt UNIQUEMENT sur les numéros officiels de la boutique.
@@ -16,13 +17,13 @@ export default function PayNotice({ p, compact }: { p: Pay; compact?: boolean })
   if (!o.length && !w.length && !b.length) return null;
   return (
     <div className={'paybox' + (compact ? ' sm' : '')} role="note">
-      <b>💳 Paiement sécurisé</b>
+      <b>{I.creditCard} Paiement sécurisé</b>
       <span>En espèces à la livraison{o.length || w.length ? ', ou par dépôt sur nos numéros officiels uniquement :' : '.'}</span>
       {(o.length > 0 || w.length > 0) && <div className="paybox-n">
         {o.map((n) => <span key={'o' + n} className="pb-o"><em>Orange Money</em>{fmtPhone(n)}</span>)}
         {w.map((n) => <span key={'w' + n} className="pb-w"><em>Wave</em>{fmtPhone(n)}</span>)}
       </div>}
-      <span className="pb-warn">⚠️ Ne déposez jamais sur un autre numéro, même celui d’un livreur.</span>
+      <span className="pb-warn">{I.triangleAlert} Ne déposez jamais sur un autre numéro, même celui d’un livreur.</span>
       {b.length > 0 && <span>Un problème ? Appelez le responsable : {b.map((n, i) => <span key={n}>{i ? ' ou ' : ''}<b className="pb-nw">{fmtPhone(n)}</b></span>)}</span>}
     </div>
   );

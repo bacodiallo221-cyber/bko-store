@@ -1,5 +1,6 @@
 // Page de vente « conversion » : une seule page qui raconte le produit, rassure et pousse à commander.
 // Quatre modèles (vente, impact, luxe, doux) sur la même structure ; couleurs propres au produit.
+import { I as Ic } from '@/lib/icons';
 import Pixels from '@/components/Pixels';
 import Link from 'next/link';
 import { fmt, num } from '@/lib/format';
@@ -12,10 +13,12 @@ import { ProductCard } from '@/components/Showcase';
 import LandingFx from '@/components/LandingFx';
 import { SocialProof, DeliveryEta, ExitNudge, LiveToasts, Viewers, AnimatedPrice, BeforeAfter, WaFloat, StickyBar } from '@/components/Convert';
 import { paletteFrom, paletteCss } from '@/lib/palette';
+import { MarkSeen, Share } from './Seen';
 
 const FONTS: Record<string, string> = {
   luxe: 'https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&display=swap',
   impact: 'https://fonts.googleapis.com/css2?family=Archivo:wght@600;800;900&display=swap',
+  magazine: 'https://fonts.googleapis.com/css2?family=Instrument+Serif&display=swap',
   doux: 'https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap',
 };
 
@@ -44,6 +47,7 @@ function sections(blocks: any[]) {
   return out;
 }
 
+const PauseBox = ({ p }: { p: any }) => <div className="pz" role="status"><b>Commandes en pause</b><p>Reprise le {new Date(p.until).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}.{p.note ? ' ' + p.note : ''}</p></div>;
 const I = {
   cash: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   truck: 'M3 7h11v9H3zM14 10h4l3 3v3h-7M7.5 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
@@ -57,7 +61,7 @@ const Ico = ({ d, size = 22 }: { d: string; size?: number }) => <svg viewBox="0 
 
 export default function ProductLanding({ store, p, B, cat, related, preview }: { store: any; p: any; B: string; cat: any; related: any[]; preview?: boolean }) {
   const { shop } = store;
-  const style = ['vente', 'impact', 'luxe', 'doux'].includes(p.page_style) ? p.page_style : 'vente';
+  const style = ['vente', 'impact', 'luxe', 'doux', 'nuit', 'magazine'].includes(p.page_style) ? p.page_style : 'vente';
   const pal = paletteFrom(p.page_accent);
   const S = sections(p.blocks);
   // Une question déjà écrite par le vendeur n'est pas répétée par la question automatique.
@@ -69,8 +73,8 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
   const badge = cut > 0 && cut <= 26 ? tg.slice(0, cut) : null; const tagline = badge ? tg.slice(cut + 3) : tg;
   const offers = (p.offers || []).filter((o: any) => o.quantity >= 2 && o.bundle_price > 0);
   const intl = !!store.market;
-  const deliv = intl ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison offerte') : 'Livré en ' + (shop.delivery_promise || 'moins de 24 h');
-  const where = intl ? 'à ' + store.market.city : 'à ' + (shop.city_label || 'Bamako') + ' · régions en 48 h';
+  const deliv = intl ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison offerte') : p.free_delivery ? 'Livraison gratuite' : 'Livré en ' + (shop.delivery_promise || 'moins de 24 h').replace(/ h$/, ' h');
+  const where = intl ? 'à ' + store.market.city : 'à ' + (shop.city_label || 'Bamako') + ' · régions en 48 h';
   const intro = paras(S.intro || p.description || '');
   const benefits = S.benefits.length ? S.benefits : [];
   const imgs: string[] = p.images || [];
@@ -103,9 +107,10 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
             <li><Ico d={I.truck} size={18} />{deliv}</li>
             <li><Ico d={I.shield} size={18} />Satisfait ou remboursé</li>
           </ul>
-          {!intl && p.stock > 0 && <DeliveryEta promise={shop.delivery_promise} city={shop.city_label || 'Bamako'} cutoff={shop.cutoff_hour ?? null} />}
-          <div id="commander" className="lp-form"><fieldset disabled={!!preview} className="lp-fs">{intl ? <IntlOrderForm product={p} store={store} /> : <OrderForm product={p} zones={store.zones} shop={shop} />}</fieldset></div>
-          {shop.whatsapp && <a className="lp-ask" href={'https://wa.me/' + (String(shop.whatsapp).replace(/\D/g, '').length === 8 ? '223' : '') + String(shop.whatsapp).replace(/\D/g, '') + '?text=' + encodeURIComponent('Bonjour, j’ai une question sur « ' + p.name + ' » avant de commander.')} target="_blank" rel="noopener">💬 Une question avant de commander ? <b>Écrivez-nous sur WhatsApp</b></a>}
+          {!intl && !shop.pause && p.stock > 0 && <DeliveryEta promise={shop.delivery_promise} city={shop.city_label || 'Bamako'} cutoff={shop.cutoff_hour ?? null} />}
+          <div id="commander" className="lp-form"><fieldset disabled={!!preview} className="lp-fs">{shop.pause ? <PauseBox p={shop.pause} /> : intl ? <IntlOrderForm product={p} store={store} /> : <OrderForm product={p} zones={store.zones} shop={shop} />}</fieldset></div>
+          <Share name={p.name} price={fmt(p.price, p.cur)} />{!preview && <MarkSeen id={p.id} />}
+          {shop.whatsapp && <a className="lp-ask" href={'https://wa.me/' + (String(shop.whatsapp).replace(/\D/g, '').length === 8 ? '223' : '') + String(shop.whatsapp).replace(/\D/g, '') + '?text=' + encodeURIComponent('Bonjour, j’ai une question sur « ' + p.name + ' » avant de commander.')} target="_blank" rel="noopener">{Ic.messageCircle} Une question avant de commander ? <b>Écrivez-nous sur WhatsApp</b></a>}
         </div>
       </section>
 
@@ -164,7 +169,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
           <a href="#commander" className="lp-offer"><b>1 pièce</b><span className="lp-op">{fmt(p.price, p.cur)}</span><em>Prix normal</em></a>
           {offers.map((o: any) => { const per = Math.round(o.bundle_price / o.quantity); const save = p.price * o.quantity - o.bundle_price; return (
             <a key={o.quantity} href="#commander" className={'lp-offer' + (o.highlight ? ' hot' : '')}>{o.highlight && <span className="lp-pop">Meilleure offre</span>}
-              <b>{o.quantity} pièces</b><span className="lp-op">{fmt(o.bundle_price, p.cur)}</span><em>soit {fmt(per, p.cur)} la pièce{save > 0 ? ' · −' + fmt(save, p.cur) : ''}</em>{o.free_shipping && <i>Livraison offerte</i>}</a>); })}
+              <b>{o.quantity} pièces</b><span className="lp-op">{fmt(o.bundle_price, p.cur)}</span><em>soit {fmt(per, p.cur)} la pièce{save > 0 ? ' · −' + fmt(save, p.cur) : ''}</em>{(o.free_shipping || p.free_delivery) && <i>Livraison offerte</i>}</a>); })}
         </div>
       </section>}
 
@@ -208,7 +213,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       </section>
 
       {/* 11. Dernier appel */}
-      {p.stock > 0 && <section className="lp-final" data-rv>
+      {p.stock > 0 && !shop.pause && <section className="lp-final" data-rv>
         {imgs[0] && <img src={imgs[0]} alt="" loading="lazy" />}
         <div><b>{p.name}</b><span>{fmt(p.price, p.cur)} · paiement à la livraison</span></div>
         <a href="#commander" className="lp-cta">Je commande</a>
@@ -217,8 +222,8 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       {related.length > 0 && <section className="homeblock"><div className="section-h"><h2>Vous aimerez aussi</h2></div>
         <div className="grid2">{related.map((x: any, i: number) => <ProductCard key={x.id} p={x} i={i} loyalty={Number(shop.loyalty_percent) || 0} />)}</div></section>}
       <Footer shop={shop} />
-      {p.stock > 0 && <StickyBar image={imgs[0]} name={p.name} price={fmt(p.price, p.cur)} />}
-      {p.stock > 0 && !preview && <ExitNudge price={fmt(p.price, p.cur)} offer={!intl && Number(shop.exit_offer) > 0 ? Number(shop.exit_offer) : 0} />}
+      {p.stock > 0 && !shop.pause && <StickyBar image={imgs[0]} name={p.name} price={fmt(p.price, p.cur)} />}
+      {p.stock > 0 && !preview && !shop.pause && <ExitNudge price={fmt(p.price, p.cur)} offer={!intl && Number(shop.exit_offer) > 0 ? Number(shop.exit_offer) : 0} />}
       {shop.slug && !preview && <LiveToasts slug={shop.slug} />}
       {shop.whatsapp && <WaFloat phone={shop.whatsapp} product={p.name} />}
     </main>

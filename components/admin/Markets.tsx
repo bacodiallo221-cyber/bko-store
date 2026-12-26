@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { errText, num } from '@/lib/format';
@@ -35,7 +36,7 @@ export default function Markets({ shop, toast, onSaved: onShop, onGo }: { shop: 
   const who = (cc: string) => team.filter((m) => m.country === cc);
 
   return <div className="mk">
-    <p className="muted" style={{ marginTop: 0 }}>Le {country(home).name} garde vos réglages actuels, tous modifiables ci-dessous. Pour vendre dans un autre pays d’Afrique : ouvrez-le ici, ajoutez son closeur (Équipe), puis mettez le prix du pays dans chaque produit. Les commandes de ce pays ne vont qu’à ses closeurs, et ses clients ne voient que leurs numéros.</p>
+    <p className="muted" style={{ marginTop: 0 }}>Le {country(home).name} garde vos réglages. Pour vendre ailleurs : ouvrez le pays, ajoutez son closeur, puis mettez le prix du pays dans chaque produit.</p>
     <HomeCard shop={shop} home={home} team={who(home)} toast={toast} onSaved={onShop} onGo={onGo} />
     {!list ? <p className="muted">Chargement…</p> : list.map((m) => <MarketCard key={m.country} m={m} team={who(m.country)} products={counts[m.country] || 0} open={open === m.country}
       onToggle={() => setOpen(open === m.country ? null : m.country)} toast={toast} onSaved={load} shop={shop} />)}
@@ -106,14 +107,14 @@ function MarketCard({ m, team, products, open, onToggle, toast, onSaved, shop }:
       <div className="field"><label>Compagnies pour envoyer les colis vers les régions (une par ligne)</label>
         <textarea rows={3} value={f.companies} onChange={(e) => setF({ ...f, companies: e.target.value })} placeholder={(g?.transport || []).join('\n')} />
         {g && !f.companies.trim() && <button type="button" className="btn sm" onClick={() => setF({ ...f, companies: g.transport.join('\n') })}>Reprendre la liste proposée</button>}
-        <small className="muted">Le client lit seulement : « la compagnie et le montant du transfert vous seront donnés à l’appel ». Aucun prix n’est affiché.</small></div>
+        <small className="muted">Aucun prix affiché : il est donné à l’appel.</small></div>
       <div className="field"><label>Note pour l’équipe du pays</label><input value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} /></div>
       {err && <p className="err">{err}</p>}
       <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Enregistrement…' : 'Enregistrer ' + c.name}</button>
       <RulesEditor shop={shop} code={m.country} toast={toast} />
       <GuideEditor shop={shop} code={m.country} toast={toast} />
       <div className="mk-del">{!del ? <button type="button" className="btn sm ow-bad" onClick={() => setDel(true)}>Supprimer {c.name}</button> : <div className="ow-confirm">
-        <span>Supprimer {c.name} ? Les prix de ce pays sont retirés et la vitrine ne le propose plus. Les anciennes commandes restent visibles. Vous pourrez le rouvrir plus tard.</span>
+        <span>Supprimer {c.name} ? La vitrine ne le propose plus. Les anciennes commandes restent. Vous pourrez le rouvrir.</span>
         <div className="ow-row"><button type="button" className="btn sm ow-bad" onClick={async () => { const { error } = await sb().rpc('market_delete', { p_shop: m.shop_id, p_country: m.country }); if (error) toast(errText(error)); else { toast(c.name + ' supprimé'); onSaved(); } }}>Oui, supprimer</button>
           <button type="button" className="btn sm" onClick={() => setDel(false)}>Annuler</button></div></div>}</div>
     </div>}
@@ -123,7 +124,7 @@ function MarketCard({ m, team, products, open, onToggle, toast, onSaved, shop }:
 export function GuideBox({ code, over }: { code: string; over?: any }) {
   const c = country(code); const g = over ? mergeGuide(code, over) : guide(code);
   if (!g) return <p className="muted" style={{ fontSize: 13 }}>Pas encore de guide détaillé pour {c.name} : monnaie {curLabel(c.cur)}, indicatif +{c.dial}.</p>;
-  return <details className="mk-guide"><summary>📘 Guide {c.flag} {c.name} : réseaux, paiement, villes, astuces</summary>
+  return <details className="mk-guide"><summary>{I.thumbsUp} Guide {c.flag} {c.name} : réseaux, paiement, villes, astuces</summary>
     <dl>
       <dt>Monnaie</dt><dd>{curLabel(c.cur)} · numéros +{c.dial} ({c.min === c.max ? c.min : c.min + ' à ' + c.max} chiffres)</dd>
       <dt>Réseaux</dt><dd>{g.telcos.join(', ')}</dd>
@@ -190,11 +191,11 @@ function RulesEditor({ shop, code, toast }: { shop: any; code: string; toast: (m
   }
   const N = (k: string, l: string, h: string) => <div className="field"><label htmlFor={'mr-' + code + k}>{l}</label><input id={'mr-' + code + k} inputMode="numeric" value={f[k]} placeholder={k === 'supply' ? 'Vide = moyenne réelle' : ''} onChange={(e) => setF({ ...f, [k]: e.target.value.replace(/\D/g, '') })} /><small className="muted">{h}</small></div>;
   const flip = (x: string) => setF({ ...f, channels: f.channels.includes(x) ? f.channels.filter((y: string) => y !== x) : [...f.channels, x] });
-  return <details className="mk-guide"><summary>🎯 Règles de vente {c.flag} {c.name} {all[code] ? '(les vôtres)' : code === home ? '(valeurs de départ)' : '(reprises du Mali, à adapter)'}</summary>
+  return <details className="mk-guide"><summary>{I.target} Règles de vente {c.flag} {c.name} {all[code] ? '(les vôtres)' : code === home ? '(valeurs de départ)' : '(reprises du Mali, à adapter)'}</summary>
     <p className="muted" style={{ fontSize: 13 }}>Ces règles ne valent que pour {c.name}. Zelvo s’en sert pour la Veille et les conseils{code === home ? ', les prix et la calculette' : ''}. Montants en {cur}.</p>
     <div className="tm-2">{N('goal', 'Bénéfice visé par vente', 'Un objectif : un bénéfice plus petit reste accepté.')}{N('safe', 'Trop fragile en dessous de', 'Zelvo conseille alors de monter le prix.')}</div>
     <div className="tm-2">{N('cpa', 'Pub par vente (estimation)', 'Remplacée par vos vrais chiffres dès 5 ventes livrées.')}{N('refus', 'Colis refusés (%, estimation)', 'Remplacés par vos vrais refus dès 5 colis.')}</div>
-    <div className="tm-2">{N('test_max', 'Pub maximum pour un test', 'Au-delà sans vente livrée, Zelvo dit de couper.')}{N('supply', 'Commission d’appro par commande', 'Seulement s’il va chercher une pièce par commande. Un voyage de plusieurs pièces se note dans Équipe → Courses d’appro.')}</div>
+    <div className="tm-2">{N('test_max', 'Pub maximum pour un test', 'Au-delà sans vente livrée, Zelvo dit de couper.')}{N('supply', 'Commission d’appro par commande', 'Seulement s’il achète une pièce par commande.')}</div>
     <div className="field"><label>Où vous vendez</label><div className="mr-ch">{CHANNELS.map((x) => <button key={x} type="button" className={'btn sm' + (f.channels.includes(x) ? ' primary' : '')} aria-pressed={f.channels.includes(x)} onClick={() => flip(x)}>{x}</button>)}</div></div>
     <label className="mk-chk"><input type="checkbox" checked={f.organic} onChange={(e) => setF({ ...f, organic: e.target.checked })} /> Je publie aussi des vidéos sans pub, et des clients m’appellent</label>
     <div className="field"><label htmlFor={'mr-s' + code}>J’achète surtout</label><select id={'mr-s' + code} value={f.sourcing} onChange={(e) => setF({ ...f, sourcing: e.target.value })}><option value="local">Sur place, au marché</option><option value="import">À l’étranger (Chine…)</option></select></div>
@@ -227,8 +228,8 @@ export function GuideEditor({ shop, code, toast }: { shop: any; code: string; to
     setF({ cities: g.cities.join('\n'), money: g.money.join('\n'), transport: g.transport.join('\n'), ads: g.ads.join('\n'), delivery: g.delivery, prices: g.prices }); toast('Guide proposé remis');
   }
   const ta = (k: string, label: string, hint: string) => <div className="field"><label>{label}</label><textarea rows={3} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /><small className="muted">{hint}</small></div>;
-  return <details className="mk-guide"><summary>📘 Guide {c.flag} {c.name} {over ? '(personnalisé)' : '(proposé, modifiable)'}</summary>
-    <p className="muted" style={{ fontSize: 13 }}>Une ligne par élément. Modifiez, remplacez ou effacez : vos clients et votre closeur voient votre version.</p>
+  return <details className="mk-guide"><summary>{I.thumbsUp} Guide {c.flag} {c.name} {over ? '(personnalisé)' : '(proposé, modifiable)'}</summary>
+    <p className="muted" style={{ fontSize: 13 }}>Une ligne par élément.</p>
     {ta('cities', 'Villes proposées au client', 'Liste des villes dans le formulaire de commande.')}
     {ta('money', 'Moyens de paiement (Mobile Money…)', 'Affichés au client avec « espèces à la réception ».')}
     {ta('transport', 'Compagnies de transport / transfert', 'Proposées pour les commandes en région (sans prix).')}

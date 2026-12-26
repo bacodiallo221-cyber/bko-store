@@ -439,7 +439,7 @@ ${RULES}`;
       const ins: any = { shop_id: shop, name, description, price, cost, stock, options: variants.length ? variants : ['Standard'], images, active: false,
         tagline: clean([c.badge, c.tagline].filter(Boolean).join(' · '), 160) || null, compare_price: old || null, blocks,
         closer_brief: clean([c.closer_brief, sup ? 'Fournisseur : ' + sup.name + (sup.contact ? ' (' + sup.contact + ')' : '') : ''].filter(Boolean).join('\n'), 2000) || null,
-        closer_pitch: clean(c.closer_pitch, 4000) || null, page_style: ['vente', 'impact', 'luxe', 'doux', 'classique'].includes(b.style) ? b.style : ['vente', 'impact', 'luxe', 'doux'].includes(c.style) ? c.style : 'vente',
+        closer_pitch: clean(c.closer_pitch, 4000) || null, page_style: ['vente', 'impact', 'luxe', 'doux', 'nuit', 'magazine', 'classique'].includes(b.style) ? b.style : ['vente', 'impact', 'luxe', 'doux'].includes(c.style) ? c.style : 'vente',
         page_accent: typeof b.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.accent) ? b.accent.toUpperCase() : null };
       const { data: prod, error: pe } = await db.from('products').insert(ins).select('id,name,preview_token,page_style,images').single();
       if (pe) return err('DB_ERROR', 500, pe.message);

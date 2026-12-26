@@ -3,6 +3,7 @@ import { useShop } from '@/lib/shopctx';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { fmt, num } from '@/lib/format';
+import { shopAmbiance } from '@/lib/ambiances';
 
 // Grand bandeau d'accueil : l'accroche de la boutique, puis les produits en photo.
 // Change seul toutes les 5 s, se touche à gauche/droite ou se glisse au doigt.
@@ -12,7 +13,7 @@ export function HeroSlider({ items, shop }: { items: any[]; shop: any }) {
   const [i, setI] = useState(0); const [tick, setTick] = useState(0); const pause = useRef(false); const sx = useRef<number | null>(null);
   useEffect(() => { const t = setInterval(() => { if (!pause.current && !document.hidden) setI((x) => (x + 1) % n); }, 5000); return () => clearInterval(t); }, [n, tick]);
   const go = (k: number) => { setI((k + n) % n); setTick((t) => t + 1); };
-  const promise = shop?.delivery_promise || 'moins de 24 h';
+  const promise = shop?.delivery_promise || 'moins de 24 h'; const am = shopAmbiance(shop);
   return (
     <section className="z-hero" aria-roledescription="carrousel" onMouseEnter={() => (pause.current = true)} onMouseLeave={() => (pause.current = false)}
       onTouchStart={(e) => { sx.current = e.touches[0].clientX; }}
@@ -20,18 +21,18 @@ export function HeroSlider({ items, shop }: { items: any[]; shop: any }) {
       {slides.map((p, k) => (
         <div key={p ? p.id : 'intro'} className={'z-sl' + (k === i ? ' on' : '')} aria-hidden={k !== i}>
           {p ? (p.images?.[0] ? <img src={p.images[0]} alt="" /> : <span className="z-ph">{p.name.slice(0, 2).toUpperCase()}</span>)
-            : <div className="z-intro">{shop?.logo_url && <img className="z-bag" src={shop.logo_url} alt="" />}</div>}
+            : <div className="z-intro">{(items.find((x) => x.images?.[0]) || shop?.logo_url) && <div className={'z-arch' + (items.some((x) => x.images?.[0]) ? '' : ' logo')}><img src={items.find((x) => x.images?.[0])?.images[0] || shop.logo_url} alt="" fetchPriority="high" /></div>}</div>}
         </div>))}
       <div className="z-bars" aria-hidden="true">{slides.map((_, k) => <i key={k + '-' + tick} className={k === i ? 'on' : k < i ? 'done' : ''} />)}</div>
       {n > 1 && <><button type="button" className="z-nx l" aria-label="Précédent" onClick={() => go(i - 1)} /><button type="button" className="z-nx r" aria-label="Suivant" onClick={() => go(i + 1)} /></>}
       <div className="z-tx" key={i}>{(() => {
         const p = slides[i];
-        if (!p) return <><span className="kicker z-k">{shop?.name || 'Votre boutique'} · {shop?.city_label || 'Bamako'}</span><h1>Commandez.<br />On livre.<br /><em>Vous payez à la porte.</em></h1>
-          <p>Des produits utiles, livrés {shop?.market ? 'rapidement' : 'en ' + promise} à {shop?.city_label || 'Bamako'}. Rien à payer avant d’avoir le colis en main.</p><Link href={B + '/produits'} className="btn z-w">Découvrir les produits →</Link></>;
+        if (!p) return <><h1>{am ? am.title : 'Vous payez quand le colis est chez vous.'}</h1>
+          <p>{am ? am.text : <>Livré {shop?.market ? 'rapidement' : 'en ' + promise} à {shop?.city_label || 'Bamako'}. Vous ouvrez, vous vérifiez, puis vous payez.</>}</p><Link href={B + '/produits'} className="btn z-w">Voir les produits</Link></>;
         const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
         return <><span className="z-tag">{off >= 5 ? '−' + off + ' % aujourd’hui' : 'Nouveau'}</span><h1>{p.name}</h1>{p.tagline && <p>{p.tagline}</p>}
           <div className="z-pr"><b>{fmt(p.price, p.cur)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}</div>
-          <Link href={B + '/produit/' + p.id} className="btn z-w">Commander · payer à la livraison →</Link></>;
+          <Link href={B + '/produit/' + p.id} className="btn z-w">Commander</Link></>;
       })()}</div>
     </section>
   );
@@ -56,9 +57,9 @@ export function Promises({ shop }: { shop: any }) {
   return (
     <div className={'z-prom' + (k > 0 ? ' in' : '')} ref={r}>
       <div><b><span className="n">0</span> {shop?.market && shop?.cur && !['XOF', 'XAF'].includes(shop.cur) ? shop.cur : 'F'} avant livraison</b><span>Vous payez en main propre, au livreur.</span></div>
-      <div><b>{shop?.market ? 'Livré chez vous' : <>Livré en moins de {c(h)} h</>}</b><span>Partout à {shop?.city_label || 'Bamako'}.</span></div>
-      <div><b>Ouvrez, vérifiez</b><span>Le colis ne vous plaît pas ? Vous ne payez pas.</span></div>
-      {shop?.market ? <div><b>Autres villes</b><span>Envoi du colis : détails donnés à l’appel.</span></div> : <div><b>Tout le Mali en {c(48)} h</b><span>Envoi par car, retrait à la gare.</span></div>}
+      <div><b>{shop?.market ? 'Livré chez vous' : <>Livré en moins de {c(h)} h</>}</b><span>Partout à {shop?.city_label || 'Bamako'}.</span></div>
+      <div><b>Ouvrez, vérifiez</b><span>Le colis ne vous plaît pas ? Vous ne payez pas.</span></div>
+      {shop?.market ? <div><b>Autres villes</b><span>Envoi du colis : détails donnés à l’appel.</span></div> : <div><b>Tout le Mali en {c(48)} h</b><span>Envoi par car, retrait à la gare.</span></div>}
     </div>
   );
 }

@@ -50,7 +50,12 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
   const related = [...store.products.filter((x: any) => x.id !== p.id && x.stock > 0 && x.category_id && x.category_id === p.category_id),
     ...store.products.filter((x: any) => x.id !== p.id && x.stock > 0 && x.category_id !== p.category_id)].slice(0, 4);
   // Page de vente moderne par défaut ; « classique » garde l'ancienne mise en page à onglets.
-  if (p.page_style !== 'classique' || preview) return <ProductLanding store={store} p={p} B={B} cat={cat} related={related} preview={preview} />;
+  const rv = p.reviews || [];
+  const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, image: p.images || [], description: String(p.tagline || p.description || p.name).slice(0, 500), brand: { '@type': 'Brand', name: store.shop.name },
+    offers: { '@type': 'Offer', price: p.price, priceCurrency: p.cur || 'XOF', availability: 'https://schema.org/' + (p.stock > 0 ? 'InStock' : 'OutOfStock') },
+    ...(rv.length ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: (rv.reduce((x: number, r: any) => x + r.rating, 0) / rv.length).toFixed(1), reviewCount: rv.length } } : {}) };
+  const Ld = preview ? null : <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />;
+  if (p.page_style !== 'classique' || preview) return <>{Ld}<ProductLanding store={store} p={p} B={B} cat={cat} related={related} preview={preview} /></>;
   return (
     <main className="wrap">
       <Header shop={shop} categories={store.categories} active={cat ? 'c:' + cat.slug : 'all'} />
@@ -70,10 +75,10 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
           <ul className="badges4">
             <li><b>Paiement à la livraison</b><span>Vous payez en main propre</span></li>
             <li><b>Satisfait ou remboursé</b><span>{shop.refund_days || 2} jours après réception</span></li>
-            <li><b>{store.market ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison gratuite') : 'Livré en ' + (shop.delivery_promise || 'moins de 24 h')}</b><span>{store.market ? 'à ' + store.market.city + ' · autres villes par transfert' : 'à ' + (shop.city_label || 'Bamako') + ' · régions en 48 h'}</span></li>
+            <li><b>{store.market ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison gratuite') : p.free_delivery ? 'Livraison gratuite' : 'Livré en ' + (shop.delivery_promise || 'moins de 24 h')}</b><span>{store.market ? 'à ' + store.market.city + ' · autres villes par transfert' : 'à ' + (shop.city_label || 'Bamako') + ' · régions en 48 h'}</span></li>
             <li><b>Service client</b><span>Réponse sur WhatsApp</span></li>
           </ul>
-          <div id="commander">{store.market ? <IntlOrderForm product={p} store={store} /> : <OrderForm product={p} zones={store.zones} shop={shop} />}</div>
+          <div id="commander">{store.shop.pause ? <div className="pz" role="status"><b>Commandes en pause</b><p>Reprise le {new Date(store.shop.pause.until).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}.{store.shop.pause.note ? ' ' + store.shop.pause.note : ''}</p></div> : store.market ? <IntlOrderForm product={p} store={store} /> : <OrderForm product={p} zones={store.zones} shop={shop} />}</div>
         </div>
       </div>
       <Tabs tabs={[

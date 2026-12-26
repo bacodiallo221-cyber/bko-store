@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { sb } from '@/lib/supabase';
@@ -40,13 +41,13 @@ function Track() {
             ? <p className="info-line t-bad">Commande {res.status === 'refusee' ? 'refusée' : 'annulée'}.</p>
             : <ol className="steps">{['Reçue', 'Confirmée', 'En route', 'Livrée'].map((s, i) => <li key={s} className={i <= k ? 'on' : ''}>{s}</li>)}</ol>}
           {res.status === 'livree' && res.review && <a className="tk-rev" href={B + '/avis/' + res.review}><b>⭐ Vous êtes content(e) de votre achat ?</b><span>Donnez votre avis en 30 secondes, il aide les autres clients.</span></a>}
-          {res.delegate && res.status === 'en_route' && <div className="tk-bus"><b>🛵 {res.delegate.name} vous apporte votre colis</b><span>Il livre à la place de notre livreur habituel{res.delegate.km ? ', il était à environ ' + String(res.delegate.km).replace('.', ',') + ' km de chez vous' : ''}.</span><span className="muted">Le montant à payer ne change pas. Un doute ? Appelez la boutique avant de payer.</span></div>}
+          {res.delegate && res.status === 'en_route' && <div className="tk-bus"><b>{I.bike} {res.delegate.name} vous apporte votre colis</b><span>Il livre à la place de notre livreur habituel{res.delegate.km ? ', il était à environ ' + String(res.delegate.km).replace('.', ',') + ' km de chez vous' : ''}.</span><span className="muted">Le montant à payer ne change pas. Un doute ? Appelez la boutique avant de payer.</span></div>}
           {res.by_bus && res.handed_at && <div className="tk-bus">
-            <b>🚌 Votre colis est dans le car</b>
+            <b>{I.bus} Votre colis est dans le car</b>
             <span>{res.company || 'Compagnie de transport'}{res.ticket ? ' · ticket n° ' + res.ticket : ''}</span>
             {res.bus_fee != null && <span>Frais du car payés par notre livreur : <b>{fmt(res.bus_fee)}</b>{res.bus_fee_after ? ', ajoutés au total à payer au retrait' : ''}</span>}{res.bus_fee_after && res.bus_fee == null && <span>Les frais du car seront ajoutés au total après l’envoi, avec la photo du reçu.</span>}
-            {res.receipt && <a href={res.receipt} target="_blank" rel="noopener"><img src={res.receipt} alt="Reçu de la compagnie" /><small>Voir le reçu</small></a>}
-            <span className="muted">Passez à la gare {res.company || 'de la compagnie'} de votre ville avec ce numéro de ticket pour récupérer votre colis.</span>
+            {res.receipt && <a href={res.receipt} target="_blank" rel="noopener"><img src={res.receipt} alt={res.no_receipt ? 'Votre colis' : 'Reçu de la compagnie'} /><small>{res.no_receipt ? 'Voir le colis' : 'Voir le reçu'}</small></a>}
+            <span className="muted">Passez à la gare {res.company || 'de la compagnie'} de votre ville {res.no_receipt ? <>et demandez le colis à votre nom. Agent au départ : {res.contact}.</> : 'avec ce numéro de ticket.'}</span>
           </div>}
         </div>
       )}

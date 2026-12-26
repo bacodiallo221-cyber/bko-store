@@ -1,5 +1,6 @@
 'use client';
 // Page d'avis du client : lien personnel reçu après la livraison. Un seul avis par commande, marqué « Achat vérifié ».
+import { I } from '@/lib/icons';
 import { shrink } from '@/components/admin/ui';
 import { use, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
@@ -40,7 +41,7 @@ export default function ReviewPage({ params }: { params: Promise<{ token: string
         <div className="rvp-head">{d.logo && <img src={d.logo} alt="" className="rvp-logo" />}<span>{d.shop}</span></div>
         {d.image && <img src={d.image} alt={d.product} className="rvp-img" />}
         {thanks ? <>
-          <h1>Merci {d.first_name} ! 🙏</h1>
+          <h1>Merci {d.first_name} ! {I.heart}</h1>
           <p>Votre avis aide d’autres clients à choisir, et nous aide à faire encore mieux.</p>
           <a className="btn primary" href={(d.slug && d.slug !== 'bko-store' ? '/b/' + d.slug : '') + '/'}>Voir la boutique</a>
         </> : !d.delivered ? <>
@@ -53,7 +54,7 @@ export default function ReviewPage({ params }: { params: Promise<{ token: string
           <label className="field"><span>Votre avis (facultatif)</span><textarea rows={4} maxLength={1000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Qualité, livraison, ce que vous aimez…" /></label>
           <div className="two"><label className="field"><span>Prénom affiché</span><input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} /></label>
             <label className="field"><span>Ville (facultatif)</span><input value={city} maxLength={40} onChange={(e) => setCity(e.target.value)} placeholder="Ex. Bamako" /></label></div>
-          <label className="rvp-photo">{prev ? <img src={prev} alt="Votre photo" /> : <span>📷 Ajouter une photo du produit (facultatif)</span>}<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0] || null)} /></label>
+          <label className="rvp-photo">{prev ? <img src={prev} alt="Votre photo" /> : <span>{I.camera} Ajouter une photo du produit (facultatif)</span>}<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0] || null)} /></label>
           {err && <p className="err">{err}</p>}
           <button type="button" className="btn primary big" disabled={busy} onClick={send}>{busy ? 'Envoi…' : 'Envoyer mon avis'}</button>
           <p className="muted small">Votre avis sera affiché avec votre prénom et la mention « Achat vérifié ».</p>

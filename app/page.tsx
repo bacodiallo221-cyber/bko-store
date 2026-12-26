@@ -7,7 +7,9 @@ import { catIcon } from '@/lib/categories';
 import { Header, Footer, FloatWa, NotReady, WaIcon } from '@/components/Shell';
 import Consent from '@/components/Consent';
 import { HeroSlider, Promises, FilterGrid, RecentToast, Reveal } from '@/components/Showcase';
+import EventPoster from '@/components/EventPoster';
 import { waLink } from '@/lib/phone';
+import { Seen } from '@/components/Seen';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,28 +31,31 @@ export default async function Home() {
       <Consent /><Pixels meta={shop.pixel_meta} tiktok={shop.pixel_tiktok} />
       <HeroSlider items={featured} shop={shop} />
       <Promises shop={shop} />
+      <EventPoster shop={shop} products={products} base={B} />
 
       {categories.length > 0 && (
-        <section className="homeblock"><div className="section-h"><h2>Catalogue</h2><Link href={B + '/catalogue'} className="z-more">Tout voir →</Link></div>
+        <section className="homeblock"><div className="section-h"><h2>Catalogue</h2><Link href={B + '/catalogue'} className="z-more">Tout voir</Link></div>
           <div className="z-cicons">{categories.map((c: any) => (
             <Link key={c.id} href={B + '/collection/' + c.slug}><i>{catIcon(c.name)}</i>{c.name}</Link>))}
             <Link href={B + '/catalogue'}><i className="all">→</i>Tout le catalogue</Link></div></section>)}
 
       {fresh.length > 1 && (
-        <section className="homeblock" id="nouveautes"><div className="section-h"><h2>✨ Nouveautés</h2><span className="kicker">Faites glisser →</span></div>
+        <section className="homeblock" id="nouveautes"><div className="section-h"><h2>Nouveautés</h2></div>
           <div className="z-nrow">{fresh.map((p: any) => {
             const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
             return (
               <Link key={p.id} href={B + '/produit/' + p.id} className="z-nc">
                 {p.images?.[0] ? <img src={p.images[0]} alt="" loading="lazy" /> : <span className="z-ph">{p.name.slice(0, 2).toUpperCase()}</span>}
                 <span className="c">{off >= 5 ? <span className="z-tag">−{off} %</span> : <span className="z-tag k">Nouveau</span>}<b className="n">{p.name}</b>
-                  <span className="pr"><b>{fmt(p.price, p.cur)}</b><span className="go">Voir →</span></span></span>
+                  <span className="pr"><b>{fmt(p.price, p.cur)}</b><span className="go">Voir</span></span></span>
               </Link>);
           })}</div></section>)}
 
+      <Seen products={products} base={B} />
+
       {loyalty > 0 && <Reveal className="z-loy"><b>−{loyalty} %</b><p><strong>Déjà client ?</strong> Votre réduction s’applique toute seule avec votre numéro.</p></Reveal>}
 
-      <section className="homeblock" id="produits"><div className="section-h"><h2>Tous nos produits</h2><Link href={B + '/produits'} className="z-more">{products.length} article{products.length > 1 ? 's' : ''} →</Link></div>
+      <section className="homeblock" id="produits"><div className="section-h"><h2>Tous nos produits</h2>{products.length > 0 && <Link href={B + '/produits'} className="z-more">{products.length} article{products.length > 1 ? 's' : ''}</Link>}</div>
         {products.length === 0 ? <p className="empty">Les produits arrivent bientôt.</p> : <FilterGrid products={products} categories={categories} loyalty={loyalty} />}</section>
 
       <Reveal className="homeblock"><h2 className="b-title">Comment ça marche</h2>

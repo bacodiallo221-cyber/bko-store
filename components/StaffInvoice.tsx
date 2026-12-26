@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num } from '@/lib/format';
@@ -21,7 +22,7 @@ export default function StaffInvoice({ orderId }: { orderId: string }) {
   })(); }, [orderId]);
   const back = () => { if (history.length > 1) history.back(); else location.href = '/livreur'; };
   if (d === undefined) return <main className="docpage"><p className="muted" style={{ marginTop: 40 }}>Préparation de la facture…</p></main>;
-  if (!d) return <main className="docpage"><div className="sti-err"><b>🧾 Facture</b><p>{err}</p><button type="button" className="btn" onClick={back}>← Retour</button></div></main>;
+  if (!d) return <main className="docpage"><div className="sti-err"><b>{I.receiptText} Facture</b><p>{err}</p><button type="button" className="btn" onClick={back}>← Retour</button></div></main>;
   const inv = d.invoice; const ph = String(inv.client_phone || '').replace(/\D/g, '').slice(-8);
   const text = 'Bonjour ' + String(inv.client_name).split(' ')[0] + ', voici votre facture ' + inv.number + ' de ' + d.shop.name + ' : ' + num(inv.total) + ' FCFA.\n' +
     inv.items.map((l: any) => '• ' + l.qty + ' × ' + l.label + ' — ' + num(l.qty * l.price) + ' FCFA').join('\n') +

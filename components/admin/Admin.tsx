@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import Boundary from './Boundary';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -16,6 +17,7 @@ import Settings from './Settings';
 import Invoices from './Invoices';
 import DashboardView from './Dashboard';
 import Clients from './Clients';
+import Cap from '@/components/admin/Cap';
 import Cockpit from './Cockpit';
 import ClientFile from './ClientFile';
 import Studio from './Studio';
@@ -23,6 +25,7 @@ import Veille from './Veille';
 import Finance from './Finance';
 import Ads from './Ads';
 import { playSound, getPref } from '@/lib/sounds';
+import OrderAlarm, { orderAlarm } from '@/components/OrderAlarm';
 import { ZelvoLogo, ThemeButton } from '../Brand';
 
 export default function Admin() {
@@ -92,10 +95,10 @@ export function Login({ after }: { after?: string }) {
       <header className="bar"><ZelvoLogo /><ThemeButton /></header>
       <section className="hero"><span className="kicker">Connexion</span><h1>Bon retour.</h1><p>Choisissez qui vous êtes, puis connectez-vous.</p></section>
       <div className="in-seg cx-roles" role="radiogroup" aria-label="Je suis">
-        <button type="button" role="radio" aria-checked="true" className="on"><span>🏪</span>Vendeur</button>
-        <button type="button" role="radio" aria-checked="false" onClick={() => team('livreur')}><span>🛵</span>Livreur</button>
-        <button type="button" role="radio" aria-checked="false" onClick={() => team('closeur')}><span>📞</span>Closeur</button>
-        <button type="button" role="radio" aria-checked="false" onClick={() => team('agence')}><span>🏢</span>Agence</button>
+        <button type="button" role="radio" aria-checked="true" className="on"><span>{I.store}</span>Vendeur</button>
+        <button type="button" role="radio" aria-checked="false" onClick={() => team('livreur')}><span>{I.bike}</span>Livreur</button>
+        <button type="button" role="radio" aria-checked="false" onClick={() => team('closeur')}><span>{I.phone}</span>Closeur</button>
+        <button type="button" role="radio" aria-checked="false" onClick={() => team('agence')}><span>{I.building2}</span>Agence</button>
       </div>
       <div className="panel" style={{ marginTop: 12 }}>
         {mode === 'pw' ? <>
@@ -153,7 +156,7 @@ export function PasswordBox({ session, toast, compact }: { session: any; toast: 
     setOpen(false); setPw(''); setPw2(''); toast('Mot de passe enregistré : connexion en une étape la prochaine fois');
   }
   return <div className={compact ? 'ib' : 'panel'} style={compact ? undefined : { marginBottom: 16 }}>
-    <b>🔐 {has ? 'Mot de passe' : 'Connexion en une étape'}</b>
+    <b>{I.lock} {has ? 'Mot de passe' : 'Connexion en une étape'}</b>
     <span className="muted" style={{ fontSize: 14 }}>{has ? 'Votre compte a un mot de passe. Vous pouvez le changer ici.' : 'Créez un mot de passe : la prochaine fois, e-mail + mot de passe et c’est tout, sans attendre de code.'}</span>
     {!open ? <div className="ib-row" style={{ marginTop: 6 }}><button type="button" className="btn sm primary" onClick={() => setOpen(true)}>{has ? 'Changer le mot de passe' : 'Créer mon mot de passe'}</button>
       {compact && <button type="button" className="btn sm" onClick={() => { try { localStorage.setItem('zs-pw-later', '1'); } catch {} setHide(true); }}>Plus tard</button>}</div>
@@ -168,6 +171,7 @@ export function PasswordBox({ session, toast, compact }: { session: any; toast: 
 }
 
 const ICONS: Record<string, string> = {
+  cap: '<circle cx="12" cy="12" r="9"/><path d="M15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z"/>',
   markets: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>',
   owner: '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
   finance: '<path d="M4 19h16"/><path d="M7 15l3-4 3 2 4-6"/><circle cx="17" cy="7" r="1.5"/>',
@@ -180,7 +184,7 @@ const ICONS: Record<string, string> = {
 };
 const Ico = ({ k }: { k: string }) => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[k] }} />;
 const NAV: [string | null, [string, string][]][] = [
-  [null, [['home', 'Accueil'], ['orders', 'Commandes'], ['file', 'Fichier clients'], ['products', 'Produits'], ['clients', 'Clients et relances']]],
+  [null, [['home', 'Accueil'], ['cap', 'Mon cap'], ['orders', 'Commandes'], ['file', 'Fichier clients'], ['products', 'Produits'], ['clients', 'Clients et relances']]],
   ['Ventes', [['finance', 'Bénéfices et dépenses'], ['veille', 'Veille produits'], ['studio', 'Studio IA'], ['stats', 'Pub Meta et TikTok'], ['invoices', 'Factures et proformas']]],
   ['Logistique', [['zones', 'Zones et gares'], ['markets', 'Pays et marchés'], ['team', 'Équipe et livreurs']]],
   ['Boutique', [['settings', 'Réglages']]],
@@ -193,7 +197,7 @@ function Dashboard({ session }: { session: any }) {
   const [tab, setTabRaw] = useState('home');
   const [sheet, setSheet] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
-  const [pulse, setPulse] = useState(0); const [toCall, setToCall] = useState(0); const [ring, setRing] = useState<any>(null);
+  const [pulse, setPulse] = useState(0); const [toCall, setToCall] = useState(0);
   const [reqs, setReqs] = useState<any[]>([]); const [reqSeen, setReqSeen] = useState('');
   const toast = useCallback((m: string) => { setToastMsg(m); setTimeout(() => setToastMsg(''), 2800); }, []);
   const setTab = useCallback((t: string) => { setTabRaw(t); setSheet(false); try { history.replaceState(null, '', '#' + t); } catch {} window.scrollTo({ top: 0 }); }, []);
@@ -255,10 +259,7 @@ function Dashboard({ session }: { session: any }) {
     if (!shop) return;
     const ch = sb().channel('admin-' + shop.id)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'orders', filter: 'shop_id=eq.' + shop.id }, (p: any) => {
-        if (getPref('sndOn', true)) playSound(getPref('snd', 'tching'), getPref('twice', true) ? 2 : 1);
-        try { navigator.vibrate?.([160, 80, 160, 80, 240]); } catch {}
-        try { if (document.hidden && Notification.permission === 'granted') new Notification('Tching ! Nouvelle commande n° ' + p.new.number, { body: p.new.customer_name }); } catch {}
-        setRing({ n: p.new.number, name: p.new.customer_name }); setTimeout(() => setRing(null), 8000);
+        orderAlarm({ n: p.new.number, title: 'Nouvelle commande n° ' + p.new.number, body: p.new.customer_name });
         setTimeout(() => setPulse((x) => x + 1), 600);
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders', filter: 'shop_id=eq.' + shop.id }, () => setPulse((x) => x + 1))
@@ -290,10 +291,11 @@ function Dashboard({ session }: { session: any }) {
         <header className="zs-top"><ZelvoLogo size={24} /><div className="zs-sp" /><Link href={shopBase(shop.slug) || '/'} target="_blank" className="btn sm">Boutique ↗</Link><ThemeButton /></header>
         <InstallBar app="Zelvo" storeKey="zs-install" />
         {tab === 'home' && <PasswordBox session={session} toast={toast} compact />}
-        {reqs.length > 0 && tab !== 'team' && reqSeen !== reqs[0].id && <div className="zs-req"><button type="button" onClick={() => setTab('team')}>💰 {reqs[0].m?.display_name || 'Un closeur'} demande son paiement : {num(reqs[0].amount)} F{reqs.length > 1 ? ' (+' + (reqs.length - 1) + ' autre' + (reqs.length > 2 ? 's' : '') + ')' : ''} <b>Payer →</b></button><button type="button" className="x" aria-label="Masquer" onClick={() => setReqSeen(reqs[0].id)}>✕</button></div>}
+        {reqs.length > 0 && tab !== 'team' && reqSeen !== reqs[0].id && <div className="zs-req"><button type="button" onClick={() => setTab('team')}>{I.wallet} {reqs[0].m?.display_name || 'Un closeur'} demande son paiement : {num(reqs[0].amount)} F{reqs.length > 1 ? ' (+' + (reqs.length - 1) + ' autre' + (reqs.length > 2 ? 's' : '') + ')' : ''} <b>Payer →</b></button><button type="button" className="x" aria-label="Masquer" onClick={() => setReqSeen(reqs[0].id)}>✕</button></div>}
         {tab !== 'home' && <h1 className="zs-title">{TITLES[tab]}</h1>}
         <Boundary key={tab} name={tab}>
         {tab === 'home' && <Cockpit shop={shop} toast={toast} onGo={setTab} pulse={pulse} />}
+        {tab === 'cap' && <Cap shop={shop} toast={toast} onGo={setTab} onSaved={loadShop} />}
         {tab === 'orders' && <Orders shop={shop} toast={toast} />}
         {tab === 'file' && <ClientFile shop={shop} toast={toast} />}
         {tab === 'veille' && <Veille shop={shop} toast={toast} onGo={setTab} />}
@@ -319,7 +321,7 @@ function Dashboard({ session }: { session: any }) {
         <b>Toutes les rubriques</b>
         <div className="gr">{nav.flatMap(([, l]) => l).filter(([k]) => !['home', 'orders', 'products', 'clients'].includes(k)).map(([k, l]) => <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Ico k={k} />{l}</button>)}
           <Link href={shopBase(shop.slug) || '/'} target="_blank"><Ico k="shop" />Voir la boutique</Link><button type="button" onClick={() => sb().auth.signOut()}><Ico k="out" />Quitter</button></div></div></div>}
-      {ring && tab !== 'orders' && <button type="button" className="zs-ring" onClick={() => { setRing(null); setTab('orders'); }}>🔔 Tching ! Nouvelle commande n° {ring.n} · {ring.name} <b>Voir →</b></button>}
+      <OrderAlarm onOpen={() => setTab('orders')} onNew={() => setTimeout(() => setPulse((x) => x + 1), 800)} />
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </div>
   );

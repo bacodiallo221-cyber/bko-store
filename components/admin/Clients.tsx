@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb, shopBase } from '@/lib/supabase';
 import { fmt, num, errText } from '@/lib/format';
@@ -66,21 +67,21 @@ export default function Clients({ shop, toast, onSaved }: { shop: any; toast: (m
         <div className="k"><div className="l">Clients fidèles (2+)</div><div className="v">{all.filter((c) => c.delivered >= 2).length}</div></div>
       </div>
 
-      <h2 style={{ fontSize: 16, marginTop: 22 }}>🎁 Réduction fidélité</h2>
+      <h2 style={{ fontSize: 16, marginTop: 22 }}>{I.gift} Réduction fidélité</h2>
       <div className="panel" style={{ marginTop: 10, display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <div className="field" style={{ marginTop: 0, flex: '1 1 220px' }}><label htmlFor="lp">Réduction pour les clients déjà livrés (%)</label><input id="lp" inputMode="numeric" value={pct} onChange={(e) => setPct(e.target.value.replace(/\D/g, ''))} /></div>
         <button className="btn primary" onClick={savePct}>Enregistrer</button>
         <p className="muted" style={{ margin: 0, flexBasis: '100%' }}>Appliquée automatiquement à la commande quand le numéro a déjà reçu un colis. Affichée sur la boutique (« Déjà client : −{pct || 0} % »). 0 = désactivé.</p>
       </div>
 
-      <h2 style={{ fontSize: 16, marginTop: 22 }}>📣 Relancer avec une nouveauté</h2>
+      <h2 style={{ fontSize: 16, marginTop: 22 }}>{I.megaphone} Relancer avec une nouveauté</h2>
       <div className="panel" style={{ marginTop: 10 }}>
         <div className="two">
           <div className="field" style={{ marginTop: 0 }}><label htmlFor="rp">Produit à proposer</label><select id="rp" value={pid} onChange={(e) => setPid(e.target.value)}>{products.map((x) => <option key={x.id} value={x.id}>{x.name} — {fmt(x.price)}{Date.now() - +new Date(x.created_at) < 14 * 864e5 ? ' · nouveau' : ''}</option>)}</select></div>
           <div className="field" style={{ marginTop: 0 }}><label htmlFor="rs">Qui relancer ?</label><select id="rs" value={seg} onChange={(e) => setSeg(e.target.value as any)}><option value="livres">Clients déjà livrés ({deliveredCount})</option><option value="tous">Tous les clients ({all.length})</option></select></div>
         </div>
         {prod && list[0] && <><p className="muted" style={{ margin: '12px 0 6px' }}>Aperçu du message :</p><div className="msg" style={{ whiteSpace: 'pre-wrap' }}>{message(list[0])}</div></>}
-        <p className="muted" style={{ margin: '10px 0 0' }}>Un toucher sur « Envoyer » ouvre WhatsApp avec le message prêt pour ce client. Les clients qui répondent STOP : touchez « STOP » pour ne plus jamais les relancer.</p>
+        <p className="muted" style={{ margin: '10px 0 0' }}>« Envoyer » ouvre WhatsApp avec le message prêt. Le client répond STOP ? Touchez « STOP ».</p>
       </div>
 
       <div className="toolbar" style={{ marginTop: 14 }}><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un client…" style={{ maxWidth: 280 }} /><span className="muted">{list.length} à relancer · {Object.keys(sent).filter((p) => list.some((c) => c.phone === p)).length} déjà envoyés</span></div>

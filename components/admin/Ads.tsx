@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num, errText } from '@/lib/format';
@@ -51,19 +52,19 @@ export default function Ads({ shop, toast, onStudio }: { shop: any; toast: (m: s
     const out: { lvl: number; e: string; bg: string; t: string; d: string; a?: string; go?: () => void }[] = [];
     rows.forEach((r) => {
       const s = SRC[r.source].n;
-      if (r.spend2 >= 5000 && r.orders2 === 0) out.push({ lvl: 0, e: '✂️', bg: 'bad', t: r.name + ' sur ' + s + ' : à couper ou à changer', d: num(r.spend2) + ' F dépensés ces 2 derniers jours sans aucune commande.' });
-      if (r.orders >= 5 && r.delivered / r.orders < 0.4) out.push({ lvl: 1, e: '📞', bg: 'warn', t: r.name + ' (' + s + ') : beaucoup de commandes perdues', d: 'Seulement ' + r.delivered + ' livrées sur ' + r.orders + '. Appelez plus vite et confirmez l’adresse : la pub n’est pas le problème.' });
-      if (r.clicks >= 300 && r.orders / r.clicks < 0.006) out.push({ lvl: 1, e: '🎨', bg: 'warn', t: r.name + ' (' + s + ') : beaucoup de clics, peu de commandes', d: num(r.clicks) + ' clics pour ' + r.orders + ' commande(s). Changez l’affiche ou l’accroche de la page produit.', a: 'Ouvrir le Studio', go: onStudio });
-      const pr = r.revenue - r.goods - r.spend; if (r.spend > 0 && r.delivered >= 2 && pr < 0) out.push({ lvl: 0, e: '⚠️', bg: 'bad', t: r.name + ' perd de l’argent sur ' + s, d: 'Marge après pub : ' + num(pr) + ' F. Montez le prix, faites un pack ou baissez le budget.' });
+      if (r.spend2 >= 5000 && r.orders2 === 0) out.push({ lvl: 0, e: I.scissors, bg: 'bad', t: r.name + ' sur ' + s + ' : à couper ou à changer', d: num(r.spend2) + ' F dépensés ces 2 derniers jours sans aucune commande.' });
+      if (r.orders >= 5 && r.delivered / r.orders < 0.4) out.push({ lvl: 1, e: I.phone, bg: 'warn', t: r.name + ' (' + s + ') : beaucoup de commandes perdues', d: 'Seulement ' + r.delivered + ' livrées sur ' + r.orders + '. Appelez plus vite et confirmez l’adresse : la pub n’est pas le problème.' });
+      if (r.clicks >= 300 && r.orders / r.clicks < 0.006) out.push({ lvl: 1, e: I.palette, bg: 'warn', t: r.name + ' (' + s + ') : beaucoup de clics, peu de commandes', d: num(r.clicks) + ' clics pour ' + r.orders + ' commande(s). Changez l’affiche ou l’accroche de la page produit.', a: 'Ouvrir le Studio', go: onStudio });
+      const pr = r.revenue - r.goods - r.spend; if (r.spend > 0 && r.delivered >= 2 && pr < 0) out.push({ lvl: 0, e: I.triangleAlert, bg: 'bad', t: r.name + ' perd de l’argent sur ' + s, d: 'Marge après pub : ' + num(pr) + ' F. Montez le prix, faites un pack ou baissez le budget.' });
     });
-    prods.forEach((x) => { const a = cpl(x.meta), b = cpl(x.tiktok); if (a && b && x.meta.delivered >= 2 && x.tiktok.delivered >= 2) { const best = a < b ? 'meta' : 'tiktok', lo = Math.min(a, b), hi = Math.max(a, b); if (lo <= hi * 0.75) out.push({ lvl: 2, e: '🚀', bg: 'ok', t: x.name + ' : augmentez le budget ' + SRC[best].n, d: num(lo) + ' F par colis livré sur ' + SRC[best].n + ', contre ' + num(hi) + ' F sur ' + SRC[best === 'meta' ? 'tiktok' : 'meta'].n + '.' }); } });
+    prods.forEach((x) => { const a = cpl(x.meta), b = cpl(x.tiktok); if (a && b && x.meta.delivered >= 2 && x.tiktok.delivered >= 2) { const best = a < b ? 'meta' : 'tiktok', lo = Math.min(a, b), hi = Math.max(a, b); if (lo <= hi * 0.75) out.push({ lvl: 2, e: I.rocket, bg: 'ok', t: x.name + ' : augmentez le budget ' + SRC[best].n, d: num(lo) + ' F par colis livré sur ' + SRC[best].n + ', contre ' + num(hi) + ' F sur ' + SRC[best === 'meta' ? 'tiktok' : 'meta'].n + '.' }); } });
     if (!d?.tiktok_on) out.push({ lvl: 3, e: '♪', bg: 'info', t: 'Connectez TikTok Ads', d: 'Pour comparer avec Meta et savoir où chaque franc rapporte le plus.', a: 'Connecter', go: () => setTk(true) });
     return out.sort((a, b) => a.lvl - b.lvl).slice(0, 6);
   }, [rows, prods, d, onStudio]);
 
   const Side = ({ k }: { k: 'meta' | 'tiktok' }) => { const t = tot[k]; const on = k === 'meta' ? d?.meta_on : d?.tiktok_on; return (
     <div className={'ad-side' + (win === k ? ' win' : '')}>
-      <h3><span className={'ad-ic ' + k}>{SRC[k].ic}</span>{SRC[k].n}{win === k && <span className="ad-win">🏆 Plus rentable</span>}</h3>
+      <h3><span className={'ad-ic ' + k}>{SRC[k].ic}</span>{SRC[k].n}{win === k && <span className="ad-win">{I.trophy} Plus rentable</span>}</h3>
       {!on && !t.spend ? <p className="muted">Non connecté.{k === 'tiktok' && <> <button type="button" className="btn sm" onClick={() => setTk(true)}>Connecter</button></>}</p> : <>
         {[['Dépensé', num(t.spend) + ' F'], ['Clics', num(t.clicks)], ['Commandes', t.orders], ['Livrées', t.delivered], ['Coût par colis livré', cpl(t) ? num(cpl(t)!) + ' F' : '—'], ['Marge après pub', num(profit(t)) + ' F']].map(([l, v]) => <div key={l} className="ad-k"><span>{l}</span><b className={l === 'Marge après pub' && profit(t) < 0 ? 'neg' : ''}>{v}</b></div>)}</>}
     </div>); };
@@ -78,10 +79,10 @@ export default function Ads({ shop, toast, onStudio }: { shop: any; toast: (m: s
           <button type="button" className="btn primary" disabled={busy} onClick={sync}>{busy ? 'Synchronisation…' : '⟳ Synchroniser'}</button>
         </div>
       </div>
-      <section className="ad-reco"><h2>☀️ Conseils du jour</h2>
-        {!d ? <div className="cp-skel" style={{ height: 120 }} /> : !recos.length ? <p className="muted">Rien d’urgent : vos pubs tournent bien sur cette période. 👌</p> :
+      <section className="ad-reco"><h2>{I.sun} Conseils du jour</h2>
+        {!d ? <div className="cp-skel" style={{ height: 120 }} /> : !recos.length ? <p className="muted">Rien d’urgent : vos pubs tournent bien sur cette période. {I.thumbsUp}</p> :
           recos.map((r, i) => <div key={i} className={'ad-rc ' + r.bg}><span className="e">{r.e}</span><div><b>{r.t}</b><small>{r.d}</small></div>{r.a && <button type="button" className="btn sm" onClick={r.go}>{r.a} →</button>}</div>)}
-        <p className="muted ad-note">Les conseils ne changent rien tout seuls : c’est vous qui décidez dans Meta ou TikTok. Ils se basent sur les commandes livrées, pas seulement sur les clics.</p>
+        <p className="muted ad-note">C’est vous qui décidez. Calculé sur les commandes livrées, pas sur les clics.</p>
       </section>
       <section><h2 className="ad-h">Meta contre TikTok</h2><div className="ad-vs"><Side k="meta" /><Side k="tiktok" /></div></section>
       {prods.length > 0 && <section><h2 className="ad-h">Coût par colis livré, par produit</h2>
@@ -124,7 +125,7 @@ function TikTokConnect({ shop, toast, onClose }: any) {
       <div className="field"><label htmlFor="tkapp">App ID</label><input id="tkapp" inputMode="numeric" value={app} onChange={(e) => setApp(e.target.value)} placeholder="7451234567890123456" /></div>
       <div className="field"><label htmlFor="tksec">Secret</label><input id="tksec" type="password" autoComplete="off" value={sec} onChange={(e) => setSec(e.target.value)} /></div>
       <button type="button" className="btn primary wide" onClick={authorize}>Autoriser avec TikTok</button>
-      <p className="muted">Le Secret sert une seule fois, n’est pas enregistré, et ne doit jamais être envoyé dans une discussion. Dans chaque pub TikTok, mettez le lien de la page produit : c’est ainsi que la dépense est rattachée au bon produit.</p>
+      <p className="muted">Le Secret n’est pas enregistré : ne l’envoyez à personne. Mettez le lien du produit dans chaque pub.</p>
       <button type="button" className="link" onClick={() => setHand(!hand)}>{hand ? 'Masquer' : 'J’ai déjà un jeton d’accès (avancé)'}</button>
       {hand && <>
         <div className="field"><label htmlFor="tka">Identifiant du compte publicitaire</label><input id="tka" inputMode="numeric" value={a} onChange={(e) => setA(e.target.value)} placeholder="7123456789012345678" /></div>

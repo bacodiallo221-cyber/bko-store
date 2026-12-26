@@ -1,5 +1,6 @@
 'use client';
 // Accueil vendeur : « Mise en route » (chaque étape est vérifiée toute seule) et « Avis à demander ».
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { sb, shopBase } from '@/lib/supabase';
 import { waLink } from '@/lib/phone';
@@ -8,6 +9,7 @@ import { pushState, enablePush } from '@/lib/push';
 type Step = { k: string; title: string; why: string; done: boolean; go?: string; act?: () => void; label?: string; optional?: boolean };
 
 export function Launchpad({ shop, onGo, toast }: { shop: any; onGo: (t: string) => void; toast: (m: string) => void }) {
+  const [all, setAll] = useState(false);
   const [st, setSt] = useState<Record<string, boolean> | null>(null);
   const [open, setOpen] = useState(() => { try { return localStorage.getItem('zv-launch') !== 'closed'; } catch { return true; } });
   const load = useCallback(async () => {
@@ -36,7 +38,7 @@ export function Launchpad({ shop, onGo, toast }: { shop: any; onGo: (t: string) 
   const steps: Step[] = [
     { k: 'brand', title: 'Logo et numéro WhatsApp', why: 'Le client voit à qui il achète et peut vous écrire.', done: st.brand, go: 'settings', label: 'Réglages' },
     { k: 'zones', title: 'Zone et prix de livraison', why: 'Bamako à prix unique : sans zone, personne ne peut commander.', done: st.zones, go: 'zones', label: 'Zones' },
-    { k: 'product', title: 'Un produit en ligne avec au moins 3 photos', why: 'Vos photos ou des photos améliorées par l’IA (bouton ✨ dans la fiche).', done: st.product, go: 'products', label: 'Produits' },
+    { k: 'product', title: 'Un produit en ligne avec au moins 3 photos', why: 'Vos photos ou des photos améliorées par l’IA (bouton ' + I.sparkles + ' dans la fiche).', done: st.product, go: 'products', label: 'Produits' },
     { k: 'driver', title: 'Livreur-closeur connecté', why: 'Il reçoit les commandes, appelle et livre.', done: st.driver, go: 'team', label: 'Équipe' },
     { k: 'contract', title: 'Contrat signé par l’équipe', why: 'Signé automatiquement à sa première connexion.', done: st.contract, go: 'team', label: 'Équipe' },
     { k: 'push', title: 'Alertes de commande sur ce téléphone', why: 'Une alerte à chaque commande, même application fermée.', done: st.push, label: 'Activer', act: async () => { const r = await enablePush().catch(() => 'off'); toast(r === 'on' ? 'Alertes activées' : r === 'ios-install' ? 'Sur iPhone : installez d’abord l’app (Partager → Sur l’écran d’accueil).' : r === 'denied' ? 'Alertes bloquées : autorisez les notifications pour ce site dans le navigateur.' : r === 'no-key' ? 'Le propriétaire doit d’abord créer la clé d’alertes (Propriétaire).' : 'Alertes non activées'); load(); } },
@@ -55,14 +57,15 @@ export function Launchpad({ shop, onGo, toast }: { shop: any; onGo: (t: string) 
     <section className={'lpd-pad' + (pct === 100 ? ' all' : '')} aria-label="Mise en route">
       <button type="button" className="lpd-pad-h" onClick={toggle} aria-expanded={open}>
         <span className="lpd-ring" style={{ ['--p' as any]: pct }}><b>{pct}%</b></span>
-        <span><b>{pct === 100 ? '🚀 Prêt pour le lancement' : 'Mise en route du lancement'}</b><small>{doneN} étape{doneN > 1 ? 's' : ''} sur {must.length} indispensables · vérifiées automatiquement</small></span>
+        <span><b>{pct === 100 ? (I.rocket + ' Prêt pour le lancement') : 'Mise en route du lancement'}</b><small>{doneN} étape{doneN > 1 ? 's' : ''} sur {must.length} indispensables </small></span>
         <i>{open ? '−' : '+'}</i>
       </button>
-      {open && <ol className="lpd-steps">{[...steps.filter((x) => !x.done && !x.optional), ...steps.filter((x) => !x.done && x.optional), ...steps.filter((x) => x.done)].map((s) => <li key={s.k} className={s.done ? 'ok' : ''}>
+      {open && <ol className="lpd-steps">{[...steps.filter((x) => !x.done && !x.optional), ...steps.filter((x) => !x.done && x.optional), ...steps.filter((x) => x.done)].slice(0, all ? 99 : 1).map((s) => <li key={s.k} className={s.done ? 'ok' : ''}>
         <span className="lpd-ck">{s.done ? '✓' : ''}</span>
         <div><b>{s.title}{s.optional && <em>facultatif</em>}</b><small>{s.why}</small></div>
         {!s.done && (s.go || s.act) && <button type="button" className="btn sm" onClick={() => (s.act ? s.act() : onGo(s.go!))}>{s.label || 'Faire'} →</button>}
       </li>)}</ol>}
+      {open && <button type="button" className="lpd-more" onClick={() => setAll(!all)}>{all ? 'Voir seulement la prochaine étape' : 'Voir les ' + steps.length + ' étapes'}</button>}
     </section>
   );
 }
@@ -83,7 +86,7 @@ export function ReviewQueue({ shop, toast }: { shop: any; toast: (m: string) => 
   async function sent(x: any) { await sb().rpc('review_asked', { p_order: x.id }); setList((l) => (l || []).map((y) => (y.id === x.id ? { ...y, asked_at: new Date().toISOString() } : y))); }
   return (
     <section className="rq" aria-label="Avis à demander">
-      <div className="rq-h"><b>⭐ Avis à demander</b><span>{todo.length} client{todo.length > 1 ? 's' : ''} livré{todo.length > 1 ? 's' : ''} sans demande · le meilleur moment : 1 à 3 jours après la livraison</span>
+      <div className="rq-h"><b>Avis à demander</b><span>{todo.length} client{todo.length > 1 ? 's' : ''} livré{todo.length > 1 ? 's' : ''} sans demande · le meilleur moment : 1 à 3 jours après la livraison</span>
         {list.length > todo.length && <button type="button" className="btn sm" onClick={() => setAll((x) => !x)}>{all ? 'Seulement à faire' : 'Tout voir (' + list.length + ')'}</button>}</div>
       {show.length ? <ul className="rq-l">{show.map((x) => <li key={x.id}>
         <div><b>{x.customer_name}</b><small>#{x.number}{x.product ? ' · ' + x.product : ''} · livré {x.delivered_at ? (days(x.delivered_at) === 0 ? 'aujourd’hui' : 'il y a ' + days(x.delivered_at) + ' j') : ''}{x.asked_at ? ' · déjà demandé' : ''}</small></div>

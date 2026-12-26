@@ -1,4 +1,7 @@
 'use client';
+import { CapCard } from './Cap';
+import { DayReport } from './Daily';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { Launchpad, ReviewQueue } from './Launchpad';
@@ -21,7 +24,7 @@ function range(k: string): [string, string] {
 const profit = (d: any) => (d ? d.revenue - d.goods - d.delivery - d.ads - (d.closers || 0) - (d.expenses || 0) : 0);
 const pc = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const SRC: Record<string, [string, string]> = { Facebook: ['#257de0', '#338ced'], WhatsApp: ['#00b894', '#00a888'], 'Accès direct': ['#f2a600', '#d28e05'], TikTok: ['#ee7fac', '#e24d8b'], 'TikTok sans pub': ['#9b6bdf', '#a57ee6'], 'Facebook sans pub': ['#5bb8c9', '#4aa5b6'] };
-const ST: Record<string, [string, string]> = { a_appeler: ['🛒', 'Nouvelle commande'], pas_reponse: ['📵', 'Pas de réponse'], a_rappeler: ['⏰', 'À rappeler'], confirmee: ['✅', 'Commande confirmée'], en_route: ['🛵', 'Partie en livraison'], livree: ['💰', 'Livrée et encaissée'], refusee: ['✖️', 'Refusée à la porte'], annulee: ['↩️', 'Annulée'] };
+const ST: Record<string, [string, string]> = { a_appeler: [I.shoppingCart, 'Nouvelle commande'], pas_reponse: [I.phoneOff, 'Pas de réponse'], a_rappeler: [I.alarmClock, 'À rappeler'], confirmee: [I.circleCheck, 'Commande confirmée'], en_route: [I.bike, 'Partie en livraison'], livree: [I.wallet, 'Livrée et encaissée'], refusee: [I.circleX, 'Refusée à la porte'], annulee: ['↩️', 'Annulée'] };
 const ago = (t: string) => { const m = Math.max(0, Math.round((Date.now() - +new Date(t)) / 60000)); return m < 1 ? 'à l’instant' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j'; };
 
 // Chiffre qui monte jusqu'à sa valeur
@@ -79,7 +82,7 @@ function Curve({ days, prev }: { days: any[]; prev: any[] }) {
 export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast: (m: string) => void; onGo: (t: string) => void; pulse: number }) {
   const [per, setPer] = useState(() => { try { return localStorage.getItem('zelvo-per') || '7d'; } catch { return '7d'; } });
   const [d, setD] = useState<any>(null); const [pv, setPv] = useState<any>(null); const [ch, setCh] = useState<any>(null); const [mo, setMo] = useState<any>(null); const [ck, setCk] = useState<any>(null);
-  const [goal, setGoal] = useState(0); const [editGoal, setEditGoal] = useState(false); const [dark, setDark] = useState(false);
+  const [rep, setRep] = useState(false); const [goal, setGoal] = useState(0); const [editGoal, setEditGoal] = useState(false); const [dark, setDark] = useState(false);
   useEffect(() => { try { setGoal(Number(localStorage.getItem('zelvo-goal-' + shop.id)) || 0); } catch {} }, [shop.id]);
   useEffect(() => { const f = () => setDark(document.documentElement.getAttribute('data-theme') === 'dark' || (!document.documentElement.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches)); f(); const o = new MutationObserver(f); o.observe(document.documentElement, { attributes: true }); return () => o.disconnect(); }, []);
 
@@ -118,13 +121,10 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
     <div className="cp">
       <div className="cp-hd">
         <div className="cp-who">{shop.logo_url ? <img src={shop.logo_url} alt="" /> : <span>{(shop.name || 'B').slice(0, 2).toUpperCase()}</span>}
-          <div><h1>{hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir'} 👋</h1><p>{today.charAt(0).toUpperCase() + today.slice(1)} · {shop.name}</p></div></div>
+          <div><h1>{hour < 12 ? 'Bonjour' : hour < 18 ? 'Bon après-midi' : 'Bonsoir'}</h1><p>{today.charAt(0).toUpperCase() + today.slice(1)} · {shop.name}</p></div></div>
         <div className="cp-pills" role="tablist">{PER.map(([key, l]) => <button key={key} role="tab" aria-selected={per === key} className={per === key ? 'on' : ''} onClick={() => choose(key)}>{l}</button>)}</div>
       </div>
-      <Launchpad shop={shop} onGo={onGo} toast={toast} />
-      <ReviewQueue shop={shop} toast={toast} />
-      <WeeklyAdvice goal={goal} net={mo ? profit(mo) : null} shop={shop} onGo={onGo} toast={toast} />
-
+      {rep && <DayReport shop={shop} profit={profit} cash={ck?.cash || 0} toast={toast} onClose={() => setRep(false)} />}
       <section className="cp-hero">
         <div className="cp-hero-top">
           <div><div className="cp-lab">Argent encaissé {label[2]}</div>
@@ -135,21 +135,25 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
               : goal > 0 ? <button type="button" className="cp-ring" onClick={() => setEditGoal(true)} aria-label="Modifier l’objectif du mois">
                 <svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="34" fill="none" stroke="var(--line)" strokeWidth="9" /><circle cx="42" cy="42" r="34" fill="none" stroke="var(--cp-acc)" strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(2 * Math.PI * 34 * goalPct) / 100} 999`} transform="rotate(-90 42 42)" className="cp-ringv" /></svg>
                 <span><b>{goalPct} %</b>de l’objectif<small>{num(profit(mo))} / {num(goal)} F de bénéfice</small></span></button>
-              : <button type="button" className="cp-setgoal" onClick={() => setEditGoal(true)}>🎯 Fixer mon bénéfice du mois</button>}
+              : <button type="button" className="cp-setgoal" onClick={() => setEditGoal(true)}>{I.target} Fixer mon bénéfice du mois</button>}
+            {!editGoal && <button type="button" className="cp-setgoal cp-rep" onClick={() => setRep(true)}>{I.fileText} Bilan du jour</button>}
           </div>
         </div>
         <div className="cp-lg"><span><i className="a" />{per === 'today' ? '7 derniers jours' : 'Cette période'}</span><span><i className="b" />Période précédente</span></div>
         {ch?.cur?.days?.length ? <Curve days={ch.cur.days} prev={ch.prev?.days || []} /> : null}
       </section>
 
+      <Launchpad shop={shop} onGo={onGo} toast={toast} />
+      <CapCard shop={shop} onGo={onGo} />
+
       <div className="cp-bento">
         <div className={'cp-tile cp-urg' + (ck?.to_call ? '' : ' calm')}>
           {ck?.to_call ? <span className="cp-ping" aria-hidden="true" /> : null}
           <h2>{ck?.to_call ? 'À appeler maintenant' : 'Tout le monde a été appelé'}</h2>
           <div className="n">{ck?.to_call ?? '–'}</div>
-          <p>{ck?.to_call ? <>La plus ancienne attend depuis <b>{wait}</b>. Pas le temps ? Confiez les appels à un livreur en un clic.</> : 'Bravo ! Les nouvelles commandes apparaîtront ici avec un « Tching ».'}</p>
-          <div className="cp-urg-a">{ck?.first_call && <a className="cp-go" href={telHref(ck.first_call.phone)}>📞 Appeler {ck.first_call.name.split(' ')[0]} · {fmtPhone(ck.first_call.phone)}</a>}
-            <button type="button" className="cp-go2" onClick={() => onGo('orders')}>📲 Confier au livreur →</button></div>
+          <p>{ck?.to_call ? <>La plus ancienne attend depuis <b>{wait}</b>. Confiez-les à un livreur si vous êtes pris.</> : 'Bravo ! Les nouvelles commandes apparaîtront ici avec un « Tching ».'}</p>
+          <div className="cp-urg-a">{ck?.first_call && <a className="cp-go" href={telHref(ck.first_call.phone)}>{I.phone} Appeler {ck.first_call.name.split(' ')[0]} · {fmtPhone(ck.first_call.phone)}</a>}
+            <button type="button" className="cp-go2" onClick={() => onGo('orders')}>{I.smartphone} Confier au livreur →</button></div>
         </div>
         <div className="cp-mini">
           {[['Commandes reçues', d.orders, '', <Delta key="a" cur={d.orders} old={pv?.orders} />, null, 'orders'],
@@ -172,11 +176,11 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
         <div className="cp-tile cp-fun"><h2>Parcours des commandes<small>{label[1]}</small></h2>
           <div className="cp-steps">{[['1', 'Reçues', d.orders, 100], ['2', 'Confirmées', d.confirmed, pc(d.confirmed, d.orders)], ['3', 'Livrées', d.delivered, pc(d.delivered, d.orders)]].map(([n, l, v, p]: any) => (
             <div key={n} className="cp-st"><span className="dot">{n}</span><div><div className="t">{l}</div><div className="tr"><i style={{ width: p + '%' }} /></div></div><b>{v}<small>{p} %</small></b></div>))}</div>
-          <div className="cp-lose"><span>✖ {d.refused} refusée{d.refused > 1 ? 's' : ''}</span><span>↩ {d.cancelled} annulée{d.cancelled > 1 ? 's' : ''}</span><span>🛵 {d.in_progress} en cours</span><span>📞 {d.pending} à appeler</span></div></div>
+          <div className="cp-lose"><span>{I.circleX} {d.refused} refusée{d.refused > 1 ? 's' : ''}</span><span>↩ {d.cancelled} annulée{d.cancelled > 1 ? 's' : ''}</span><span>{I.bike} {d.in_progress} en cours</span><span>{I.phone} {d.pending} à appeler</span></div></div>
 
         <div className="cp-tile cp-top"><h2>Ce qui rapporte le plus<button type="button" className="cp-link" onClick={() => onGo('stats')}>Détails →</button></h2>
           {prods.length ? prods.map((p: any, i: number) => (
-            <div key={p.id} className="cp-pr"><span className="rk">0{i + 1}</span><div><b>{p.name}</b><small>{p.orders} commande{p.orders > 1 ? 's' : ''} · {p.delivered} livrée{p.delivered > 1 ? 's' : ''} · {num(p.revenue)} F</small></div>
+            <div key={p.id} className="cp-pr"><span className="rk">{i + 1}</span><div><b>{p.name}</b><small>{p.orders} commande{p.orders > 1 ? 's' : ''} · {p.delivered} livrée{p.delivered > 1 ? 's' : ''} · {num(p.revenue)} F</small></div>
               <div className="p"><b className={p.profit < 0 ? 'neg' : ''}>{num(p.profit)} F</b><small>{p.ads ? num(p.ads) + ' F de pub' : 'bénéfice'}</small></div></div>))
             : <p className="cp-empty">Aucune vente sur cette période.</p>}</div>
 
@@ -201,6 +205,8 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
               <div>{s[1]} · n° {e.number}<small>{e.name?.split(' ')[0]} · {e.product}{e.place ? ' · ' + e.place : ''} · {num(e.total)} F</small></div><time>{ago(e.at)}</time></div>); })
             : <p className="cp-empty">Les commandes apparaîtront ici en temps réel.</p>}</div>
       </div>
+      <ReviewQueue shop={shop} toast={toast} />
+      <WeeklyAdvice goal={goal} net={mo ? profit(mo) : null} shop={shop} onGo={onGo} toast={toast} />
     </div>
   );
 }

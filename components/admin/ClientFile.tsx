@@ -395,7 +395,7 @@ function ContactsSheet({ shop, toast, onClose, onScript }: any) {
       <p className="muted" style={{ marginTop: 0 }}>Chaque client est enregistré une seule fois, sous la forme <b>{prefix} 23 · Cissé · Lampe · Badialan</b> (n° de commande, nom, produit, quartier). Tapez « {prefix} » dans vos contacts pour tous les retrouver, puis appelez d’un geste.</p>
       <div className="cf-opt">
         <b>1. Automatique, conseillé</b>
-        <span>Avec votre compte Google : les nouveaux clients arrivent tout seuls dans Google Contacts toutes les heures, sur tous les téléphones connectés à ce compte. Cela se règle dans le script Google Sheets (étape « Contacts Google »).</span>
+        <span>Les nouveaux clients arrivent dans Google Contacts toutes les heures.</span>
         <button type="button" className="btn primary" onClick={onScript}>Voir le script et les étapes</button>
       </div>
       <div className="cf-opt">
@@ -416,7 +416,7 @@ function GoogleSheets({ shop, toast, onClose }: any) {
   const f = (p: string) => '=IMPORTDATA("' + base + '/api/export?t=' + tok + '&p=' + p + '")';
   return (
     <Sheet title="Google Sheets en direct" onClose={onClose}>
-      <p className="muted" style={{ marginTop: 0 }}>Votre fichier clients dans Google Sheets, mis à jour tout seul. Il s’ouvre aussi dans l’appli Excel ou Google Sheets du téléphone.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Votre fichier clients dans Google Sheets, mis à jour tout seul.</p>
       <div className="chips2" style={{ margin: '10px 0' }}><button type="button" className={'btn sm' + (tab === 'pro' ? ' primary' : '')} onClick={() => setTab('pro')}>Version pro (couleurs, toutes les 5 min)</button><button type="button" className={'btn sm' + (tab === 'simple' ? ' primary' : '')} onClick={() => setTab('simple')}>Version simple (formule)</button></div>
       {!tok ? <p className="muted">Préparation du lien…</p> : tab === 'pro' ? <>
         <ol className="cf-steps"><li>Ouvrez <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a> (nouvelle feuille Google).</li><li>Menu <b>Extensions → Apps Script</b>, effacez tout, collez le code ci-dessous, puis <b>Enregistrer</b>.</li><li>En haut, choisissez <b>installer</b> puis <b>Exécuter</b>, et acceptez les autorisations Google (une seule fois).</li><li>C’est fait : 5 onglets (Aujourd’hui, Cette semaine, Ce mois-ci, Mois dernier, Cette année) en couleurs, mis à jour toutes les 5 minutes. Menu <b>Zelvo → Actualiser</b> pour forcer.</li><li><b>Contacts Google (facultatif)</b> : à gauche, <b>Services +</b> → <b>People API</b> → Ajouter. Puis choisissez <b>installerContacts</b> et Exécuter. Vos clients arrivent dans vos contacts Google toutes les heures.</li></ol>

@@ -34,9 +34,33 @@ export const SOUNDS: Record<string, { label: string; len: number; play: (c: Audi
   djembe: { label: 'Djembé', len: 1.4, play: (c, t, o) => { drum(c, t, 220, 90, 0.35, 0.9, o); drum(c, t + 0.16, 330, 170, 0.18, 0.6, o); drum(c, t + 0.27, 330, 170, 0.18, 0.6, o); drum(c, t + 0.42, 220, 90, 0.4, 0.9, o); bell(c, t + 0.62, 1568, 0.8, 0.2, o); } },
   kora: { label: 'Kora', len: 1.1, play: (c, t, o) => [523.25, 659.25, 784, 1046.5, 1318.5].forEach((f, i) => { tone(c, t + i * 0.09, f, 0.7, 'triangle', 0.24, o); tone(c, t + i * 0.09, f * 2, 0.35, 'sine', 0.07, o); }) },
 };
+// Le son est un peu poussé puis limité : net et bien audible, sans agresser.
+function loud(c: BaseAudioContext) {
+  const g = c.createGain(); g.gain.value = 1.6; const k = c.createDynamicsCompressor(); k.threshold.value = -16; k.knee.value = 4; k.ratio.value = 16; k.attack.value = 0.002; k.release.value = 0.12;
+  const m = c.createGain(); m.gain.value = 0.9;
+  const w = c.createWaveShaper(); w.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(((i - 512) / 512) * 1.6) / Math.tanh(1.6)); w.oversample = '4x';
+  const v = c.createGain(); g.connect(k); k.connect(m); m.connect(w); w.connect(v); v.connect(c.destination); return { in: g, out: v };
+}
+// Le navigateur interdit le son avant un premier toucher : on le débloque dès que possible.
+// iPhone : « playback » permet de sonner même avec le bouton latéral sur silencieux, app ouverte.
+let armed = false;
+export function armSound() {
+  if (armed || typeof window === 'undefined') return; armed = true;
+  try { const a = (navigator as any).audioSession; if (a) a.type = 'playback'; } catch { /* facultatif */ }
+  const un = () => { ctx(); }; ['pointerdown', 'keydown', 'touchend'].forEach((e) => window.addEventListener(e, un, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (AC && document.visibilityState === 'visible') ctx(); });
+}
+let alarm: { stop: () => void } | null = null;
+export function stopAlarm() { alarm?.stop(); alarm = null; }
+export function startAlarm(key: string, times = 2) {
+  stopAlarm(); const c = ctx(); const s = SOUNDS[key] || SOUNDS.tching; if (!c) return;
+  const l = loud(c); let left = times; let live = true;
+  const once = () => { if (!live) return; if (left-- <= 0) { live = false; return; } s.play(c, c.currentTime + 0.03, l.in); setTimeout(once, (s.len + 0.45) * 1000); };
+  once(); alarm = { stop: () => { live = false; try { l.out.gain.setTargetAtTime(0, c.currentTime, 0.03); setTimeout(() => l.out.disconnect(), 300); } catch { /* déjà arrêté */ } } };
+}
 export function playSound(key: string, times = 1) {
   const c = ctx(); const s = SOUNDS[key]; if (!c || !s) return;
-  const out = c.createGain(); out.gain.value = 0.9; out.connect(c.destination);
+  const out = loud(c).in;
   const t = c.currentTime + 0.03;
   for (let i = 0; i < times; i++) s.play(c, t + i * (s.len + 0.25), out);
 }

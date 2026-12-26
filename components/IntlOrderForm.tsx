@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/min';
@@ -11,7 +12,7 @@ import { km, tier } from '@/lib/places';
 
 // Commande depuis un autre pays d'Afrique : prix et monnaie du pays, numéro au format du pays,
 // livraison gratuite ou au kilomètre en ville, transfert vers les régions (détails donnés à l'appel).
-const SLOTS: [string, string][] = [['matin', '🌅 Matin'], ['apres_midi', '☀️ Midi'], ['soir', '🌙 Soir'], ['indifferent', '👍 Libre']];
+const SLOTS: [string, string][] = [['matin', I.sunrise + ' Matin'], ['apres_midi', I.sun + ' Midi'], ['soir', I.moon + ' Soir'], ['indifferent', I.thumbsUp + ' Libre']];
 
 export default function IntlOrderForm({ product, store }: { product: any; store: any }) {
   const { slug: SLUG, base: B } = useShop();
@@ -95,7 +96,7 @@ export default function IntlOrderForm({ product, store }: { product: any; store:
           <li><i>3</i><span><b>Vous payez à la réception</b><em>Après avoir vu le colis.</em></span></li>
         </ol>
         <div className="ty-pay">
-          <b>💳 Paiement par dépôt (Mobile Money)</b>
+          <b>{I.creditCard} Paiement par dépôt (Mobile Money)</b>
           <span>Vous préférez payer avant ? Contactez d’abord {callNum ? <b className="mono">{showPhone(callNum)}</b> : 'notre conseiller'} : il vous indique le numéro de dépôt.</span>
           {pays.length > 0 && <ul>{pays.map((p, i) => <li key={i}>{p.op || 'Mobile Money'} : <b className="mono">{showPhone(p.number)}</b>{p.name ? ' (' + p.name + ')' : ''}</li>)}</ul>}
           <small>N’envoyez jamais d’argent à un autre numéro que ceux-ci.</small>
@@ -118,8 +119,8 @@ export default function IntlOrderForm({ product, store }: { product: any; store:
 
       {step === 0 && <section className="ck-step">
         <h3>Combien en voulez-vous ?</h3>
-        <p className="ck-sub">{c.flag} Livraison en {c.name}. 💵 Rien à payer maintenant : vous payez à la réception.</p>
-        <div className="ck-qty"><div><b>🔢 Quantité</b><small>{money(product.price, cur)} la pièce</small></div>
+        <p className="ck-sub">{c.flag} Livraison en {c.name}. {I.banknote} Rien à payer maintenant : vous payez à la réception.</p>
+        <div className="ck-qty"><div><b>{I.hash} Quantité</b><small>{money(product.price, cur)} la pièce</small></div>
           <div className="stp"><button type="button" aria-label="Moins" disabled={qty <= 1} onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
             <input inputMode="numeric" aria-label="Quantité" value={String(qty)} onChange={(e) => { const v = parseInt(e.target.value.replace(/\D/g, ''), 10); if (v >= 1) setQty(Math.min(v, Math.max(1, product.stock))); }} />
             <button type="button" aria-label="Plus" disabled={qty >= product.stock} onClick={() => setQty(Math.min(product.stock, qty + 1))}>+</button></div></div>
@@ -129,33 +130,33 @@ export default function IntlOrderForm({ product, store }: { product: any; store:
 
       {step === 1 && <section className="ck-step">
         <h3>Où livrer votre colis ?</h3>
-        <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-name">👤 Nom et prénom</label>
-          <div className={'ck-box' + (errs.name ? ' bad' : name.trim().length >= 3 ? ' ok' : '')}><span className="ic">👤</span><input id="ik-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Votre nom complet" /></div>
+        <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-name">{I.user} Nom et prénom</label>
+          <div className={'ck-box' + (errs.name ? ' bad' : name.trim().length >= 3 ? ' ok' : '')}><span className="ic">{I.user}</span><input id="ik-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Votre nom complet" /></div>
           {errs.name && <p className="err">{errs.name}</p>}</div>
-        <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-phone">📞 Téléphone ({c.name})</label>
+        <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-phone">{I.phone} Téléphone ({c.name})</label>
           <div className={'ck-box' + (errs.phone ? ' bad' : parsed ? ' ok' : '')}><span className="ic">{c.flag}</span><span className="pre">+{c.dial}</span>
             <input id="ik-phone" type="tel" inputMode="tel" autoComplete="tel-national" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={c.min === c.max ? c.min + ' chiffres' : c.min + ' à ' + c.max + ' chiffres'} /></div>
           {errs.phone && <p className="err">{errs.phone}</p>}
           {errs.phone && wa && <div className="help"><span><strong>Un souci avec votre numéro ?</strong> Écrivez-nous sur WhatsApp : nous commandons avec vous.</span><a className="btn sm wa" href={wa} target="_blank" rel="noopener">WhatsApp</a></div>}</div>
         {zIn && zOut && <div className="ck-mode" role="tablist">
-          <button type="button" className={where === 'in' ? 'on' : ''} onClick={() => setWhere('in')}>📍 {mk.city} et environs<small>Livreur à domicile</small></button>
-          <button type="button" className={where === 'out' ? 'on' : ''} onClick={() => setWhere('out')}>🚌 Autre ville<small>Envoi du colis</small></button></div>}
-        {where === 'out' && <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-town">🏙️ Votre ville</label>
-          <div className={'ck-box' + (errs.town ? ' bad' : town.trim().length >= 2 ? ' ok' : '')}><span className="ic">🏙️</span><input id="ik-town" list="ik-towns" value={town} onChange={(e) => setTown(e.target.value)} placeholder={others[0] ? 'Ex. ' + others[0] : 'Votre ville'} /></div>
+          <button type="button" className={where === 'in' ? 'on' : ''} onClick={() => setWhere('in')}>{I.mapPin} {mk.city} et environs<small>Livreur à domicile</small></button>
+          <button type="button" className={where === 'out' ? 'on' : ''} onClick={() => setWhere('out')}>{I.bus} Autre ville<small>Envoi du colis</small></button></div>}
+        {where === 'out' && <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-town">{I.building} Votre ville</label>
+          <div className={'ck-box' + (errs.town ? ' bad' : town.trim().length >= 2 ? ' ok' : '')}><span className="ic">{I.building}</span><input id="ik-town" list="ik-towns" value={town} onChange={(e) => setTown(e.target.value)} placeholder={others[0] ? 'Ex. ' + others[0] : 'Votre ville'} /></div>
           <datalist id="ik-towns">{others.map((x) => <option key={x} value={x} />)}</datalist>
           {errs.town && <p className="err">{errs.town}</p>}</div>}
-        <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-spot">🏘️ Quartier et repère</label>
-          <div className={'ck-box' + (errs.spot ? ' bad' : spot.trim().length >= 6 ? ' ok' : '')}><span className="ic">📍</span><input id="ik-spot" value={spot} onChange={(e) => setSpot(e.target.value)} placeholder="Ex. Liberté 6, près de la pharmacie" /></div>
+        <div className="ck-fld"><label className="ck-lbl" htmlFor="ik-spot">{I.house} Quartier et repère</label>
+          <div className={'ck-box' + (errs.spot ? ' bad' : spot.trim().length >= 6 ? ' ok' : '')}><span className="ic">{I.mapPin}</span><input id="ik-spot" value={spot} onChange={(e) => setSpot(e.target.value)} placeholder="Ex. Liberté 6, près de la pharmacie" /></div>
           {errs.spot && <p className="err">{errs.spot}</p>}</div>
         {where === 'in' && (kmOn ? <div className={'ck-loc ' + gpsSt}>
             {gpsSt === 'ok' ? <span className="ck-loc-t"><b>Position partagée · ≈ {dist!.toFixed(1).replace('.', ',')} km</b><small>Livraison : {money(fee || 0, cur)}</small></span>
               : <button type="button" className="ck-loc-btn" onClick={askGps} disabled={gpsSt === 'wait'}><span className="ck-loc-t"><b>{gpsSt === 'wait' ? 'Recherche de votre position…' : 'Partager ma position'}</b><small>Prix de livraison exact selon la distance ({tiers.length ? money(tiers[0][1], cur) + ' à ' + money(tiers[tiers.length - 1][1], cur) : 'au kilomètre'})</small></span></button>}
             {gpsSt === 'no' && <p className="ck-loc-help">Position refusée : pas grave, le prix de la livraison vous sera donné lors de l’appel.</p>}
-          </div> : <div className="ck-busnote" role="note"><b>🎁 Livraison gratuite</b><span>Le livreur vous apporte le colis à {mk.city}, sans frais de livraison.</span></div>)}
-        {where === 'out' && <div className="ck-busnote" role="note"><b>📦 Transfert du colis</b><span>La compagnie et le montant du transfert vous seront communiqués lors de l’appel avec la boutique.</span>
-          {companies.length > 0 && <div className="ik-chips" aria-label="Compagnies possibles"><small>Compagnies possibles :</small>{companies.map((x) => <i key={x}>🚌 {x.replace(/\s*\(.*\)$/, '')}</i>)}</div>}</div>}
-        <div className="ik-pay"><b>💵 Paiement</b><span>Espèces à la réception{payWays.length ? ', ou ' + payWays.join(', ') + ' après l’appel' : ''}.</span></div>
-        <div className="ck-fld"><span className="ck-lbl">🕐 Quand pouvons-nous vous appeler ?</span>
+          </div> : <div className="ck-busnote" role="note"><b>{I.gift} Livraison gratuite</b><span>Le livreur vous apporte le colis à {mk.city}, sans frais de livraison.</span></div>)}
+        {where === 'out' && <div className="ck-busnote" role="note"><b>{I.package} Transfert du colis</b><span>La compagnie et le montant du transfert vous seront communiqués lors de l’appel avec la boutique.</span>
+          {companies.length > 0 && <div className="ik-chips" aria-label="Compagnies possibles"><small>Compagnies possibles :</small>{companies.map((x) => <i key={x}>{I.bus} {x.replace(/\s*\(.*\)$/, '')}</i>)}</div>}</div>}
+        <div className="ik-pay"><b>{I.banknote} Paiement</b><span>Espèces à la réception{payWays.length ? ', ou ' + payWays.join(', ') + ' après l’appel' : ''}.</span></div>
+        <div className="ck-fld"><span className="ck-lbl">{I.clock} Quand pouvons-nous vous appeler ?</span>
           <div className="ck-slots">{SLOTS.map(([k, l]) => <button key={k} type="button" aria-pressed={slot === k} className={'c2' + (slot === k ? ' on' : '')} onClick={() => setSlot(k)}>{l}</button>)}</div></div>
       </section>}
 
@@ -163,13 +164,13 @@ export default function IntlOrderForm({ product, store }: { product: any; store:
         <h3>Vérifiez et confirmez</h3>
         <div className="ck-recap">
           <div className="ln"><span>{qty} × {product.name}{product.options?.length > 1 ? ' (' + opt + ')' : ''}</span><b>{money(items, cur)}</b></div>
-          <div className="ln"><span>Livraison · {where === 'in' ? mk.city : town}</span><b>{where === 'out' ? 'Transfert : donné à l’appel' : kmOn ? (fee != null ? money(fee, cur) : 'Donnée à l’appel') : 'Gratuite 🎁'}</b></div>
-          <div className="who"><span>👤 {name} · 📞 {parsed ? parsed.formatInternational() : '—'}</span><span>📍 {spot}</span>
-            <button type="button" className="link" onClick={() => go(1)}>✏️ Modifier</button></div>
+          <div className="ln"><span>Livraison · {where === 'in' ? mk.city : town}</span><b>{where === 'out' ? 'Transfert : donné à l’appel' : kmOn ? (fee != null ? money(fee, cur) : 'Donnée à l’appel') : ('Gratuite ' + I.gift)}</b></div>
+          <div className="who"><span>{I.user} {name} · {I.phone} {parsed ? parsed.formatInternational() : '—'}</span><span>{I.mapPin} {spot}</span>
+            <button type="button" className="link" onClick={() => go(1)}>{I.pencil} Modifier</button></div>
           <div className="tot"><span>{where === 'out' ? 'Total produits, + transfert à payer à l’arrivée' : 'Total à payer à la livraison'}</span><b>{money(total, cur)}</b></div>
         </div>
-        <div className="ck-warn" role="note"><b>⚠️ Commande sérieuse uniquement</b>Répondez à notre appel et ayez le montant prêt.</div>
-        <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} /><span>✅ J’ai compris. Je suis disponible pour recevoir mon colis et payer à la réception.</span></label>
+        <div className="ck-warn" role="note"><b>{I.triangleAlert} Commande sérieuse uniquement</b>Répondez à notre appel et ayez le montant prêt.</div>
+        <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} /><span>{I.circleCheck} J’ai compris. Je suis disponible pour recevoir mon colis et payer à la réception.</span></label>
         {errs.ready && <p className="err">{errs.ready}</p>}
         {serverErr && <p className="err" role="alert">{serverErr}</p>}
         <p className="legal">En validant, vous acceptez les <Link href={B + '/conditions'}>conditions de vente</Link> et la <Link href={B + '/confidentialite'}>politique de confidentialité</Link>.</p>

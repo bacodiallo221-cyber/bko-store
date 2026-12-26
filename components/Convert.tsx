@@ -1,5 +1,6 @@
 'use client';
 // Leviers de conversion HONNÊTES pour la page de vente : uniquement des informations vraies.
+import { I } from '@/lib/icons';
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { fmt } from '@/lib/format';
@@ -18,7 +19,7 @@ export function SocialProof({ productId }: { productId: string }) {
   const week = Number(s.week) || 0; const recent = s.last_at && Date.now() - new Date(s.last_at).getTime() < 48 * 3600e3;
   if (week < 3 && !recent) return null;
   return <div className="cv-social" role="status">
-    {week >= 3 && <span><i className="cv-fire" aria-hidden="true">🔥</i><b>{week} commandes</b> cette semaine</span>}
+    {week >= 3 && <span><i className="cv-fire" aria-hidden="true">{I.flame}</i><b>{week} commandes</b> cette semaine</span>}
     {recent && <span><i className="cv-dot" aria-hidden="true" />Dernière commande {ago(s.last_at)}{s.last_city ? ' · ' + s.last_city : ''}</span>}
   </div>;
 }
@@ -40,8 +41,8 @@ export function DeliveryEta({ promise, city, cutoff }: { promise?: string | null
   const when = days === 0 ? 'aujourd’hui' : days === 1 ? 'demain' : full;
   const hh = String(Math.floor(left / 3600)).padStart(2, '0'), mm = String(Math.floor((left % 3600) / 60)).padStart(2, '0'), ss = String(left % 60).padStart(2, '0');
   return <div className={'cv-eta' + (left ? ' cut' : '')}>
-    {left > 0 && left < 12 * 3600 ? <><span aria-hidden="true">⏰</span> Commandez dans <b className="cv-t">{hh}:{mm}:{ss}</b> pour être livré <b>{when}</b>{city ? ' à ' + city : ''}</>
-      : <><span aria-hidden="true">🚚</span> Commandez maintenant, livré <b>{days <= 1 ? when + ' (' + full + ')' : full}</b>{city ? ' à ' + city : ''}</>}
+    {left > 0 && left < 12 * 3600 ? <><span aria-hidden="true">{I.alarmClock}</span> Commandez dans <b className="cv-t">{hh}:{mm}:{ss}</b> pour être livré <b>{when}</b>{city ? ' à ' + city : ''}</>
+      : <><span aria-hidden="true">{I.truck}</span> Commandez maintenant, livré <b>{days <= 1 ? when + ' (' + full + ')' : full}</b>{city ? ' à ' + city : ''}</>}
   </div>;
 }
 
@@ -63,7 +64,7 @@ export function ExitNudge({ price, offer }: { price: string; offer?: number }) {
   if (!open) return null;
   return <div className="cv-nudge" role="dialog" aria-modal="true" aria-label="Votre commande n’est pas terminée" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
     <div className="cv-nudge-box">
-      {offer ? <><div className="cv-gift" aria-hidden="true">🎁</div><b>Attendez ! −{offer.toLocaleString('fr-FR')} F pour vous</b>
+      {offer ? <><div className="cv-gift" aria-hidden="true">{I.gift}</div><b>Attendez ! −{offer.toLocaleString('fr-FR')} F pour vous</b>
         <p>Finissez votre commande maintenant : on retire <b>{offer.toLocaleString('fr-FR')} F</b> de votre total. Vous payez toujours à la livraison, après avoir vu votre colis.</p>
         <a href="#commander" className="lp-cta-big" onClick={() => { try { sessionStorage.setItem('zv-exit', '1'); } catch {} setOpen(false); }}>Profiter de l’offre</a></>
       : <><b>Votre commande n’est pas terminée</b>
@@ -88,7 +89,7 @@ export function LiveToasts({ slug }: { slug: string }) {
   if (i < 0 || !list[i]) return null;
   const x = list[i];
   return <div className="cv-toast" role="status" aria-live="polite" key={i}>
-    <span className="cv-toast-ic" aria-hidden="true">🛍️</span>
+    <span className="cv-toast-ic" aria-hidden="true">{I.shoppingBag}</span>
     <div><b>{x.first_name}{x.city ? ' à ' + x.city : ''} a commandé</b><span>{x.product ? x.product + ' · ' : ''}{ago(x.at)}</span></div>
   </div>;
 }
@@ -144,7 +145,7 @@ export function WaFloat({ phone, product }: { phone: string; product: string }) 
   }, []);
   const d = String(phone || '').replace(/\D/g, ''); if (!d || !on || busy) return null;
   const href = 'https://wa.me/' + (d.length === 8 ? '223' + d : d) + '?text=' + encodeURIComponent('Bonjour, j’ai une question sur « ' + product + ' ».');
-  return <>{bub && <a className="cv-wa-b" href={href} target="_blank" rel="noopener">Une question sur ce produit ? 👋</a>}
+  return <>{bub && <a className="cv-wa-b" href={href} target="_blank" rel="noopener">Une question sur ce produit ?</a>}
     <a className="cv-wa" href={href} target="_blank" rel="noopener" aria-label="Poser une question sur WhatsApp"><svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.5 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-3.9-4.7-4.1-.1-.2-1.1-1.5-1.1-2.8s.7-2 .9-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .6l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.7-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg></a></>;
 }
 

@@ -1,4 +1,5 @@
 'use client';
+import { I as Ic } from '@/lib/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num, errText } from '@/lib/format';
@@ -74,18 +75,18 @@ export default function Studio({ shop, toast }: { shop: any; toast: (m: string) 
     if (keys?.gemini) tasks.push(['fiche', () => genFiche()], ['video', genVideo], ['ai1', () => genAI('promo')], ['ai2', () => genAI('lifestyle')]);
     tasks.push(['media', genMedia]);
     await Promise.all(tasks.map(async ([k, f]) => { step(k, 'go'); try { const r = await f(); step(k, r === false ? 'ko' : 'ok'); } catch (e: any) { step(k, 'ko'); toast(e.message); } }));
-    toast('Tout est prêt ✨');
+    toast(('Tout est prêt ' + Ic.sparkles));
   }
 
   const Steps = () => Object.keys(run).length ? <div className="st-steps">{[['tpl', '6 affiches modèles'], ['ai1', 'Affiche IA promo'], ['ai2', 'Affiche IA lifestyle'], ['fiche', 'Fiche produit'], ['video', 'Idée de vidéo'], ['media', 'Photos et vidéos']].filter(([k]) => run[k]).map(([k, l]) => <span key={k} className={run[k]}>{run[k] === 'ok' ? '✓' : run[k] === 'ko' ? '✕' : ''} {l}</span>)}</div> : null;
 
   return (
     <div className="st">
-      <div className="st-top"><p className="muted" style={{ margin: 0 }}>Une photo du produit, et le Studio prépare vos affiches, votre fiche produit, vos photos, vos vidéos et votre idée de pub.</p>
-        <div className="st-keys"><span className={keys?.gemini ? 'on' : ''}>{keys?.gemini ? '✓' : '○'} IA {keys?.or ? '(OpenRouter)' : ''}</span><span className={keys?.pexels ? 'on' : ''}>{keys?.pexels ? '✓' : '○'} Google</span><button type="button" className="btn sm" onClick={() => setKeySheet(true)}>🔑 Clés</button></div></div>
+      <div className="st-top"><p className="muted" style={{ margin: 0 }}>Une photo suffit : affiches, fiche, vidéos et idées de pub.</p>
+        <div className="st-keys"><span className={keys?.gemini ? 'on' : ''}>{keys?.gemini ? '✓' : '○'} IA {keys?.or ? '(OpenRouter)' : ''}</span><span className={keys?.pexels ? 'on' : ''}>{keys?.pexels ? '✓' : '○'} Google</span><button type="button" className="btn sm" onClick={() => setKeySheet(true)}>{Ic.keyRound} Clés</button></div></div>
 
       <section className="st-prod">
-        <label className="st-photo">{p.image ? <img src={p.image} alt="" /> : <span>📷<b>Ajouter la photo</b><small>Même prise au téléphone</small></span>}<input type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0])} hidden /></label>
+        <label className="st-photo">{p.image ? <img src={p.image} alt="" /> : <span>{Ic.camera}<b>Ajouter la photo</b><small>Même prise au téléphone</small></span>}<input type="file" accept="image/*" onChange={(e) => onFile(e.target.files?.[0])} hidden /></label>
         <div className="st-fields">
           <label className="full"><span>Produit de la boutique</span><select value={p.id || ''} onChange={(e) => pick(e.target.value)}><option value="">— Nouveau produit (photo ci-contre) —</option>{list.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
           <label className="full"><span>Nom du produit</span><input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Ex. Montre connectée Pro" maxLength={80} /></label>
@@ -94,12 +95,12 @@ export default function Studio({ shop, toast }: { shop: any; toast: (m: string) 
           <label><span>Promo</span><input value={p.badge} onChange={(e) => setP({ ...p, badge: e.target.value.slice(0, 12) })} placeholder="−44 %" /></label>
           <label className="full"><span>Points forts (aide l’IA)</span><input value={p.notes} onChange={(e) => setP({ ...p, notes: e.target.value })} placeholder="Ex. étanche, 7 jours de batterie, WhatsApp au poignet" maxLength={300} /></label>
         </div>
-        <div className="st-go"><button type="button" className="st-magic" onClick={all} disabled={!p.image || !p.name}>✨ Tout générer en un clic</button>
+        <div className="st-go"><button type="button" className="st-magic" onClick={all} disabled={!p.image || !p.name}>{Ic.sparkles} Tout générer en un clic</button>
           {(!p.image || !p.name) && <small className="st-need">Pour commencer : {!p.image && !p.name ? 'choisissez un produit de la boutique, ou ajoutez une photo et un nom' : !p.image ? 'ajoutez une photo du produit' : 'écrivez le nom du produit'}.</small>}
           <small className="muted">{keys?.gemini ? 'Affiches, fiche, idée de vidéo, photos et vidéos : environ 1 minute.' : 'Sans clé IA : affiches modèles et recherches. Ajoutez la clé IA OpenRouter (bouton « Clés ») pour tout le reste.'}</small><Steps /></div>
       </section>
 
-      <nav className="st-tabs" role="tablist">{[['aff', '🖼 Affiches'], ['fiche', '📝 Fiche produit'], ['media', '🔎 Photos et vidéos'], ['video', '🎬 Idée de vidéo']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tool === k} className={tool === k ? 'on' : ''} onClick={() => setTool(k as any)}>{l}</button>)}</nav>
+      <nav className="st-tabs" role="tablist">{[['aff', Ic.image + ' Affiches'], ['fiche', Ic.fileText + ' Fiche produit'], ['media', Ic.search + ' Photos et vidéos'], ['video', Ic.clapperboard + ' Idée de vidéo']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tool === k} className={tool === k ? 'on' : ''} onClick={() => setTool(k as any)}>{l}</button>)}</nav>
 
       {tool === 'aff' && <Posters p={p} shop={shop} ai={ai} aiBusy={aiBusy} aiRatio={aiRatio} setAiRatio={setAiRatio} genAI={genAI} hasKey={!!keys?.gemini} toast={toast} useAsPhoto={(img: string) => { setP((x) => ({ ...x, image: img })); toast('Image utilisée comme photo des modèles'); }}
         addToProduct={async (img: string) => { if (!p.id) return toast('Choisissez d’abord un produit de la boutique.'); try { const f = await dataUrlToFile(img, 'studio.png'); const url = await uploadFile(sb(), shop.id, f, 'products'); const imgs = [...(p.images || []), url]; const { error } = await sb().from('products').update({ images: imgs }).eq('id', p.id); if (error) throw error; setP((x) => ({ ...x, images: imgs })); toast('Ajoutée aux photos du produit'); } catch (e: any) { toast(errText(e)); } }} />}
@@ -138,18 +139,18 @@ function Posters({ p, shop, ai, aiBusy, aiRatio, setAiRatio, genAI, hasKey, toas
           <label><span>Points forts (story, un par ligne)</span><textarea rows={3} value={t.points} onChange={(e) => setT({ ...t, points: e.target.value })} /></label>
           <label><span>Couleur</span><div className="st-col">{[shop.accent || '#169B45', '#0C0C0E', '#C93A0E', '#1D63C9', '#6B3FC4', '#D98E04'].map((c) => <button key={c} type="button" aria-label={c} className={t.accent === c ? 'on' : ''} style={{ background: c }} onClick={() => setT({ ...t, accent: c })} />)}<input type="color" value={t.accent} onChange={(e) => setT({ ...t, accent: e.target.value })} /></div></label>
         </div>
-        <div className={'st-grid f' + fmt.replace(':', '')}>{TEMPLATES.map(([k, l]) => <figure key={k}><canvas ref={(el) => { refs.current[k] = el; }} onClick={() => setBig(k)} /><figcaption><span>{l}</span><button type="button" className="btn sm primary" onClick={() => dl(k)}>⬇ PNG HD</button></figcaption></figure>)}</div>
+        <div className={'st-grid f' + fmt.replace(':', '')}>{TEMPLATES.map(([k, l]) => <figure key={k}><canvas ref={(el) => { refs.current[k] = el; }} onClick={() => setBig(k)} /><figcaption><span>{l}</span><button type="button" className="btn sm primary" onClick={() => dl(k)}>{Ic.download} PNG HD</button></figcaption></figure>)}</div>
       </div> : <div>
         {!hasKey && <p className="info-line t-warn">Ajoutez votre clé IA OpenRouter (bouton « Clés ») pour créer des affiches avec l’IA.</p>}
-        <div className="st-styles">{AI_STYLES.map(([k, l, r]) => <button key={k} type="button" disabled={!!aiBusy || !hasKey} onClick={() => genAI(k, k === 'story' ? '9:16' : k === 'packshot' ? '1:1' : aiRatio)}>{aiBusy === k ? <i className="spin" /> : '✨'} {l}</button>)}</div>
+        <div className="st-styles">{AI_STYLES.map(([k, l, r]) => <button key={k} type="button" disabled={!!aiBusy || !hasKey} onClick={() => genAI(k, k === 'story' ? '9:16' : k === 'packshot' ? '1:1' : aiRatio)}>{aiBusy === k ? <i className="spin" /> : Ic.sparkles} {l}</button>)}</div>
         <div className="st-ratio">Format : {['1:1', '4:5', '16:9'].map((r) => <button key={r} type="button" className={aiRatio === r ? 'on' : ''} onClick={() => setAiRatio(r)}>{r}</button>)} <small className="muted">(la story est toujours en 9:16)</small></div>
         {aiBusy && <p className="muted">L’IA travaille… 10 à 30 secondes.</p>}
         <div className="st-ai">{ai.map((x: any, i: number) => <figure key={i}><img src={x.image} alt={'Affiche IA ' + x.style} onClick={() => setAiBig(x.image)} />
-          <figcaption><button type="button" className="btn sm primary" onClick={() => save(x.image, (p.name || 'affiche') + '-ia-' + x.style + '.png')}>⬇ Télécharger</button><button type="button" className="btn sm" onClick={() => useAsPhoto(x.image)}>Utiliser dans les modèles</button><button type="button" className="btn sm" onClick={() => addToProduct(x.image)}>+ Photos du produit</button></figcaption></figure>)}</div>
-        <p className="muted" style={{ fontSize: 12.5 }}>Conseil : « Mise en scène sans texte » donne une belle photo, puis « Utiliser dans les modèles » pour y mettre votre prix sans faute d’orthographe.</p>
+          <figcaption><button type="button" className="btn sm primary" onClick={() => save(x.image, (p.name || 'affiche') + '-ia-' + x.style + '.png')}>{Ic.download} Télécharger</button><button type="button" className="btn sm" onClick={() => useAsPhoto(x.image)}>Utiliser dans les modèles</button><button type="button" className="btn sm" onClick={() => addToProduct(x.image)}>+ Photos du produit</button></figcaption></figure>)}</div>
+        <p className="muted" style={{ fontSize: 12.5 }}>Conseil : créez la photo sans texte, puis ajoutez le prix avec un modèle.</p>
       </div>}
-      {aiBig && <Sheet title="Affiche IA" onClose={() => setAiBig(null)}><img className="st-big" src={aiBig} alt="" /><button type="button" className="btn primary wide" onClick={() => save(aiBig, (p.name || 'affiche') + '-ia.png')}>⬇ Télécharger</button></Sheet>}
-      {big && <Sheet title="Aperçu" onClose={() => setBig(null)}><img className="st-big" src={refs.current[big]?.toDataURL('image/png')} alt="" /><button type="button" className="btn primary wide" onClick={() => dl(big)}>⬇ Télécharger en HD</button></Sheet>}
+      {aiBig && <Sheet title="Affiche IA" onClose={() => setAiBig(null)}><img className="st-big" src={aiBig} alt="" /><button type="button" className="btn primary wide" onClick={() => save(aiBig, (p.name || 'affiche') + '-ia.png')}>{Ic.download} Télécharger</button></Sheet>}
+      {big && <Sheet title="Aperçu" onClose={() => setBig(null)}><img className="st-big" src={refs.current[big]?.toDataURL('image/png')} alt="" /><button type="button" className="btn primary wide" onClick={() => dl(big)}>{Ic.download} Télécharger en HD</button></Sheet>}
     </section>
   );
 }
@@ -204,15 +205,15 @@ function Media({ p, kw, pex, gen, keys, toast }: any) {
   return (
     <section className="st-pane">
       <div className="st-row" style={{ justifyContent: 'space-between' }}><div>{kw ? <span className="muted">Mots-clés : <b>{kw.fr}</b> · <b>{kw.en}</b>{kw.zh ? <> · <b>{kw.zh}</b></> : null}</span> : <span className="muted">Recherche avec le nom du produit{keys?.gemini ? ' (l’IA peut trouver de meilleurs mots-clés)' : ''}.</span>}</div>
-        <button type="button" className="btn primary" disabled={busy || !p.name} onClick={run}>{busy ? 'Recherche…' : '🔎 Chercher'}</button></div>
-      <h3 className="st-h">Chez les fournisseurs <small>photos HD et vidéos du produit · astuce : sur l’appli AliExpress, cherchez avec votre photo 📷</small></h3>
+        <button type="button" className="btn primary" disabled={busy || !p.name} onClick={run}>{busy ? 'Recherche…' : (Ic.search + ' Chercher')}</button></div>
+      <h3 className="st-h">Chez les fournisseurs <small>photos HD et vidéos du produit · astuce : sur l’appli AliExpress, cherchez avec votre photo {Ic.camera}</small></h3>
       <div className="st-links">{S.map(([n, u, d]) => <a key={n} href={u} target="_blank" rel="noopener"><b>{n}</b><small>{d}</small><span>↗</span></a>)}</div>
       <h3 className="st-h">Inspiration pubs et vidéos <small>pour voir ce qui marche et faire la vôtre</small></h3>
       <div className="st-links">{I.map(([n, u, d]) => <a key={n} href={u} target="_blank" rel="noopener"><b>{n}</b><small>{d}</small><span>↗</span></a>)}</div>
-      <h3 className="st-h">Vraies photos et vidéos du produit sur le web <small>Google · pour voir le produit sous tous les angles et trouver des modèles de pubs. Ces photos et vidéos appartiennent à leurs auteurs : pour vos pubs, filmez les vôtres ou demandez-les au fournisseur.</small></h3>
+      <h3 className="st-h">Vraies photos et vidéos du produit sur le web <small>Google · pour vous inspirer. Dans vos pubs, utilisez vos propres vidéos.</small></h3>
       {!keys?.pexels ? <p className="info-line t-warn">Branchez Google (bouton « Clés », gratuit) pour voir ici les vraies photos et vidéos du produit.</p> : !pex ? <p className="muted">Touchez « Chercher ».</p> : <>
-        <div className="st-media">{pex.photos.map((x: any, i: number) => <figure key={'p' + i}><img src={x.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" />{x.w ? <span className="q">{x.w}×{x.h}</span> : null}<figcaption><small>📷 {x.by}</small><a className="btn sm" href={x.page || x.full} target="_blank" rel="noopener">Voir ↗</a></figcaption></figure>)}</div>
-        <div className="st-media" style={{ marginTop: 10 }}>{pex.videos.map((x: any, i: number) => <figure key={'v' + i}>{x.thumb ? <img src={x.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="st-vph">▶</div>}<span className="q">▶ {x.dur || 'vidéo'}</span><figcaption><small>🎬 {x.by}</small><a className="btn sm" href={x.url} target="_blank" rel="noopener">Regarder ↗</a></figcaption></figure>)}</div></>}
+        <div className="st-media">{pex.photos.map((x: any, i: number) => <figure key={'p' + i}><img src={x.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" />{x.w ? <span className="q">{x.w}×{x.h}</span> : null}<figcaption><small>{Ic.camera} {x.by}</small><a className="btn sm" href={x.page || x.full} target="_blank" rel="noopener">Voir ↗</a></figcaption></figure>)}</div>
+        <div className="st-media" style={{ marginTop: 10 }}>{pex.videos.map((x: any, i: number) => <figure key={'v' + i}>{x.thumb ? <img src={x.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <div className="st-vph">▶</div>}<span className="q">▶ {x.dur || 'vidéo'}</span><figcaption><small>{Ic.clapperboard} {x.by}</small><a className="btn sm" href={x.url} target="_blank" rel="noopener">Regarder ↗</a></figcaption></figure>)}</div></>}
     </section>
   );
 }
@@ -220,17 +221,17 @@ function Media({ p, kw, pex, gen, keys, toast }: any) {
 function Video({ p, video, gen, hasKey, toast }: any) {
   const [busy, setBusy] = useState(false);
   const run = async () => { setBusy(true); try { await gen(); } catch (e: any) { toast(e.message); } setBusy(false); };
-  const text = video ? ['🎬 ' + video.concept, 'Durée : ' + video.duration, '', 'ACCROCHE (0-3 s) : ' + video.hook, '', ...(video.shots || []).map((s: any) => s.t + ' · ' + s.plan + (s.texte ? '\n   Texte : ' + s.texte : '') + (s.voix ? '\n   Voix : ' + s.voix : '')), '', 'FIN : ' + video.cta, 'Musique : ' + video.music].join('\n') : '';
+  const text = video ? [(Ic.clapperboard + ' ') + video.concept, 'Durée : ' + video.duration, '', 'ACCROCHE (0-3 s) : ' + video.hook, '', ...(video.shots || []).map((s: any) => s.t + ' · ' + s.plan + (s.texte ? '\n   Texte : ' + s.texte : '') + (s.voix ? '\n   Voix : ' + s.voix : '')), '', 'FIN : ' + video.cta, 'Musique : ' + video.music].join('\n') : '';
   return (
     <section className="st-pane">
       {!hasKey && <p className="info-line t-warn">Ajoutez votre clé IA OpenRouter (bouton « Clés ») pour recevoir une idée de vidéo.</p>}
-      <div className="st-row"><button type="button" className="btn primary" disabled={busy || !hasKey || !p.name} onClick={run}>{busy ? 'Réflexion…' : video ? '🔁 Une autre idée' : '🎬 Imaginer ma vidéo de pub'}</button>{video && <button type="button" className="btn" onClick={() => copy(text, toast, 'Script copié')}>Copier le script</button>}</div>
+      <div className="st-row"><button type="button" className="btn primary" disabled={busy || !hasKey || !p.name} onClick={run}>{busy ? 'Réflexion…' : video ? (Ic.repeat + ' Une autre idée') : (Ic.clapperboard + ' Imaginer ma vidéo de pub')}</button>{video && <button type="button" className="btn" onClick={() => copy(text, toast, 'Script copié')}>Copier le script</button>}</div>
       {video && <div className="st-video">
-        <div className="st-concept"><b>{video.concept}</b><span>{video.duration} · 🎵 {video.music}</span></div>
+        <div className="st-concept"><b>{video.concept}</b><span>{video.duration} · {Ic.music} {video.music}</span></div>
         <div className="st-hook"><small>Les 3 premières secondes</small>{video.hook}</div>
-        <ol className="st-shots">{(video.shots || []).map((s: any, i: number) => <li key={i}><span className="t">{s.t}</span><div><b>{s.plan}</b>{s.texte && <p>🅃 {s.texte}</p>}{s.voix && <p>🎙 {s.voix}</p>}</div></li>)}</ol>
+        <ol className="st-shots">{(video.shots || []).map((s: any, i: number) => <li key={i}><span className="t">{s.t}</span><div><b>{s.plan}</b>{s.texte && <p>🅃 {s.texte}</p>}{s.voix && <p>{Ic.mic} {s.voix}</p>}</div></li>)}</ol>
         <div className="st-hook cta"><small>Fin de la vidéo</small>{video.cta}</div>
-        {video.tips?.length > 0 && <ul className="st-tips">{video.tips.map((t: string) => <li key={t}>💡 {t}</li>)}</ul>}
+        {video.tips?.length > 0 && <ul className="st-tips">{video.tips.map((t: string) => <li key={t}>{Ic.lightbulb} {t}</li>)}</ul>}
         {video.hooks?.length > 0 && <div className="st-hooks">{video.hooks.map((h: string) => <button key={h} type="button" onClick={() => copy(h, toast, 'Accroche copiée')}>“{h}” <small>copier</small></button>)}</div>}
       </div>}
     </section>
@@ -247,7 +248,7 @@ function Keys({ shop, toast, onClose }: any) {
   }
   return (
     <Sheet title="Clés" onClose={onClose}>
-      <p className="muted" style={{ marginTop: 0 }}>Les clés sont gardées dans votre base, visibles seulement par vous. Ne les envoyez jamais dans une discussion. Laissez une case vide pour garder la clé actuelle.</p>
+      <p className="muted" style={{ marginTop: 0 }}>Clés visibles par vous seul. Case vide = clé inchangée.</p>
       <div className="st-key"><b>1. IA · OpenRouter</b> <small>affiches et photos pro, fiches produits, idées de vidéo, veille</small>
         <ol><li>Ouvrez <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener">openrouter.ai/settings/keys</a> (connexion avec Google).</li><li>« Create key », mettez une limite de crédit, copiez la clé (sk-or-…).</li><li>Rechargez quelques dollars sur <a href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener">openrouter.ai/settings/credits</a> : une image coûte environ 25 F, un texte presque rien.</li></ol>
         <input className="input" type="password" placeholder="Clé OpenRouter (sk-or-…)" value={g} onChange={(e) => setG(e.target.value)} autoComplete="off" /></div>

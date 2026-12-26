@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { errText } from '@/lib/format';
@@ -55,11 +56,11 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
   }
   const roleOf = (d: any) => d.kind === 'closeur' ? 'closeur' : auto === d.id ? 'both' : 'livreur';
   const RoleSel = ({ d }: { d: any }) => <select className="tm-rolesel" value={roleOf(d)} onChange={(e) => setRole(d, e.target.value)} aria-label={'Rôle de ' + d.display_name}>
-    <option value="livreur">🛵 Livreur simple</option><option value="closeur">📞 Closeur</option><option value="both">📞🛵 Livreur + closeur</option></select>;
+    <option value="livreur"> Livreur simple</option><option value="closeur"> Closeur</option><option value="both"> Livreur + closeur</option></select>;
   const [cver, setCver] = useState<number>(shop.contract_version || 1); const [signed, setSigned] = useState<any>(null);
   const Ct = ({ d }: { d: any }) => d.status !== 'active' ? null : d.contract_version === cver
-    ? <button type="button" className="linkish tm-ct ok" onClick={() => setSigned(d)}>✍ Contrat accepté le {frDate(d.contract_accepted_at)} · voir</button>
-    : <span className="tm-ct no">{d.contract_accepted_at ? '✍ Doit accepter le contrat modifié à sa prochaine ouverture' : '✍ Contrat pas encore accepté (demandé à sa prochaine ouverture)'}</span>;
+    ? <button type="button" className="linkish tm-ct ok" onClick={() => setSigned(d)}>{I.signature} Contrat accepté le {frDate(d.contract_accepted_at)} · voir</button>
+    : <span className="tm-ct no">{d.contract_accepted_at ? (I.signature + ' Doit accepter le contrat modifié à sa prochaine ouverture') : (I.signature + ' Contrat pas encore accepté (demandé à sa prochaine ouverture)')}</span>;
   const names = (d: any) => d.all_products ? 'Tous les produits' : d.driver_products.map((x: any) => products.find((p) => p.id === x.product_id)?.name).filter(Boolean).join(', ');
 
   return (
@@ -68,9 +69,9 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
         <button className="btn primary" onClick={() => setInvite('livreur')}>+ Ajouter un livreur ou closeur</button></div>
       {drivers.length > 0 && (
         <div className="panel tm-auto" style={{ marginTop: 12 }}>
-          <strong>📞🛵 Livreur-closeur : un seul livreur qui appelle et livre</strong>
-          <p className="muted" style={{ margin: '4px 0 8px' }}>Chaque nouvelle commande lui arrive directement dans « À appeler » (avec un son) : il appelle le client, confirme, puis livre. Vous n’avez plus rien à confier à la main. Les commandes de l’étranger restent aux closeurs de chaque pays.</p>
-          <p style={{ margin: 0 }}>{auto ? <><span className="pill t-ok">Actif</span> <b>{drivers.find((d) => d.id === auto)?.display_name}</b> reçoit toutes les nouvelles commandes. Pour changer, utilisez le menu « Rôle » sur sa ligne.</> : <>Aucun pour l’instant : choisissez « 📞🛵 Livreur + closeur » dans le menu « Rôle » d’un livreur ci-dessous.</>}</p>
+          <strong>{I.phone}{I.bike} Livreur-closeur : un seul livreur qui appelle et livre</strong>
+          <p className="muted" style={{ margin: '4px 0 8px' }}>Il reçoit chaque commande, appelle, confirme et livre.</p>
+          <p style={{ margin: 0 }}>{auto ? <><span className="pill t-ok">Actif</span> <b>{drivers.find((d) => d.id === auto)?.display_name}</b> reçoit toutes les nouvelles commandes. Pour changer, utilisez le menu « Rôle » sur sa ligne.</> : <>Aucun. Choisissez « Livreur + closeur » dans le rôle d’un livreur. {I.phone}{I.bike} Livreur + closeur » dans le menu « Rôle » d’un livreur ci-dessous.</>}</p>
           <details className="tm-rights"><summary>Ce qu’il peut faire, et comment vous gardez le contrôle</summary>
             <div className="tm-rg"><div><b>Il peut</b><ul>
               <li>Voir les nouvelles commandes (son et vibration), appeler ou écrire au client depuis l’app</li>
@@ -84,14 +85,14 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
               <li>Modifier un produit, un stock ou un réglage</li></ul></div>
             <div><b>Vous contrôlez</b><ul>
               <li><b>L’argent</b> : chaque colis livré s’ajoute à « argent à remettre » sur sa ligne, jusqu’à ce que vous le receviez</li>
-              <li><b>Le stock</b> : bouton « 📦 Stock » : ce que vous lui avez remis, ce qu’il a livré, ce qu’il doit avoir en main, l’écart</li>
+              <li><b>Le stock</b> : bouton « {I.package} Stock » : ce que vous lui avez remis, ce qu’il a livré, ce qu’il doit avoir en main, l’écart</li>
               <li><b>Les clients</b> : « Vérifier auprès du client » sur chaque commande livrée ou refusée (message WhatsApp prêt)</li>
               <li><b>Les appels</b> : chaque appel passé depuis l’app est noté ; un refus sans appel noté n’est pas payé</li>
               <li><b>La présence</b> : « en ligne · position il y a X min » pendant son travail</li>
               <li><b>Les annulations</b> : motif obligatoire, visible dans Commandes, et 3 « pas de réponse » maximum</li>
               <li><b>Sa paie</b> : détail par course dans « Paiements des livreurs », corrections possibles</li></ul></div></div>
           </details>
-          {shop.closers_on && <p className="info-line t-warn" style={{ marginTop: 8 }}>Le module closeur est activé : tant qu’un closeur est connecté, ce sont les closeurs qui reçoivent les appels.</p>}
+          {shop.closers_on && <p className="info-line t-warn" style={{ marginTop: 8 }}>Un closeur est connecté : c’est lui qui reçoit les appels.</p>}
         </div>)}
       {!list ? <p className="muted">Chargement…</p> : !drivers.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun livreur pour l’instant.</p> :
         <ul className="rows">{drivers.map((d) => (
@@ -102,18 +103,18 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
             {stats[d.id] && <Reliab s={stats[d.id]} />}</div>
             <RoleSel d={d} />
             <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
-            <button className="btn sm" onClick={() => setStockOf(d)}>📦 Stock</button>
+            <button className="btn sm" onClick={() => setStockOf(d)}>{I.package} Stock</button>
             <button className="btn sm" onClick={() => setPerm(d)}>Produits</button>
-            <button className="btn sm" onClick={() => setPlace(d)}>📍 Lieu</button>
+            <button className="btn sm" onClick={() => setPlace(d)}>{I.mapPin} Lieu</button>
             <RemoveBtn onConfirm={() => remove(d)} />
           </li>))}</ul>}
 
       <section className="tm-cl">
-        <div className="toolbar"><div><h2 style={{ fontSize: 16, margin: 0 }}>🏢 Agences partenaires</h2>
-          <p className="muted" style={{ margin: '2px 0 0' }}>Confiez la livraison, le stockage, ou les deux à une agence. Elle reçoit les colis comme un livreur, garde votre stock et vous rend un relevé.</p></div>
+        <div className="toolbar"><div><h2 style={{ fontSize: 16, margin: 0 }}>{I.building2} Agences partenaires</h2>
+          <p className="muted" style={{ margin: '2px 0 0' }}>L’agence livre, garde votre stock et vous rend un relevé.</p></div>
           <button className="btn primary" onClick={() => setInvite('agence')}>+ Ajouter une agence</button></div>
         {agencies.length > 0 && <ul className="rows">{agencies.map((d) => (
-          <li key={d.id}><div className="grow"><strong>{d.display_name}</strong> {(d.services || []).map((x: string) => <span key={x} className="pill t-info">{x === 'livraison' ? '🚚 Livraison' : '📦 Stockage'}</span>)}
+          <li key={d.id}><div className="grow"><strong>{d.display_name}</strong> {(d.services || []).map((x: string) => <span key={x} className="pill t-info">{x === 'livraison' ? (I.truck + ' Livraison') : (I.package + ' Stockage')}</span>)}
             <span className={'pill t-' + (d.status === 'active' ? 'ok' : 'warn')}>{d.status === 'active' ? 'Connectée' : 'Invitation envoyée'}</span>
             <span className="muted">{country(d.country).flag} {showPhone(d.phone)}{d.city ? ' · ' + d.city : ''}{d.fee_delivery != null ? ' · ' + num(d.fee_delivery) + ' F par livraison' : ''}{d.fee_fulfil ? ' · ' + num(d.fee_fulfil) + ' F par préparation' : ''}</span>
             {!(d.services || []).length && <span className="muted" style={{ color: 'var(--warn)' }}>Choisissez ses services dans « Conditions ».</span>}
@@ -122,13 +123,13 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
             {(d.services || []).includes('stockage') && <button className="btn sm" onClick={() => setAgStock(d)}>Stock et relevé</button>}
             {!(d.services || []).includes('stockage') && <button className="btn sm" onClick={() => setAgStock(d)}>Relevé</button>}
             <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
-            <button className="btn sm" onClick={() => setPlace(d)}>📍 Lieu</button>
+            <button className="btn sm" onClick={() => setPlace(d)}>{I.mapPin} Lieu</button>
             <RemoveBtn onConfirm={() => remove(d)} />
           </li>))}</ul>}
       </section>
       {(shop.closers_on || closers.length > 0) && <section className="tm-cl">
         <div className="toolbar"><div><h2 style={{ fontSize: 16, margin: 0 }}>Closeurs</h2>
-          <p className="muted" style={{ margin: '2px 0 0' }}>{shop.closers_on ? (closers.some((c) => c.status === 'active') ? 'Les nouvelles commandes vont d’abord aux closeurs. Ils confirment puis choisissent le livreur : les livreurs ne voient une commande qu’une fois envoyée.' : 'Module activé. Dès qu’un closeur se connecte, les nouvelles commandes passent par lui.') : 'Module désactivé dans Réglages : vos closeurs ne reçoivent rien pour l’instant.'}</p></div>
+          <p className="muted" style={{ margin: '2px 0 0' }}>{shop.closers_on ? (closers.some((c) => c.status === 'active') ? 'Les closeurs confirment, puis choisissent le livreur.' : 'Module activé. Dès qu’un closeur se connecte, les nouvelles commandes passent par lui.') : 'Module désactivé dans Réglages : vos closeurs ne reçoivent rien pour l’instant.'}</p></div>
           <button className="btn primary" onClick={() => setInvite('closeur')}>+ Ajouter un closeur</button></div>
         {!closers.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun closeur pour l’instant.</p> :
           <ul className="rows">{closers.map((d) => (
@@ -139,7 +140,7 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
               {stats[d.id] && <CloserStat s={stats[d.id]} />}</div>
               <RoleSel d={d} />
               <button className="btn sm" onClick={() => newCode(d)}>Nouveau code</button>
-              <button className="btn sm" onClick={() => setPlace(d)}>📍 Lieu</button>
+              <button className="btn sm" onClick={() => setPlace(d)}>{I.mapPin} Lieu</button>
               <button className="btn sm" onClick={() => setTerms(d)}>Commission</button>
               <RemoveBtn onConfirm={() => remove(d)} />
             </li>))}</ul>}
@@ -225,14 +226,14 @@ function DriverStock({ shop, d, toast, onClose }: any) {
     if (error) return toast(errText(error)); setCnt((x) => { const y = { ...x }; delete y[pid]; return y; }); toast('Comptage enregistré'); load();
   }
   const by = Object.fromEntries((rows || []).map((x: any) => [x.product_id, x]));
-  return <Sheet wide title={'📦 Stock de ' + d.display_name} onClose={onClose}>
-    <p className="muted" style={{ marginTop: 0 }}>Notez ce que vous lui remettez. L’app compte ce qu’il a livré depuis. Quand vous le voyez, comptez ce qu’il a en main : l’écart s’affiche.</p>
+  return <Sheet wide title={(I.package + ' Stock de ') + d.display_name} onClose={onClose}>
+    <p className="muted" style={{ marginTop: 0 }}>Notez ce que vous lui remettez, puis comptez : l’écart s’affiche.</p>
     {!rows ? <p className="muted">Chargement…</p> : <div className="tp-tw"><table className="ag-tb"><thead><tr><th>Produit</th><th>Remis</th><th>Livrés depuis</th><th>En route</th><th>Doit avoir en main</th><th>Compté par vous</th></tr></thead><tbody>
       {prods.map((p) => { const x = by[p.id]; const gap = x && x.counted != null && x.counted !== x.should_have; return <tr key={p.id}><td>{p.name}{x?.given_at && <small className="muted" style={{ display: 'block' }}>remis le {new Date(x.given_at).toLocaleDateString('fr-FR')}</small>}</td>
         <td><input inputMode="numeric" value={give[p.id] ?? String(x?.given ?? '')} placeholder="0" onChange={(e) => setGive({ ...give, [p.id]: e.target.value })} aria-label={'Remis : ' + p.name} />{give[p.id] !== undefined && <button className="btn sm primary" onClick={() => saveGive(p.id)}>OK</button>}</td>
         <td>{x ? x.delivered : '—'}</td><td>{x ? x.on_road : '—'}</td><td><b>{x ? x.should_have : '—'}</b></td>
         <td className={gap ? 'gap' : ''}>{x ? <><input inputMode="numeric" value={cnt[p.id] ?? (x.counted != null ? String(x.counted) : '')} placeholder="—" onChange={(e) => setCnt({ ...cnt, [p.id]: e.target.value })} aria-label={'Compté : ' + p.name} />{cnt[p.id] !== undefined && <button className="btn sm primary" onClick={() => saveCount(p.id)}>OK</button>}
-          {x.counted != null && cnt[p.id] === undefined && <small style={{ display: 'block' }}>{gap ? '⚠ écart ' + (x.counted - x.should_have) : '✓ juste'}</small>}</> : '—'}</td></tr>; })}
+          {x.counted != null && cnt[p.id] === undefined && <small style={{ display: 'block' }}>{gap ? (I.triangleAlert + ' écart ') + (x.counted - x.should_have) : '✓ juste'}</small>}</> : '—'}</td></tr>; })}
     </tbody></table></div>}
   </Sheet>;
 }
@@ -265,9 +266,9 @@ function InviteForm({ shop, kind: kind0 = 'livreur', onClose, onDone }: any) {
     <Sheet title={kind === 'agence' ? 'Ajouter une agence partenaire' : 'Ajouter un membre : livreur, closeur ou les deux'} onClose={onClose}>
       <form onSubmit={send}>
         {kind0 !== 'agence' && <div className="tm-role" role="radiogroup" aria-label="Rôle">
-          <button type="button" role="radio" aria-checked={kind === 'livreur' && !both} className={kind === 'livreur' && !both ? 'on' : ''} onClick={() => { setKind('livreur'); setBoth(false); }}><b>🛵 Livreur simple</b><small>Il livre les colis que vous (ou un closeur) lui confiez.</small></button>
-          <button type="button" role="radio" aria-checked={cl} className={cl ? 'on' : ''} onClick={() => { setKind('closeur'); setBoth(false); }}><b>📞 Closeur</b><small>Il appelle les clients et confirme. Payé par commande confirmée ou livrée.</small></button>
-          <button type="button" role="radio" aria-checked={kind === 'livreur' && both} className={kind === 'livreur' && both ? 'on' : ''} onClick={() => { setKind('livreur'); setBoth(true); }}><b>📞🛵 Les deux</b><small>Toutes les nouvelles commandes lui arrivent : il appelle, confirme et livre. Payé pour l’appel confirmé + la course.</small></button>
+          <button type="button" role="radio" aria-checked={kind === 'livreur' && !both} className={kind === 'livreur' && !both ? 'on' : ''} onClick={() => { setKind('livreur'); setBoth(false); }}><b>{I.bike} Livreur simple</b><small>Il livre les colis que vous (ou un closeur) lui confiez.</small></button>
+          <button type="button" role="radio" aria-checked={cl} className={cl ? 'on' : ''} onClick={() => { setKind('closeur'); setBoth(false); }}><b>{I.phone} Closeur</b><small>Il appelle les clients et confirme. Payé par commande confirmée ou livrée.</small></button>
+          <button type="button" role="radio" aria-checked={kind === 'livreur' && both} className={kind === 'livreur' && both ? 'on' : ''} onClick={() => { setKind('livreur'); setBoth(true); }}><b>{I.phone}{I.bike} Les deux</b><small>Il appelle, confirme et livre. Payé à l’appel confirmé et à la course.</small></button>
         </div>}
         <div className="field" style={kind0 !== 'agence' ? undefined : { marginTop: 0 }}><label htmlFor="iv-n">Nom et prénom</label><input id="iv-n" value={name} onChange={(e) => setName(e.target.value)} /></div>
         <div className="field"><label htmlFor="iv-c">Pays (obligatoire)</label><CountrySelect id="iv-c" value={cc} onChange={setCc} />
@@ -318,7 +319,7 @@ function Payments({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const ap = !!shop.errands_on || (rows || []).some((r) => r.errands > 0);
   return (
     <section className="tp">
-      <div className="tp-h"><div><h3>Paiements des livreurs</h3><p className="muted">Livré : tarif livreur de la zone, même quand la livraison est offerte au client · Refus : 50 % si le livreur a appelé le client depuis l’app · Car : la course jusqu’à la gare + les frais du car qu’il a avancés.</p></div>
+      <div className="tp-h"><div><h3>Paiements des livreurs</h3><p className="muted">Livré : tarif de la distance · Refus après appel : 50 % · Car : course + frais avancés.</p></div>
         <div className="tp-per">{PP.map(([k, l]) => <button key={k} type="button" className={per === k ? 'on' : ''} onClick={() => setPer(k)}>{l}</button>)}</div></div>
       {!rows ? <p className="muted">Chargement…</p> : !rows.length ? <p className="empty">Aucune course terminée sur cette période.</p> : <>
         <div className="tp-tw"><table className="tp-t">
@@ -365,7 +366,7 @@ function PayLines({ r, from, to, toast, onClose, onChanged }: any) {
             <td>{l.kind === 'car' || l.kind === 'appro' ? (l.bus_receipt_url ? <a href={l.bus_receipt_url} target="_blank" rel="noopener">Voir le reçu</a> : <span className="t-bad">manquant</span>) : '—'}{l.bus_ticket ? <small className="muted"> · ticket {l.bus_ticket}</small> : null}</td>
           </tr>))}</tbody>
       </table></div>}
-      <p className="muted" style={{ fontSize: 13 }}>Correction : ajoutez ou retirez un montant sur une course (ex. +500 pour un refus où le livreur a appelé avec son propre téléphone, −1 000 pour un colis abîmé).</p>
+      <p className="muted" style={{ fontSize: 13 }}>Correction : +500 pour un appel payé de sa poche, −1 000 pour un colis abîmé.</p>
       {r.unpaid > 0 && (armed ? <button type="button" className="btn primary wide" onClick={paid}>Confirmer : {num(r.unpaid)} F payés à {r.name.split(' ')[0]}</button>
         : <button type="button" className="btn wide" onClick={() => setArmed(true)}>Marquer comme payé ({num(r.unpaid)} F)</button>)}
     </Sheet>
@@ -383,7 +384,7 @@ function Errands({ shop, toast, drivers }: { shop: any; toast: (m: string) => vo
   async function cancel(x: any) { const { error } = await sb().from('driver_errands').update({ status: 'annule' }).eq('id', x.id); if (error) return toast(errText(error)); toast('Course annulée'); load(); }
   return (
     <section className="tp">
-      <div className="tp-h"><div><h3>Courses d’approvisionnement</h3><p className="muted">Envoyez un livreur chercher des produits (Grand marché, fournisseur, dépôt). Il note ce qu’il a payé et photographie le reçu. Il reçoit sa prime + ce qu’il a payé − l’avance que vous lui avez donnée. Choisissez le produit : le stock, le prix d’achat et ce que le livreur garde se mettent à jour à son retour.</p></div>
+      <div className="tp-h"><div><h3>Courses d’approvisionnement</h3><p className="muted">Il achète, note le prix et envoie une photo. Le stock se met à jour à son retour.</p></div>
         <button type="button" className="btn primary" onClick={() => setAdd({})}>＋ Nouvelle course</button></div>
       {!rows ? <p className="muted">Chargement…</p> : !rows.filter((x) => x.status !== 'annule').length ? <p className="empty">Aucune course cette semaine.</p> :
         <ul className="rows">{rows.filter((x) => x.status !== 'annule').map((x) => (
@@ -438,7 +439,7 @@ function CloserRate({ shop, toast }: { shop: any; toast: (m: string) => void }) 
   }
   return (
     <div className="panel cr-box">
-      <div className="cr-h"><b>💰 Tarif du closeur</b><span className="muted">Par commande traitée. Le montant est figé au moment où il confirme : changer le tarif ne modifie pas l’ancien.</span></div>
+      <div className="cr-h"><b>{I.wallet} Tarif du closeur</b><span className="muted">Par commande confirmée.</span></div>
       <div className="cr-rates">{[100, 200, 300, 500, 750, 1000].map((v) => <button key={v} type="button" className={'btn sm' + (rate === v ? ' primary' : '')} onClick={() => { setRate(v); setDirty(true); }}>{num(v)} F</button>)}
         <label className="cr-own"><span>Autre</span><input type="number" min={100} max={1000} step={50} value={rate} onChange={(e) => { setRate(Math.max(100, Math.min(1000, Number(e.target.value) || 100))); setDirty(true); }} aria-label="Tarif par commande (F)" /><em>F</em></label></div>
       <div className="cr-on">
@@ -461,14 +462,14 @@ function CloserPayments({ shop, toast }: { shop: any; toast: (m: string) => void
   const reqs = (rows || []).filter((r) => r.req_id);
   return (
     <section className="tp" style={{ marginTop: 14 }}>
-      <div className="tp-h"><div><h3>Paiements des closeurs</h3><p className="muted">Payez à la demande (2 fois par mois au maximum) ou en fin de mois. « J’ai payé » envoie le reçu par e-mail et remet son compteur à zéro.</p></div>
+      <div className="tp-h"><div><h3>Paiements des closeurs</h3><p className="muted">« J’ai payé » envoie le reçu et remet le compteur à zéro.</p></div>
         <div className="tp-per">{PP.map(([k, l]) => <button key={k} type="button" className={per === k ? 'on' : ''} onClick={() => setPer(k)}>{l}</button>)}</div></div>
       {reqs.map((r) => { const lim = addWorkdays(r.req_at, 3); const late = lim < new Date(); return (
         <div key={r.req_id} className={'cp-req' + (late ? ' late' : '')}>
-          <span className="ic" aria-hidden="true">📩</span>
+          <span className="ic" aria-hidden="true">{I.mail}</span>
           <div><b>{r.name} demande son paiement : {num(r.due)} F</b>
             <span>Demandé le {frDate(r.req_at)} · {accountText(r.req_method, r.req_account, r.req_account_name)} · reçu à {r.req_email}</span>
-            <small>{late ? '⚠ Délai dépassé : à payer avant le ' + frDate(lim, true) : 'À payer avant le ' + frDate(lim, true) + ' (2 à 3 jours ouvrables)'}</small></div>
+            <small>{late ? (I.triangleAlert + ' Délai dépassé : à payer avant le ') + frDate(lim, true) : 'À payer avant le ' + frDate(lim, true) + ' (2 à 3 jours ouvrables)'}</small></div>
           <button type="button" className="btn primary" onClick={() => setPay(r)}>Payer</button>
         </div>); })}
       {!rows ? <p className="muted">Chargement…</p> : !rows.length ? <p className="empty">Aucun closeur.</p> :
@@ -512,7 +513,7 @@ function PayoutSheet({ r, toast, onClose, onDone }: any) {
   }
   if (done) return (
     <Sheet title="Paiement enregistré" onClose={onDone}>
-      <div className="cp-ok"><b>✅ {num(done.amount)} F payés à {r.name.split(' ')[0]}</b><span>Reçu {done.number} · {done.orders} commande{done.orders > 1 ? 's' : ''}. Son compteur repart de zéro et il est notifié dans son application.</span><small>{done.msg}</small></div>
+      <div className="cp-ok"><b>{I.circleCheck} {num(done.amount)} F payés à {r.name.split(' ')[0]}</b><span>Reçu {done.number} · {done.orders} commande{done.orders > 1 ? 's' : ''}. Son compteur repart de zéro et il est notifié dans son application.</span><small>{done.msg}</small></div>
       <div className="stack"><a className="btn wide" href={'/livreur/recu/' + done.id} target="_blank" rel="noopener">Voir le reçu</a><button type="button" className="btn primary wide" onClick={onDone}>Terminé</button></div>
     </Sheet>);
   return (
@@ -558,10 +559,10 @@ function PayoutHistory({ shop, toast }: { shop: any; toast: (m: string) => void 
 // Dernière position partagée (obligatoire dans l'application de l'équipe, envoyée toutes les 2 minutes).
 function Seen({ d }: { d: any }) {
   if (d.status !== 'active') return null;
-  if (!d.last_seen_at) return <span className="tm-seen off">📍 Position pas encore partagée</span>;
+  if (!d.last_seen_at) return <span className="tm-seen off">{I.mapPin} Position pas encore partagée</span>;
   const min = Math.round((Date.now() - +new Date(d.last_seen_at)) / 60000);
   const live = min <= 5;
-  return <span className={'tm-seen' + (live ? ' on' : '')}>📍 {live ? 'En ligne · position il y a ' + Math.max(min, 1) + ' min' : 'Position vue ' + (min < 60 ? 'il y a ' + min + ' min' : min < 1440 ? 'il y a ' + Math.round(min / 60) + ' h' : 'le ' + new Date(d.last_seen_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}
+  return <span className={'tm-seen' + (live ? ' on' : '')}>{I.mapPin} {live ? 'En ligne · position il y a ' + Math.max(min, 1) + ' min' : 'Position vue ' + (min < 60 ? 'il y a ' + min + ' min' : min < 1440 ? 'il y a ' + Math.round(min / 60) + ' h' : 'le ' + new Date(d.last_seen_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }))}
     {d.last_lat != null && <> · <a href={'https://www.google.com/maps/search/?api=1&query=' + d.last_lat + ',' + d.last_lng} target="_blank" rel="noopener">voir sur la carte</a></>}</span>;
 }
 
@@ -614,7 +615,7 @@ function TermsForm({ d, onClose, onSaved }: any) {
           <input inputMode="numeric" value={t.fee} onChange={(e) => setTiers(tiers.map((x, j) => j === i ? { ...x, fee: e.target.value } : x))} /><span>{curShort(cur)} / mois</span>
           <button type="button" className="btn sm" aria-label="Retirer" onClick={() => setTiers(tiers.filter((_, j) => j !== i))}>×</button></div>)}
         {tiers.length > 0 && tiers.length < 6 && <button type="button" className="btn sm" onClick={() => setTiers([...tiers, { upto: '', fee: '' }])}>+ Fourchette</button>}
-        <p className="muted" style={{ fontSize: 13 }}>Ces frais s’ajoutent à sa paie chaque mois, selon le stock de votre boutique dans son pays. Laissez « et plus » vide sur la dernière ligne.</p></div>
+        <p className="muted" style={{ fontSize: 13 }}>Ajoutés à sa paie chaque mois, selon le stock gardé.</p></div>
       {err && <p className="err">{err}</p>}
       <button className="btn primary wide" style={{ marginTop: 10 }}>Enregistrer</button>
     </form>
@@ -641,7 +642,7 @@ function AgencyTerms({ d, onClose, onSaved }: any) {
   return <Sheet title={'Conditions · ' + d.display_name} onClose={onClose}>
     <form onSubmit={save}>
       <div className="field" style={{ marginTop: 0 }}><label>Services confiés</label>
-        <div className="ag-sv">{[['livraison', '🚚 Livraison', 'Elle reçoit les colis à livrer et encaisse.'], ['stockage', '📦 Stockage', 'Elle garde votre stock et prépare les colis.']].map(([k, l, h]) =>
+        <div className="ag-sv">{[['livraison', I.truck + ' Livraison', 'Elle reçoit les colis à livrer et encaisse.'], ['stockage', I.package + ' Stockage', 'Elle garde votre stock et prépare les colis.']].map(([k, l, h]) =>
           <button type="button" key={k} className={sv.includes(k) ? 'on' : ''} onClick={() => tog(k)}><b>{l}</b><small>{h}</small></button>)}</div></div>
       {sv.includes('livraison') && <div className="tm-2"><div className="field"><label>Prix par colis livré ({cur})</label><input inputMode="numeric" value={fd} onChange={(e) => setFd(e.target.value)} /></div>
         <div className="field"><label>Reversement de l’argent encaissé (jours)</label><input inputMode="numeric" value={rd} onChange={(e) => setRd(e.target.value)} /></div></div>}
@@ -686,7 +687,7 @@ function AgencyStock({ shop, d, toast, onClose }: any) {
     {stock ? (!rows ? <p className="muted">Chargement…</p> : <table className="ag-tb"><thead><tr><th>Produit</th><th>Confié</th><th>Compté par l’agence</th><th></th></tr></thead><tbody>
       {rows.map((x) => { const gap = x.ps?.counted != null && x.ps.counted !== x.ps.qty; return <tr key={x.id}><td>{x.name}</td>
         <td><input inputMode="numeric" value={edit[x.id] ?? String(x.ps?.qty ?? '')} placeholder="0" onChange={(e) => setEdit({ ...edit, [x.id]: e.target.value })} /></td>
-        <td className={gap ? 'gap' : ''}>{x.ps?.counted != null ? x.ps.counted + (gap ? ' ⚠ écart ' + (x.ps.counted - x.ps.qty) : ' ✓') : '—'}</td>
+        <td className={gap ? 'gap' : ''}>{x.ps?.counted != null ? x.ps.counted + (gap ? (' ' + I.triangleAlert + ' écart ') + (x.ps.counted - x.ps.qty) : ' ✓') : '—'}</td>
         <td>{edit[x.id] !== undefined && <button className="btn sm primary" onClick={() => save(x.id)}>OK</button>}</td></tr>; })}
     </tbody></table>) : <p className="muted">Cette agence fait seulement la livraison : pas de stock confié.</p>}
   </Sheet>;
@@ -702,8 +703,8 @@ function ContractPanel({ shop, toast, cver, onSaved }: any) {
     if (error) return toast(errText(error));
     setSaved(extra.trim()); onSaved(data); toast(data !== cver ? 'Contrat enregistré : chaque membre devra l’accepter de nouveau à sa prochaine ouverture' : 'Aucun changement');
   }
-  return <details className="panel tm-rights" style={{ marginTop: 16 }}><summary>📝 Contrat d’engagement de l’équipe (version {cver})</summary>
-    <p className="muted" style={{ margin: '6px 0 10px' }}>À la première ouverture de l’app, chaque livreur, closeur ou agence lit ce contrat, coche « J’accepte », tape son nom complet et signe. Vous voyez ensuite « ✍ Contrat accepté le … » sur sa ligne, avec le texte exact signé. Si vous modifiez vos clauses, tout le monde doit l’accepter de nouveau. Ce modèle ne remplace pas l’avis d’un juriste : faites-le relire si vous voulez l’utiliser devant un tribunal.</p>
+  return <details className="panel tm-rights" style={{ marginTop: 16 }}><summary>{I.fileText} Contrat d’engagement de l’équipe (version {cver})</summary>
+    <p className="muted" style={{ margin: '6px 0 10px' }}>Chacun signe ce contrat à sa première connexion. Modifié ? Il est signé de nouveau. Faites-le relire par un juriste. {I.signature} Contrat accepté le … » sur sa ligne, avec le texte exact signé. Si vous modifiez vos clauses, tout le monde doit l’accepter de nouveau. Ce modèle ne remplace pas l’avis d’un juriste : faites-le relire si vous voulez l’utiliser devant un tribunal.</p>
     <div className="field"><label htmlFor="ct-x">Vos clauses en plus (facultatif)</label>
       <textarea id="ct-x" rows={4} maxLength={4000} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Ex. L’argent encaissé est remis chaque soir avant 21 h. Le livreur garde son téléphone chargé et allumé pendant le travail." /></div>
     <button className="btn primary" disabled={busy || extra.trim() === saved.trim()} onClick={save}>{busy ? '…' : 'Enregistrer (nouvelle signature demandée)'}</button>
@@ -714,7 +715,7 @@ function ContractPanel({ shop, toast, cver, onSaved }: any) {
 function SignedContract({ d, onClose, toast }: any) {
   const [row, setRow] = useState<any>(undefined);
   useEffect(() => { sb().from('contract_signatures').select('*').eq('member_id', d.id).order('accepted_at', { ascending: false }).limit(1).maybeSingle().then(({ data }) => setRow(data || null)); }, [d.id]);
-  return <Sheet wide title={'✍ Contrat signé par ' + d.display_name} onClose={onClose}>
+  return <Sheet wide title={(I.signature + ' Contrat signé par ') + d.display_name} onClose={onClose}>
     {row === undefined ? <p className="muted">Chargement…</p> : !row ? <p className="muted">Aucune signature trouvée.</p> : <>
       <div className="ct-meta"><span><b>Signé par :</b> {row.signed_name} ({row.role_label})</span><span><b>Le :</b> {fullDate(row.accepted_at)}</span>
         <span><b>Téléphone :</b> {showPhone(row.phone)}</span>{row.lat != null && <span><b>Position :</b> <a href={'https://www.google.com/maps/search/?api=1&query=' + row.lat + ',' + row.lng} target="_blank" rel="noopener">voir sur la carte</a></span>}

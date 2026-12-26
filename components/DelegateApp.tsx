@@ -1,4 +1,5 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num } from '@/lib/format';
@@ -45,8 +46,8 @@ export default function DelegateApp({ token }: { token: string }) {
         <label className="lv-f"><span>Votre nom et prénom</span><input id="dg-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Moussa Keïta" /></label>
         <div className={'lv-gps ' + gps}>
           {gps === 'ok' ? <><b>✓ Position partagée</b><span>Elle sert à calculer votre trajet et à prévenir le client.</span></>
-            : <button type="button" onClick={() => locate()} disabled={gps === 'wait'}>{gps === 'wait' ? <><i className="lv-spin" /> Recherche de votre position…</> : '📍 Partager ma position (obligatoire)'}</button>}
-          {gps === 'no' && <span className="bad">Position refusée ou introuvable. Autorisez la localisation (cadenas à côté de l’adresse → Position), puis réessayez.</span>}
+            : <button type="button" onClick={() => locate()} disabled={gps === 'wait'}>{gps === 'wait' ? <><i className="lv-spin" /> Recherche de votre position…</> : (I.mapPin + ' Partager ma position (obligatoire)')}</button>}
+          {gps === 'no' && <span className="bad">Position refusée. Autorisez-la dans le navigateur, puis réessayez.</span>}
         </div>
         {err && <p className="lv-err" role="alert">{err}</p>}
         <button type="button" className="lv-btn acc big" disabled={busy} onClick={() => (pos ? accept() : locate((p) => accept(p)))}>{busy ? <i className="lv-spin" /> : 'Je prends la livraison'}</button>
@@ -66,7 +67,7 @@ export default function DelegateApp({ token }: { token: string }) {
         <p className="lv-prod">{items(v.items)}</p>
         {v.km && <p className="lv-earn">Trajet estimé : <b>{String(v.km).replace('.', ',')} km</b> depuis votre position</p>}
         <div className={'lv-step' + (told ? ' done' : '')}><b>1. Prévenez le client du changement de livreur</b>{wa && <a className="lv-btn wa" href={wa} target="_blank" rel="noopener" onClick={() => { log('whatsapp'); setTold(true); }}>{told ? '✓ Message envoyé' : 'Envoyer sur WhatsApp'}</a>}{sms && <a className="lv-btn ghost" href={sms} onClick={() => { log('whatsapp'); setTold(true); }}>Pas de WhatsApp ? Envoyer par SMS</a>}<span className="lv-mute sm">Sans réponse, appelez-le.</span></div>
-        <div className="lv-acts"><a className="lv-btn acc" href={telHref(v.customer_phone)} onClick={() => { log('appel'); setTold(true); }}>📞 Appeler</a><a className="lv-btn ghost" href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(dest)} target="_blank" rel="noopener">🧭 Itinéraire</a></div>
+        <div className="lv-acts"><a className="lv-btn acc" href={telHref(v.customer_phone)} onClick={() => { log('appel'); setTold(true); }}>{I.phone} Appeler</a><a className="lv-btn ghost" href={'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(dest)} target="_blank" rel="noopener">{I.navigation} Itinéraire</a></div>
         <div className="lv-res">
           <button type="button" className="ok big" disabled={busy} onClick={() => setAsk('livree')}>✓ Livré et encaissé</button>
           <button type="button" disabled={busy} onClick={() => result('injoignable')}>Injoignable</button>
@@ -75,7 +76,7 @@ export default function DelegateApp({ token }: { token: string }) {
         {ask && <div className="lv-confirm"><span>{ask === 'livree' ? 'Vous avez encaissé ' + num(v.amount) + ' F ? Vous les remettrez à ' + v.principal + '.' : 'Le client refuse le colis ? Rapportez-le à ' + v.principal + '.'}</span><button type="button" className="lv-btn ghost" onClick={() => setAsk('')}>Non</button><button type="button" className={'lv-btn ' + (ask === 'livree' ? 'acc' : 'bad')} onClick={() => result(ask)}>Oui, confirmer</button></div>}
         {err && <p className="lv-err">{err}</p>}
       </article>
-      <p className="lv-legal">Vos appels et messages au client sont notés pour la boutique. Ce lien se ferme quand la livraison est terminée.</p>
+      <p className="lv-legal">Vos appels sont notés pour la boutique.</p>
     </div>
   );
 }

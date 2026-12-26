@@ -1,18 +1,24 @@
-// Zelvo : notifications même quand l'app est fermée.
-// L'alerte arrive sans contenu (aucune donnée client ne passe par le service de push) : on affiche
-// « Nouvelle commande » et un appui ouvre l'app au bon endroit.
-self.addEventListener('install', () => self.skipWaiting());
+// Zelvo : notifications même quand l'app est fermée, avec l'icône Zelvo.
+// Le contenu arrive chiffré (produit et montant, jamais les données du client). Sans contenu : texte par défaut.
+// Sans réseau, une page claire remplace l'erreur du navigateur. Aucune donnée n'est gardée en cache.
+self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open('zelvo-1').then((c) => c.addAll(['/hors-ligne.html'])).catch(() => {})); });
+self.addEventListener('fetch', (e) => { if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).catch(async () => (await caches.match('/hors-ligne.html')) || Response.error())); });
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = {}; }
-  const title = d.title || '🔔 Nouvelle commande';
-  const body = d.body || 'Un client vient de commander. Ouvrez Zelvo pour l’appeler.';
-  e.waitUntil(self.registration.showNotification(title, {
-    body, tag: 'zelvo-order', renotify: true, requireInteraction: true,
-    icon: '/icon-192.png', badge: '/icon-192.png', vibrate: [300, 120, 300, 120, 300],
-    data: { url: d.url || '/' },
-  }));
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // App ouverte, même en arrière-plan : elle joue aussi le son Zelvo.
+    wins.forEach((c) => c.postMessage({ zelvo: 'order', order: d.order || null, title: d.title || '', body: d.body || '', test: !!d.test }));
+    await self.registration.showNotification(d.title || 'Nouvelle commande', {
+      body: d.body || 'Un client vient de commander. Ouvrez Zelvo pour l’appeler.',
+      tag: d.tag || 'zelvo-order', renotify: true, requireInteraction: true, silent: false,
+      icon: '/icon-192.png', badge: '/badge-96.png', vibrate: [300, 120, 300],
+      timestamp: Date.now(), actions: [{ action: 'open', title: 'Voir' }], data: { url: d.url || '/' },
+    });
+    try { const n = (await self.registration.getNotifications()).length; if (self.navigator.setAppBadge) await self.navigator.setAppBadge(n || 1); } catch (_) { /* facultatif */ }
+  })());
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
@@ -21,7 +27,7 @@ self.addEventListener('notificationclick', (e) => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const c of all) {
       const p = new URL(c.url).pathname;
-      if (p.startsWith('/equipe') || p.startsWith('/livreur') || p.startsWith('/admin')) { await c.focus(); return; }
+      if (p.startsWith('/equipe') || p.startsWith('/livreur') || p.startsWith('/admin')) { c.postMessage({ zelvo: 'open' }); await c.focus(); return; }
     }
     // Pas de fenêtre ouverte : l'espace équipe s'ouvre, et renvoie le vendeur vers son espace s'il le faut.
     await self.clients.openWindow(want === '/' ? '/equipe' : want);

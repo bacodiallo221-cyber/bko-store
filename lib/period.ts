@@ -1,6 +1,7 @@
+import { I } from '@/lib/icons';
 // Périodes communes (fichier clients, export Excel, Google Sheets). Bamako = UTC.
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-export const PERIODS: [string, string][] = [['today', 'Aujourd’hui'], ['yesterday', 'Hier'], ['week', 'Cette semaine'], ['month', 'Ce mois-ci'], ['lastmonth', 'Mois dernier'], ['3m', '3 derniers mois'], ['year', 'Cette année'], ['custom', '📅 Choisir les dates']];
+export const PERIODS: [string, string][] = [['today', 'Aujourd’hui'], ['yesterday', 'Hier'], ['week', 'Cette semaine'], ['month', 'Ce mois-ci'], ['lastmonth', 'Mois dernier'], ['3m', '3 derniers mois'], ['year', 'Cette année'], ['custom', I.calendar + ' Choisir les dates']];
 export function periodRange(p: string, from?: string | null, to?: string | null): [string, string] {
   const now = new Date(); const t = iso(now); const day = (n: number) => iso(new Date(Date.now() - n * 864e5));
   if (from && to && /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) return [from, to];

@@ -1,11 +1,14 @@
 'use client';
+import { I } from '@/lib/icons';
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { errText } from '@/lib/format';
 import { mlPhone } from '@/lib/phone';
+import { TestAlert } from '@/components/OrderAlarm';
 import { SOUNDS, playSound, getPref, setPref } from '@/lib/sounds';
 import { THEMES, themeOf, inkOn, ALL_THEME_FONTS } from '@/lib/themes';
 
+import Occasion from './Occasion';
 const PHONES = ['whatsapp', 'phone2', 'phone3', 'owner_phone'];
 const FIELDS: [string, string, string][] = [
   ['name', 'Nom de la boutique', 'BKO-STORE'], ['whatsapp', 'Numéro principal (WhatsApp)', '71 89 56 70'],
@@ -23,7 +26,7 @@ const FIELDS: [string, string, string][] = [
 export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (m: string) => void; onSaved: () => void }) {
   const [f, setF] = useState<any>(Object.fromEntries(FIELDS.map(([k]) => [k, shop[k] ?? ''])));
   const [err, setErr] = useState('');
-  const [snd, setSnd] = useState(getPref('snd', 'tching')); const [on, setOn] = useState(getPref('sndOn', true)); const [twice, setTwice] = useState(getPref('twice', true));
+  const [snd, setSnd] = useState(getPref('snd', 'tching')); const [on, setOn] = useState(getPref('sndOn', true)); const [twice, setTwice] = useState(getPref<number>('times', 2) !== 1);
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setErr('');
@@ -43,6 +46,7 @@ export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (
   return (
     <>
       <Identity shop={shop} toast={toast} onSaved={onSaved} />
+      <Occasion shop={shop} toast={toast} onSaved={onSaved} />
       <PayNumbers shop={shop} toast={toast} onSaved={onSaved} />
       <Modules shop={shop} toast={toast} onSaved={onSaved} />
       <MailKeys shop={shop} toast={toast} />
@@ -52,7 +56,9 @@ export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (
       <div className="panel" style={{ marginTop: 10, display: 'grid', gap: 10 }}>
         <label className="check" style={{ marginTop: 0 }}><input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); setPref('sndOn', e.target.checked); }} /><span>Son à chaque nouvelle commande (application ouverte)</span></label>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{Object.keys(SOUNDS).map((k) => <button key={k} type="button" className={'btn sm' + (snd === k ? ' primary' : '')} onClick={() => pick(k)}>{SOUNDS[k].label}</button>)}</div>
-        <label className="check" style={{ marginTop: 0 }}><input type="checkbox" checked={twice} onChange={(e) => { setTwice(e.target.checked); setPref('twice', e.target.checked); }} /><span>Sonner deux fois</span></label>
+        <label className="check" style={{ marginTop: 0 }}><input type="checkbox" checked={twice} onChange={(e) => { setTwice(e.target.checked); setPref('times', e.target.checked ? 2 : 1); }} /><span>Sonner deux fois (décoché : une seule fois)</span></label>
+        <TestAlert />
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>App ouverte : ce son. App fermée : la sonnerie du téléphone.</p>
       </div>
       <h2 style={{ fontSize: 16, marginTop: 22 }}>Informations de la boutique</h2>
       <p className="muted">Affichées dans les mentions légales, les conditions de vente et la politique de confidentialité.</p>
@@ -135,7 +141,7 @@ function Identity({ shop, toast, onSaved }: { shop: any; toast: (m: string) => v
     <>
       <link rel="stylesheet" href={ALL_THEME_FONTS} />
       <h2 style={{ fontSize: 16, marginTop: 18 }}>Thème de la vitrine</h2>
-      <p className="muted">{THEMES.length} thèmes. Un clic change tout le rendu côté client : fond, couleurs, polices et coins. Vous pouvez en changer quand vous voulez, rien n’est perdu.</p>
+      <p className="muted">{THEMES.length} thèmes. Un clic change toute la boutique, sans rien perdre.</p>
       <div className="th-grid">{THEMES.map((t) => {
         const on = cur.id === t.id;
         return (
@@ -158,7 +164,7 @@ function Identity({ shop, toast, onSaved }: { shop: any; toast: (m: string) => v
       <label className="panel" style={{ display: 'flex', gap: 12, alignItems: 'flex-start', marginTop: 10, cursor: 'pointer' }}>
         <input type="checkbox" checked={shop.save_contact_on !== false} onChange={(e) => saveContact(e.target.checked)} style={{ width: 20, height: 20, marginTop: 2 }} />
         <span><strong>Bloc « Enregistrez notre numéro »</strong>
-          <span className="muted">Montré seulement aux clients du Mali sur la page de remerciement. Les clients des autres pays ne le voient jamais.</span></span>
+          <span className="muted">Affiché aux clients du Mali après la commande.</span></span>
       </label>
 
       <h2 style={{ fontSize: 16, marginTop: 22 }}>Identité de la boutique</h2>
@@ -226,7 +232,7 @@ function PayNumbers({ shop, toast, onSaved }: { shop: any; toast: (m: string) =>
   }
   return (<>
     <h2 style={{ fontSize: 16, marginTop: 22 }}>Paiement par dépôt et numéros de confiance</h2>
-    <p className="muted">Montrés au client dans une petite notice sur la page de remerciement, une fois sa commande terminée, et reconnus par « Vérifier un numéro ». Séparez plusieurs numéros par une virgule.</p>
+    <p className="muted">Affichés au client après sa commande. Séparez les numéros par une virgule.</p>
     <div className="panel" style={{ marginTop: 10, display: 'grid', gap: 10 }}>
       <div className="field"><label htmlFor="pn-o">Numéros Orange Money</label><input id="pn-o" value={f.pay_orange} onChange={(e) => setF({ ...f, pay_orange: e.target.value })} placeholder="71 89 56 70" /></div>
       <div className="field"><label htmlFor="pn-w">Numéros Wave</label><input id="pn-w" value={f.pay_wave} onChange={(e) => setF({ ...f, pay_wave: e.target.value })} placeholder="74 06 34 99" /></div>
@@ -246,12 +252,12 @@ function Modules({ shop, toast, onSaved }: { shop: any; toast: (m: string) => vo
     toast(v ? on : off); onSaved();
   }
   const M: [string, string, string, string, string, string][] = [
-    ['closers_on', '📞', 'Espace closeur', 'Vos closeurs reçoivent les nouvelles commandes en premier : ils appellent, confirment, puis envoient au livreur de leur choix. Les livreurs ne voient une commande qu’une fois envoyée. Ajoutez vos closeurs dans Équipe.', 'Espace closeur activé', 'Espace closeur désactivé : les commandes reviennent à votre circuit habituel'],
-    ['errands_on', '🛒', 'Courses d’approvisionnement', 'Envoyer un livreur chercher des produits au Grand marché ou chez un fournisseur, avec avance, prime et reçu. Comptées dans ses paiements.', 'Courses d’approvisionnement activées', 'Courses d’approvisionnement retirées'],
+    ['closers_on', I.phone, 'Espace closeur', 'Ils appellent et confirment, puis envoient au livreur.', 'Espace closeur activé', 'Espace closeur désactivé : les commandes reviennent à votre circuit habituel'],
+    ['errands_on', I.shoppingCart, 'Courses d’approvisionnement', 'Envoyer un livreur acheter au marché : avance, prime, preuve.', 'Courses d’approvisionnement activées', 'Courses d’approvisionnement retirées'],
   ];
   return (<>
     <h2 style={{ fontSize: 16, marginTop: 22 }}>Modules optionnels</h2>
-    <p className="muted">Ajoutez seulement ce dont vous avez besoin. Un module désactivé disparaît de votre interface et de l’application de l’équipe.</p>
+    <p className="muted">Activez seulement ce qui vous sert.</p>
     <div className="panel md-list" style={{ marginTop: 10 }}>
       {M.map(([k, ic, t, d, on, off]) => (
         <label className="md-row" key={k}>
@@ -276,13 +282,13 @@ function MailKeys({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   }
   return (<>
     <h2 style={{ fontSize: 16, marginTop: 22 }}>E-mails des reçus</h2>
-    <p className="muted">Quand vous payez un closeur, son reçu part par e-mail. Service utilisé : Brevo, gratuit jusqu’à 300 e-mails par jour.</p>
+    <p className="muted">Le reçu du closeur part par e-mail (Brevo, gratuit jusqu’à 300 par jour).</p>
     <div className="panel" style={{ marginTop: 10, padding: 16, display: 'grid', gap: 10 }}>
       <span className={'pill t-' + (st?.key && st?.from ? 'ok' : 'warn')} style={{ justifySelf: 'start' }}>{st?.key && st?.from ? '✓ Prêt : envoi depuis ' + st.from : 'Pas encore configuré'}</span>
       <ol className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: 'grid', gap: 4 }}>
         <li>Créez un compte gratuit sur <a href="https://www.brevo.com" target="_blank" rel="noopener">brevo.com</a>.</li>
         <li>Dans « Expéditeurs, domaines », ajoutez votre adresse (ex. bkostore@gmail.com) et validez le code reçu.</li>
-        <li>Dans « SMTP et API », onglet « Clés API », créez une clé et collez-la ici. Ne l’envoyez jamais dans une discussion.</li>
+        <li>Brevo → SMTP et API → Clés API. Ne l’envoyez à personne.</li>
       </ol>
       <div className="two"><div className="field" style={{ marginTop: 0 }}><label htmlFor="mk-f">Adresse d’expéditeur vérifiée</label><input id="mk-f" type="email" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="bkostore@gmail.com" /></div>
         <div className="field" style={{ marginTop: 0 }}><label htmlFor="mk-k">Clé API Brevo {st?.key ? '(déjà enregistrée)' : ''}</label><input id="mk-k" type="password" value={k} onChange={(e) => setK(e.target.value)} placeholder={st?.key ? '•••••••• (laisser vide pour garder)' : 'xkeysib-…'} /></div></div>
@@ -312,18 +318,18 @@ function AgentKeys({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const active = (keys || []).filter((k) => !k.revoked_at);
   return (<>
     <h2 style={{ fontSize: 16, marginTop: 22 }}>Connecter une IA (Claude ou autre)</h2>
-    <p className="muted">Votre boutique a un serveur MCP, le standard utilisé par Claude et de plus en plus d’IA. Un agent peut lire vos commandes, chiffres, stock et équipe, et, si vous le permettez, faire certaines actions. Tout est noté dans le journal.</p>
+    <p className="muted">Une IA peut lire vos chiffres et, si vous l’autorisez, agir. Tout est noté dans le journal.</p>
     <div className="panel ag-box">
       <div className="ag-new">
         <div className="field" style={{ marginTop: 0 }}><label htmlFor="ag-n">Nom de l’agent</label><input id="ag-n" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Ex. Claude, ChatGPT, n8n" /></div>
         <div className="ag-sc">
           <label className={'cr-opt' + (scope === 'lecture' ? ' on' : '')}><input type="radio" name="ag-s" checked={scope === 'lecture'} onChange={() => setScope('lecture')} /><span><b>Lecture seule</b><small>Il lit commandes, chiffres, produits, équipe. Il ne change rien. Recommandé pour commencer.</small></span></label>
-          <label className={'cr-opt' + (scope === 'actions' ? ' on' : '')}><input type="radio" name="ag-s" checked={scope === 'actions'} onChange={() => setScope('actions')} /><span><b>Lecture + actions</b><small>Il peut aussi confirmer ou annuler une commande, la confier à un livreur, noter une dépense, changer un stock ou un prix. Jamais d’argent ni de suppression.</small></span></label>
+          <label className={'cr-opt' + (scope === 'actions' ? ' on' : '')}><input type="radio" name="ag-s" checked={scope === 'actions'} onChange={() => setScope('actions')} /><span><b>Lecture + actions</b><small>Il peut gérer commandes, stock et prix. Jamais d’argent ni de suppression.</small></span></label>
         </div>
         <button type="button" className="btn primary" disabled={busy} onClick={create}>Créer la connexion</button>
       </div>
       {fresh && <div className="ag-fresh">
-        <b>✅ Connexion créée. Copiez l’adresse maintenant : elle ne sera plus affichée.</b>
+        <b>{I.circleCheck} Connexion créée. Copiez l’adresse maintenant : elle ne sera plus affichée.</b>
         <code>{url}</code>
         <div className="stack" style={{ flexDirection: 'row', flexWrap: 'wrap' }}><button type="button" className="btn sm primary" onClick={() => cp(url, 'Adresse copiée')}>Copier l’adresse</button><button type="button" className="btn sm" onClick={() => cp(fresh.key, 'Clé copiée')}>Copier la clé seule</button></div>
         <details open><summary>Avec Claude (claude.ai, appli ordinateur ou téléphone)</summary><ol><li>Ouvrez <b>Personnaliser → Connecteurs</b>, puis <b>Ajouter un connecteur personnalisé</b>.</li><li>Collez l’adresse ci-dessus dans « URL du serveur MCP », choisissez <b>Sans connexion</b>, puis <b>Ajouter</b>.</li><li>Dans une discussion, activez le connecteur avec le bouton <b>+</b> → Connecteurs, puis demandez par exemple : « Combien de commandes livrées cette semaine et quel bénéfice ? »</li></ol></details>
@@ -333,14 +339,14 @@ function AgentKeys({ shop, toast }: { shop: any; toast: (m: string) => void }) {
           <li>« Réécris l’accroche et la description du Correcteur de posture pour qu’elles vendent mieux, montre-moi avant de modifier. »</li>
           <li>« Quels produits ont le plus de refus ce mois-ci, et pourquoi d’après les commandes ? »</li>
           <li>« Crée un brouillon pour une lampe solaire à 12 900 F avec une description, et donne-moi le lien d’aperçu. »</li>
-        </ul><p className="muted">Claude ne peut pas filmer : il écrit les scripts et, si vous avez connecté un outil de vidéo ou de voix (par exemple ElevenLabs), il peut s’en servir avec les données de votre boutique.</p></details>
+        </ul><p className="muted">Claude écrit les scripts, il ne filme pas.</p></details>
         <details><summary>Avec Claude Code</summary><code>claude mcp add --transport http bko-store {url}</code></details>
         <details><summary>Avec ChatGPT (GPT personnalisé), Gemini ou une autre IA</summary><ol>
           <li><b>Si l’IA accepte MCP</b> (ChatGPT en mode développeur, Cursor, Windsurf…) : donnez-lui l’adresse ci-dessus.</li>
           <li><b>Sinon, avec des « Actions » OpenAPI</b> (GPT personnalisé de ChatGPT, Gemini, n8n, Make, Zapier) : importez le schéma <code>{origin + '/api/agent/openapi'}</code>, authentification <b>Clé API · Bearer</b>, et collez la clé seule.</li>
-          <li>Les mêmes protections s’appliquent à toutes les IA : seulement votre boutique, rien de secret, tout est noté dans le journal.</li></ol></details>
+          <li>Mêmes protections pour toutes les IA.</li></ol></details>
         <details><summary>Avec une autre IA ou un outil d’automatisation (ChatGPT, n8n, Make…)</summary><p>Si elle accepte un serveur MCP, donnez-lui la même adresse. Sinon, en HTTP simple :</p><code>{'POST ' + origin + '/api/agent\nAuthorization: Bearer ' + fresh.key + '\n{"tool": "commandes", "args": {"periode": "semaine"}}'}</code><p>Liste des outils : ouvrez {origin}/api/agent dans un navigateur.</p></details>
-        <p className="muted" style={{ fontSize: 12.5 }}>Cette adresse donne accès à votre boutique : ne la partagez pas, ne la collez pas dans une discussion publique. En cas de doute, révoquez-la.</p>
+        <p className="muted" style={{ fontSize: 12.5 }}>Ne partagez pas cette adresse. En cas de doute, révoquez-la.</p>
       </div>}
       {keys && keys.length > 0 && <ul className="rows">{keys.map((k) => (
         <li key={k.id}><div className="grow"><strong>{k.name}</strong> <span className={'pill t-' + (k.revoked_at ? 'mute' : k.scope === 'actions' ? 'warn' : 'ok')}>{k.revoked_at ? 'Révoquée' : k.scope === 'actions' ? 'Lecture + actions' : 'Lecture seule'}</span>
