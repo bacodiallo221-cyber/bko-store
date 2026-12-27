@@ -1,4 +1,5 @@
 'use client';
+import { productPath } from '@/lib/seo';
 import { useShop } from '@/lib/shopctx';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -32,7 +33,7 @@ export function HeroSlider({ items, shop }: { items: any[]; shop: any }) {
         const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
         return <><span className="z-tag">{off >= 5 ? '−' + off + ' % aujourd’hui' : 'Nouveau'}</span><h1>{p.name}</h1>{p.tagline && <p>{p.tagline}</p>}
           <div className="z-pr"><b>{fmt(p.price, p.cur)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}</div>
-          <Link href={B + '/produit/' + p.id} className="btn z-w">Commander</Link></>;
+          <Link href={B + productPath(p)} className="btn z-w">Commander</Link></>;
       })()}</div>
     </section>
   );
@@ -91,7 +92,7 @@ export function RecentToast({ recent, products }: { recent: any[]; products: any
   const r = items[Math.max(0, k)]; const m = Math.max(1, Math.round((Date.now() - +new Date(r.at)) / 60000));
   const ago = m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.round(m / 60) + ' h' : 'il y a ' + Math.round(m / 1440) + ' j';
   return (
-    <Link href={B + '/produit/' + r.p.id} className={'z-toast' + (k >= 0 ? ' on' : '')} aria-live="polite" tabIndex={k >= 0 ? 0 : -1}>
+    <Link href={B + productPath(r.p)} className={'z-toast' + (k >= 0 ? ' on' : '')} aria-live="polite" tabIndex={k >= 0 ? 0 : -1}>
       {r.p.images?.[0] && <img src={r.p.images[0]} alt="" />}<span><b>{r.p.name}</b>Commandé à {r.place} · {ago}</span>
     </Link>
   );
@@ -116,7 +117,7 @@ export function ProductCard({ p, i = 0, loyalty = 0 }: { p: any; i?: number; loy
   const isNew = p.created_at && Date.now() - +new Date(p.created_at) < 14 * 864e5;
   return (
     <Reveal as="div" delay={(i % 4) * 70} className="pc-wrap">
-      <Link href={B + '/produit/' + p.id} className={'pc' + (out ? ' out' : '')} aria-disabled={out}>
+      <Link href={B + productPath(p)} className={'pc' + (out ? ' out' : '')} aria-disabled={out}>
         <span className="pc-img">
           {p.images?.[0] ? <><img src={p.images[0]} alt="" loading="lazy" />{p.images[1] && <img className="pc-2" src={p.images[1]} alt="" loading="lazy" />}</> : <span className="pc-ph">{p.name.slice(0, 2).toUpperCase()}</span>}
           <span className="pc-tags">{out ? <span className="tag out">Épuisé</span> : <>{off >= 5 && <span className="tag off">−{off} %</span>}{isNew && <span className="tag new">Nouveau</span>}{p.stock <= 5 && <span className="tag low">Plus que {p.stock}</span>}</>}</span>

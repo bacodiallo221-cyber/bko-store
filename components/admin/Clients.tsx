@@ -2,6 +2,7 @@
 import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb, shopBase } from '@/lib/supabase';
+import { productPath } from '@/lib/seo';
 import { fmt, num, errText } from '@/lib/format';
 import { fmtPhone, waLink, showPhone } from '@/lib/phone';
 
@@ -51,7 +52,7 @@ export default function Clients({ shop, toast, onSaved }: { shop: any; toast: (m
   function message(c: Client) {
     if (!prod) return '';
     const first = c.name.split(' ')[0];
-    const link = location.origin + shopBase(shop?.slug) + '/produit/' + prod.id + '?utm_source=whatsapp&utm_medium=relance';
+    const link = location.origin + shopBase(shop?.slug) + productPath(prod) + '?utm_source=whatsapp&utm_medium=relance';
     return 'Bonjour ' + first + ' 👋\nNouveau chez ' + shop.name + ' : *' + prod.name + '* à ' + fmt(prod.price) + (prod.compare_price ? ' au lieu de ' + fmt(prod.compare_price) : '') + '.'
       + (loyalty ? '\n🎁 Comme vous êtes déjà client(e), vous avez −' + loyalty + ' % en plus, appliqués automatiquement avec votre numéro.' : '')
       + '\n💵 Paiement à la livraison.\n👉 ' + link + '\n\n(Répondez STOP pour ne plus recevoir nos offres.)';

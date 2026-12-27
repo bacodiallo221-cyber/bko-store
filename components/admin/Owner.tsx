@@ -158,20 +158,20 @@ function PlatformHealth({ toast }: { toast: (m: string) => void }) {
   const okKa = ka && ka.ok; const ageH = okKa && ka.at ? Math.round((Date.now() - new Date(ka.at).getTime()) / 36e5) : null;
   return <div className="ow-card ow-health">
     <div className="ow-h"><b>Santé de la plateforme</b></div>
-    <p className="ow-l">{ka === undefined ? '… vérification du signal d’activité' : okKa ? '✓ Signal d’activité Supabase OK (la base ne se met pas en pause). Vercel l’envoie chaque jour.' : (I.triangleAlert + ' Signal d’activité injoignable : vérifiez que vercel.json et app/api/keepalive/route.ts sont sur GitHub.')}{ageH != null && ageH > 30 ? ' Dernier passage automatique il y a ' + ageH + ' h.' : ''}</p>
+    <p className="ow-l">{ka === undefined ? '… vérification du signal d’activité' : okKa ? '✓ Signal d’activité Supabase OK (la base ne se met pas en pause). L’hébergeur l’envoie chaque jour.' : (I.triangleAlert + ' Signal d’activité injoignable : vérifiez que vercel.json et app/api/keepalive/route.ts sont sur GitHub.')}{ageH != null && ageH > 30 ? ' Dernier passage automatique il y a ' + ageH + ' h.' : ''}</p>
     <p className="ow-l">{pub === undefined ? '…' : pub ? '✓ Notifications même app fermée : clé créée.' : (I.bell + ' Notifications même app fermée : pas encore activées.')}</p>
     {priv ? <div className="ow-key">
       <p className="ow-l"><b>Dernière étape (2 min), à faire une seule fois :</b></p>
       <ol className="ow-l" style={{ paddingLeft: 18, margin: '4px 0' }}>
         <li>Copiez la clé privée ci-dessous (ne l’envoyez à personne, ni en capture).</li>
-        <li>Vercel → votre projet → <b>Settings → Environment Variables</b> → Name : <code>VAPID_PRIVATE_KEY</code> → Value : collez → <b>Save</b>.</li>
+        <li>Votre hébergeur (Netlify ou Vercel) → votre projet → variables d’environnement (<b>Environment variables</b>) → Name : <code>VAPID_PRIVATE_KEY</code> → Value : collez → <b>Save</b>.</li>
         <li><b>Deployments</b> → ⋯ sur la ligne du haut → <b>Redeploy</b>.</li>
         <li>Sur chaque téléphone (vous, le livreur) : touchez « Activer les alertes ».</li>
       </ol>
       <code className="ow-secret">{priv}</code>
       <div className="ow-row"><button className="btn sm primary" onClick={async () => { try { await navigator.clipboard.writeText(priv); toast('Clé privée copiée'); } catch { toast('Sélectionnez la clé et copiez-la'); } }}>Copier la clé privée</button>
         <button className="btn sm" onClick={() => setPriv('')}>J’ai fini, masquer</button></div>
-      <p className="ow-s">Cette clé n’est montrée qu’une fois et n’est enregistrée nulle part ailleurs que dans Vercel.</p>
+      <p className="ow-s">Cette clé n’est montrée qu’une fois et n’est enregistrée nulle part ailleurs que chez votre hébergeur.</p>
     </div> : <div className="ow-row"><button className="btn sm" disabled={busy} onClick={gen}>{busy ? '…' : pub ? (sure ? 'Confirmer : tous les téléphones devront réactiver les alertes' : 'Recréer la clé') : 'Activer les notifications (créer la clé)'}</button></div>}
   </div>;
 }

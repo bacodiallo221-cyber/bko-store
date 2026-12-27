@@ -28,6 +28,15 @@ export async function getStore(slug: string = SHOP_SLUG) {
   return data as any;
 }
 
+// Même lecture, mais on sait si c'est la base qui ne répond pas (coupure, pause, quota) ou la boutique qui n'existe pas.
+export async function readStore(slug: string): Promise<{ data: any; down: boolean }> {
+  try {
+    const r = await fetch(URL + '/rest/v1/rpc/store_get', { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_slug: slug }) });
+    if (!r.ok) return { data: null, down: r.status === 402 || r.status === 408 || r.status === 429 || r.status >= 500 };
+    return { data: await r.json(), down: false };
+  } catch { return { data: null, down: true }; }
+}
+
 // Serveur : page d'un produit en brouillon, seulement avec son lien secret d'aperçu.
 export async function getPreview(id: string, token: string) {
   const U = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -13,7 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
   let mb: URL | undefined; try { mb = new URL(await siteUrl()); } catch {}
   return {
     metadataBase: mb,
-    title: { default: name, template: '%s · ' + name },
+    title: { default: st?.shop ? name + ' : achat en ligne à ' + (st.shop.city_label || 'Bamako') + ', paiement à la livraison' : name, template: '%s · ' + name },
     description: desc.trim(),
     manifest: '/manifest.webmanifest',
     appleWebApp: { capable: true, title: 'Zelvo', statusBarStyle: 'default' },

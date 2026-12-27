@@ -16,7 +16,7 @@ export default async function Mentions() {
           {s.rccm && <li>RCCM : {s.rccm}</li>}{s.nif && <li>NIF : {s.nif}</li>}
           <li>Adresse : <V v={s.address} /></li><li>Téléphone / WhatsApp : <V v={[s.whatsapp, s.phone2, s.phone3].filter(Boolean).map((x: string) => '+223 ' + x.replace(/(\d{2})(?=\d)/g, '$1 ')).join(' · ')} /></li><li>E-mail : <V v={s.email} /></li>
           {s.apdp_number && <li>Données personnelles : traitement déclaré à l’APDP sous le n° {s.apdp_number}</li>}
-          <li>Hébergement : Supabase et Vercel</li>
+          <li>Hébergement : Supabase et {process.env.ZV_HOST || 'Vercel'}</li>
         </ul>
         <p className="muted">Informations prévues par la loi n° 2016-012 du 6 mai 2016 (art. 16).</p>
       </article>

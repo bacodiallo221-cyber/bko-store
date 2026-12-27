@@ -43,7 +43,7 @@ export function contractText(p: ContractInput): string {
     '',
     '3. Marchandise. Les produits confiés restent la propriété de la boutique. Le membre en est responsable jusqu’à leur livraison au client ou leur retour à la boutique. Tout produit manquant ou abîmé par sa faute lui est demandé.',
     '',
-    '4. Prix et ventes. Le membre ne change aucun prix, ne fait aucune remise sans l’accord écrit de la boutique, et ne vend jamais les produits de la boutique ni des produits semblables pour son propre compte auprès de ses clients.',
+    '4. Prix et ventes. Le membre ne change aucun prix, ne fait aucune remise sans l’accord de la boutique (les montants que l’application lui propose valent accord ; toute remise doit y être enregistrée et le client paie exactement le total affiché), et ne vend jamais les produits de la boutique ni des produits semblables pour son propre compte auprès de ses clients.',
     '',
     '5. Clients. Les noms, numéros et adresses des clients sont confidentiels. Le membre ne les garde pas, ne les partage pas et ne les contacte que pour le travail de la boutique.',
     '',

@@ -20,6 +20,7 @@ import Clients from './Clients';
 import Cap from '@/components/admin/Cap';
 import Cockpit from './Cockpit';
 import ClientFile from './ClientFile';
+import Backup from './Backup';
 import Studio from './Studio';
 import Veille from './Veille';
 import Finance from './Finance';
@@ -294,6 +295,7 @@ function Dashboard({ session }: { session: any }) {
         {reqs.length > 0 && tab !== 'team' && reqSeen !== reqs[0].id && <div className="zs-req"><button type="button" onClick={() => setTab('team')}>{I.wallet} {reqs[0].m?.display_name || 'Un closeur'} demande son paiement : {num(reqs[0].amount)} F{reqs.length > 1 ? ' (+' + (reqs.length - 1) + ' autre' + (reqs.length > 2 ? 's' : '') + ')' : ''} <b>Payer →</b></button><button type="button" className="x" aria-label="Masquer" onClick={() => setReqSeen(reqs[0].id)}>✕</button></div>}
         {tab !== 'home' && <h1 className="zs-title">{TITLES[tab]}</h1>}
         <Boundary key={tab} name={tab}>
+        {tab === 'home' && <Backup shop={shop} toast={toast} compact />}
         {tab === 'home' && <Cockpit shop={shop} toast={toast} onGo={setTab} pulse={pulse} />}
         {tab === 'cap' && <Cap shop={shop} toast={toast} onGo={setTab} onSaved={loadShop} />}
         {tab === 'orders' && <Orders shop={shop} toast={toast} />}

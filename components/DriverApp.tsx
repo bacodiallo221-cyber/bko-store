@@ -26,7 +26,7 @@ const ERR: Record<string, string> = {
   INVITE_INVALID: 'Numéro ou code incorrect, ou code expiré. Seuls les membres ajoutés par la boutique peuvent se connecter.',
   WRONG_KIND: 'Ce numéro n’est pas enregistré avec ce rôle. Touchez l’autre rôle (Livreur ou Closeur) en haut.',
   PHONE_BANNED: 'Ce numéro a été bloqué par le propriétaire de l’application. Contactez la boutique.',
-  NOT_CLOSER: 'L’espace closeur n’est pas activé par la boutique.', PROFILE_REQUIRED: 'Remplissez d’abord vos infos de paiement.', ALREADY_PENDING: 'Une demande est déjà en attente.', MONTH_LIMIT: 'Déjà 2 demandes ce mois-ci : la boutique vous paiera en fin de mois.', NOTHING_TO_PAY: 'Rien à recevoir pour le moment.', BAD_EMAIL: 'Adresse e-mail invalide.', BAD_ACCOUNT: 'Numéro ou compte invalide.', NAME_REQUIRED: 'Indiquez le nom du titulaire du compte.', BAD_METHOD: 'Choisissez un moyen de paiement.', BAD_DISCOUNT: 'Réduction de 500 à 2 500 F, par paliers de 500 F.', DISCOUNT_TOO_HIGH: 'Réduction trop forte pour cette commande (30 % du prix maximum).', NOT_YOUR_ORDER: 'Cette commande n’est plus dans votre liste. Actualisez.',
+  NOT_CLOSER: 'L’espace closeur n’est pas activé par la boutique.', PROFILE_REQUIRED: 'Remplissez d’abord vos infos de paiement.', ALREADY_PENDING: 'Une demande est déjà en attente.', MONTH_LIMIT: 'Déjà 2 demandes ce mois-ci : la boutique vous paiera en fin de mois.', NOTHING_TO_PAY: 'Rien à recevoir pour le moment.', BAD_EMAIL: 'Adresse e-mail invalide.', BAD_ACCOUNT: 'Numéro ou compte invalide.', NAME_REQUIRED: 'Indiquez le nom du titulaire du compte.', BAD_METHOD: 'Choisissez un moyen de paiement.', BAD_DISCOUNT: 'Réduction par paliers de 500 F.', DISCOUNT_TOO_HIGH: 'Réduction trop forte pour cette commande. Demandez au responsable.', NOT_YOUR_ORDER: 'Cette commande n’est plus dans votre liste. Actualisez.',
   DRIVER_NOT_ACTIVE: 'Ce livreur n’est pas encore connecté à l’application.', DRIVER_NOT_ALLOWED: 'Ce livreur n’est pas autorisé pour ces produits.',
   NOT_YOUR_CALL: 'Ce client n’est plus dans votre liste. Actualisez.', NOT_YOUR_DELIVERY: 'Ce colis n’est plus dans votre liste. Actualisez.',
   TICKET_REQUIRED: 'Entrez le numéro du ticket du car.', FEE_REQUIRED: 'Entrez le montant payé à la compagnie.', REASON_REQUIRED: 'Choisissez ce qui s’est passé.', ALREADY_TODAY: 'Déjà noté aujourd’hui pour ce colis.', BAD_DATE: 'Choisissez une date et une heure.', BUS_ORDER: 'Pour un envoi par car, la boutique confirme le retrait à l’arrivée.',
@@ -241,6 +241,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
                 <button type="button" onClick={() => setSheet({ k: 'when', o: { ...c, mode: 'programme' } })}>{I.calendar} Programmer</button>
                 <button type="button" className="bad" onClick={() => setSheet({ k: 'cancel', o: c })}>✕ Annuler</button>
               </div>
+              {me.also_closer && <button type="button" className="lv-ask" onClick={() => setSheet({ k: 'remise', o: c })}>{I.messageCircle} Le client demande une réduction ?</button>}
             </article>);
         })}</div>)}
 
@@ -310,7 +311,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       {sheet?.k === 'ticket' && <TicketSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (t, fee, url, who) => { const o = sheet.o; if (who) { const { error } = await sb().rpc('driver_no_receipt', { p_order: o.order_id, p_contact: who }); if (error) return say(msg(error)); } const ok = await report(o, 'remis', t, fee, url); if (ok && o.customer_phone) setSheet({ k: 'tell', o: { ...o, ticket: who ? '' : t, who, fee, url } }); }} />}
       {sheet?.k === 'errand' && <ErrandSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (spent, url, note, qty) => { const { error } = await sb().rpc('driver_errand_done', { p_id: sheet.o.id, p_spent: spent, p_receipt: url, p_note: note, ...(qty != null ? { p_qty: qty } : {}) }); if (error) return say(msg(error)); setSheet(null); say('Course enregistrée : +' + num(sheet.o.fee) + ' F'); load(); }} />}
       {sheet?.k === 'delegate' && <DelegateSheet o={sheet.o} me={me} cur={dg[sheet.o.order_id]} onClose={() => setSheet(null)} onChanged={load} say={say} />}
-      {sheet?.k === 'remise' && <DiscountSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onRefresh={async () => { await load(); setSheet(null); say('Montant actualisé'); }} />}
+      {sheet?.k === 'remise' && <DiscountSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onRefresh={async () => { await load(); setSheet(null); say('Montant actualisé'); }} onDone={async (t, v) => { await load(); setSheet(null); say(v ? 'Réduction de ' + num(v) + ' F : encaissez ' + num(t) + ' F' : 'Réduction retirée'); }} />}
       {sheet?.k === 'tell' && <TellSheet o={sheet.o} me={me} onClose={() => setSheet(null)} />}
       {sheet?.k === 'busfail' && <BusFailSheet o={sheet.o} onClose={() => setSheet(null)} onOk={async (r) => { const { error } = await sb().rpc('driver_bus_failed', { p_order: sheet.o.order_id, p_reason: r }); if (error) return say(msg(error)); setSheet(null); say('Noté : 1 000 F de dédommagement. Le colis reste chez vous pour demain.'); load(); }} />}
       {sheet?.k === 'receipt' && <ReceiptSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (fee, url, who) => { if (who) { const r = await sb().rpc('driver_no_receipt', { p_order: sheet.o.order_id, p_contact: who }); if (r.error) return say(msg(r.error)); } const { error } = await sb().rpc('driver_receipt', { p_order: sheet.o.order_id, p_fee: fee, p_receipt: url }); if (error) return say(msg(error)); setSheet(null); say('Reçu enregistré'); load(); }} />}
@@ -442,20 +443,22 @@ function BusFailSheet({ o, onClose, onOk }: { o: Del; onClose: () => void; onOk:
 function Skel() { return <div className="lv-list"><div className="lv-skel" /><div className="lv-skel" /></div>; }
 function Empty({ t, s }: { t: string; s: string }) { return <div className="lv-empty"><b>{t}</b><span>{s}</span></div>; }
 
-// Demande de réduction : le livreur ne négocie jamais. Phrases prêtes, puis appel au responsable si le client insiste.
-function DiscountSheet({ o, me, onClose, onRefresh }: { o: Del; me: Me; onClose: () => void; onRefresh: () => void }) {
-  const boss = (me.boss_phones || [])[0] || me.shop_phone || '';
-  return <Sheet title={'Réduction demandée · colis n° ' + o.number} onClose={onClose}>
-    <p className="lv-msg lv-rule"><b>Vous ne baissez jamais le prix vous-même.</b> Le montant à remettre à la boutique reste {num(o.amount_due)} F : une réduction non validée sort de votre poche.</p>
-    <p className="lv-mute" style={{ margin: '4px 0 6px' }}>Dites-lui calmement, avec le sourire :</p>
+// Demande de réduction. Livreur-closeur : les montants autorisés par la boutique sur ce produit. Sinon : phrases prêtes, puis appel au responsable.
+function DiscountSheet({ o, me, onClose, onRefresh, onDone }: { o: any; me: Me; onClose: () => void; onRefresh: () => void; onDone: (total: number, v: number) => void }) {
+  const boss = (me.boss_phones || [])[0] || me.shop_phone || ''; const r = useRoom(o.order_id); const can = !!r && (r.max > 0 || r.now > 0); const due = o.amount_due ?? o.amount;
+  return <Sheet title={'Réduction demandée · n° ' + o.number} onClose={onClose}>
+    {!r ? <p className="lv-mute">Calcul…</p> : <>
+    <p className="lv-mute" style={{ margin: '0 0 6px' }}>D’abord, dites-lui calmement :</p>
     <ul className="lv-say">
       <li>« Le prix est le même pour tous nos clients, c’est le prix affiché sur le site. »</li>
       <li>« Regardez et essayez le produit d’abord. S’il ne vous plaît pas, vous ne payez rien. »</li>
-      <li>« En recommandant chez {me.shop}, vous avez la remise client fidèle sur vos prochaines commandes. »</li>
+      {!can && <li>« En recommandant chez {me.shop}, vous avez la remise client fidèle sur vos prochaines commandes. »</li>}
     </ul>
-    <p className="lv-mute" style={{ margin: '10px 0 6px' }}>Il insiste ? Appelez le responsable : lui seul accorde une remise.</p>
-    {boss && <a className="lv-btn acc big" href={telHref(boss)}>{I.phone} Appeler le responsable</a>}
-    <button type="button" className="lv-btn ghost" onClick={onRefresh}>Actualiser le montant</button>
+    {can ? <><p style={{ margin: '14px 0 6px', fontWeight: 700 }}>Il insiste ? Vous pouvez baisser</p><DiscountPick id={o.order_id} r={r} onDone={onDone} /></>
+      : <p className="lv-msg lv-rule"><b>Vous ne baissez pas le prix vous-même.</b> Le montant à remettre à la boutique reste {num(due)} F : une réduction non validée sort de votre poche.</p>}
+    <p className="lv-mute" style={{ margin: '10px 0 6px' }}>{can ? 'Il veut plus ? Seul le responsable peut décider.' : 'Il insiste ? Appelez le responsable : lui seul accorde une remise.'}</p>
+    {boss && <a className={'lv-btn big ' + (can ? 'ghost' : 'acc')} href={telHref(boss)}>{I.phone} Appeler le responsable</a>}
+    <button type="button" className="lv-btn ghost" onClick={onRefresh}>Actualiser le montant</button></>}
   </Sheet>;
 }
 
@@ -586,7 +589,7 @@ function CloserHome({ me, onOut }: { me: Me; onOut: () => void }) {
       {sheet?.k === 'edit' && <Sheet title={'Modifier · n° ' + sheet.o.number} onClose={() => setSheet(null)}><EditOrder id={sheet.o.order_id} big="lv-btn acc big" onDone={(m) => { setSheet(null); say(m); load(); }} /></Sheet>}
       {sheet?.k === 'when' && <WhenSheet o={sheet.o} onClose={() => setSheet(null)} onOk={(iso) => result(sheet.o, sheet.o.mode, { when: iso })} />}
       {sheet?.k === 'cancel' && <CancelSheet o={sheet.o} onClose={() => setSheet(null)} onOk={(r, n) => result(sheet.o, 'annule', { reason: r, note: n })} />}
-      {sheet?.k === 'disc' && <CloserDiscount o={sheet.o} onClose={() => setSheet(null)} onDone={(t, v) => { setSheet(null); say(v ? 'Réduction de ' + num(v) + ' F : nouveau total ' + num(t) + ' F' : 'Réduction retirée'); load(); }} />}
+      {sheet?.k === 'disc' && <CloserDiscount o={sheet.o} boss={(me.boss_phones || [])[0] || me.shop_phone || ''} onClose={() => setSheet(null)} onDone={(t, v) => { setSheet(null); say(v ? 'Réduction de ' + num(v) + ' F : nouveau total ' + num(t) + ' F' : 'Réduction retirée'); load(); }} />}
       {sheet?.k === 'cat' && <CloserCatalog onClose={() => setSheet(null)} />}
       {sheet?.k === 'pays' && <CloserCountry me={me} say={say} onClose={() => setSheet(null)} />}
       {sheet?.k === 'pay' && <CloserPay onClose={() => setSheet(null)} onChanged={load} start={sheet.o?.start} />}
@@ -625,21 +628,34 @@ function ShipToDriver({ o, onClose, onDone }: { o: CO; onClose: () => void; onDo
   </Sheet>;
 }
 
-// Réduction au téléphone : 500 à 2 500 F, si le client l'a obtenue. Le livreur voit directement le nouveau montant.
-function CloserDiscount({ o, onClose, onDone }: { o: CO; onClose: () => void; onDone: (total: number, v: number) => void }) {
-  const [v, setV] = useState<number>(o.closer_discount || 0); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const base = o.amount + (o.closer_discount || 0); const max = Math.floor((o.items_total || base) * 0.3);
+// Réduction que la boutique autorise sur ce produit : seuls ces montants s'affichent. Le livreur voit directement le nouveau total.
+type Room = { max: number; now: number; total: number };
+function useRoom(id: string) {
+  const [r, setR] = useState<Room | null>(null);
+  useEffect(() => { let on = true; sb().rpc('discount_room', { p_order: id }).then(({ data }: any) => { if (on) setR(data?.total != null ? data : { max: 0, now: 0, total: 0 }); }); return () => { on = false; }; }, [id]);
+  return r;
+}
+function DiscountPick({ id, r, car, onDone }: { id: string; r: Room; car?: boolean; onDone: (total: number, v: number) => void }) {
+  const [v, setV] = useState(r.now); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const base = r.total + r.now, top = Math.max(r.max, r.now); const steps = Array.from({ length: Math.floor(top / 500) + 1 }, (_, i) => i * 500);
   async function go() {
-    setBusy(true); const { data, error } = await sb().rpc('closer_discount', { p_order: o.order_id, p_amount: v });
+    setBusy(true); const { data, error } = await sb().rpc('closer_discount', { p_order: id, p_amount: v });
     if (error) { setBusy(false); return setErr(msg(error)); }
     onDone(data, v);
   }
-  return <Sheet title={'Réduction · commande #' + o.number} onClose={onClose}>
-    <p className="lv-mute" style={{ marginTop: 0 }}>La boutique voit chaque réduction, à votre nom.</p>
-    <div className="cl-dv">{[0, 500, 1000, 1500, 2000, 2500].map((x) => <button key={x} type="button" className={v === x ? 'on' : ''} disabled={x > max} onClick={() => { setV(x); setErr(''); }}>{x ? '−' + num(x) + ' F' : 'Aucune'}</button>)}</div>
-    <div className="cl-dt"><span>Total à payer par le client</span><b>{num(base - v)} F{o.bus_fee_after ? ' + car' : ''}</b>{v > 0 && <s>{num(base)} F</s>}</div>
+  return <>
+    <p className="lv-mute" style={{ marginTop: 0 }}>Limite sur cette commande : <b>{num(r.max)} F</b>. Commencez petit. La boutique voit chaque réduction, à votre nom.</p>
+    <div className="cl-dv">{steps.map((x) => <button key={x} type="button" className={v === x ? 'on' : ''} aria-pressed={v === x} onClick={() => { setV(x); setErr(''); }}>{x ? '−' + num(x) + ' F' : 'Aucune'}</button>)}</div>
+    <div className="cl-dt"><span>Total à payer par le client</span><b>{num(base - v)} F{car ? ' + car' : ''}</b>{v > 0 && <s>{num(base)} F</s>}</div>
     {err && <p className="lv-err" role="alert">{err}</p>}
-    <button type="button" className="lv-btn acc big" disabled={busy || v === (o.closer_discount || 0)} onClick={go}>{busy ? <i className="lv-spin" /> : v ? 'Appliquer −' + num(v) + ' F' : 'Retirer la réduction'}</button>
+    <button type="button" className="lv-btn acc big" disabled={busy || v === r.now} onClick={go}>{busy ? <i className="lv-spin" /> : v ? 'Appliquer −' + num(v) + ' F' : r.now ? 'Retirer la réduction' : 'Choisissez un montant'}</button>
+  </>;
+}
+function CloserDiscount({ o, boss, onClose, onDone }: { o: CO; boss: string; onClose: () => void; onDone: (total: number, v: number) => void }) {
+  const r = useRoom(o.order_id);
+  return <Sheet title={'Réduction · commande #' + o.number} onClose={onClose}>
+    {!r ? <p className="lv-mute">Calcul…</p> : r.max || r.now ? <DiscountPick id={o.order_id} r={r} car={o.bus_fee_after} onDone={onDone} />
+      : <><p className="lv-msg lv-rule">Pas de réduction autorisée sur cette commande. Si le client insiste, demandez au responsable.</p>{boss && <a className="lv-btn acc big" href={telHref(boss)}>{I.phone} Appeler le responsable</a>}</>}
   </Sheet>;
 }
 

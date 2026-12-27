@@ -1,0 +1,7 @@
+# Hébergement Netlify : la vente est autorisée sur l'offre gratuite.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"

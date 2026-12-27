@@ -13,21 +13,24 @@ import { Countdown, StickyCta, Gallery, Tabs } from '@/components/Urgency';
 import { ProductCard } from '@/components/Showcase';
 import ProductLanding from '@/components/ProductLanding';
 import { getPreview } from '@/lib/supabase';
+import { siteUrl } from '@/lib/store';
+import { cut, productId, productPath, seoDesc, seoTitle } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(props: { params: Promise<{ id: string }>; searchParams: Promise<{ apercu?: string }> }) {
-  const params = await props.params, searchParams = await props.searchParams;
+  const params = { id: productId((await props.params).id) }, searchParams = await props.searchParams;
   if (searchParams?.apercu) return { title: 'Aperçu', robots: { index: false, follow: false } };
   const store = await getStore(); const p = store?.products.find((x: any) => x.id === params.id);
   if (!p) return {};
-  // Aperçu WhatsApp / Facebook : le prix et « paiement à la livraison » se voient avant même d'ouvrir le lien.
+  // Google : titre et description calculés depuis la fiche. WhatsApp et Facebook : le nom, le prix et « paiement à la livraison ».
+  const city = store.shop.city_label || 'Bamako'; const url = (await base()) + productPath(p);
   const d = [Number(p.price) ? Number(p.price).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' F' : '', 'Paiement à la livraison', p.tagline || p.description?.slice(0, 110)].filter(Boolean).join(' · ');
-  return { title: p.name, description: d, openGraph: { title: p.name, description: d, images: p.images?.slice(0, 1), type: 'website' } };
+  return { title: seoTitle(p, city, store.shop.name), description: seoDesc(p, city), alternates: { canonical: url }, openGraph: { title: p.name, description: d, url, images: p.images?.slice(0, 1), type: 'website', siteName: store.shop.name, locale: 'fr_FR' }, twitter: { card: 'summary_large_image', title: p.name, description: d, images: p.images?.slice(0, 1) } };
 }
 
 export default async function ProductPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ apercu?: string }> }) {
-  const params = await props.params, searchParams = await props.searchParams;
+  const params = { id: productId((await props.params).id) }, searchParams = await props.searchParams;
   const B = await base();
   const store = await getStore();
   if (!store) return <NotReady />;
@@ -51,9 +54,15 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
     ...store.products.filter((x: any) => x.id !== p.id && x.stock > 0 && x.category_id !== p.category_id)].slice(0, 4);
   // Page de vente moderne par défaut ; « classique » garde l'ancienne mise en page à onglets.
   const rv = p.reviews || [];
-  const ld = { '@context': 'https://schema.org', '@type': 'Product', name: p.name, image: p.images || [], description: String(p.tagline || p.description || p.name).slice(0, 500), brand: { '@type': 'Brand', name: store.shop.name },
-    offers: { '@type': 'Offer', price: p.price, priceCurrency: p.cur || 'XOF', availability: 'https://schema.org/' + (p.stock > 0 ? 'InStock' : 'OutOfStock') },
-    ...(rv.length ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: (rv.reduce((x: number, r: any) => x + r.rating, 0) / rv.length).toFixed(1), reviewCount: rv.length } } : {}) };
+  const site = await siteUrl(); const abs = (u: string) => /^https?:/.test(u) ? u : site + u; const url = site + B + productPath(p);
+  const zone = (store.zones || []).find((z: any) => z.mode === 'livreur' && !z.by_distance); const qa = faq.flatMap((b: any) => (b.items || []).filter((x: any) => x?.q && x?.a));
+  const ld: any[] = [{ '@context': 'https://schema.org', '@type': 'Product', '@id': url, url, sku: p.id, name: p.name, image: (p.images || []).map(abs), description: cut([p.tagline, p.description].filter(Boolean).join('. ').replace(/([.!?])\s*\./g, '$1') || p.name, 900), ...(cat ? { category: cat.name } : {}),
+    offers: { '@type': 'Offer', url, price: p.price, priceCurrency: p.cur || 'XOF', itemCondition: 'https://schema.org/NewCondition', availability: 'https://schema.org/' + (p.stock > 0 ? 'InStock' : 'OutOfStock'), seller: { '@type': 'Organization', name: store.shop.name },
+      ...(p.promo_ends_at ? { priceValidUntil: String(p.promo_ends_at).slice(0, 10) } : {}),
+      ...(zone ? { shippingDetails: { '@type': 'OfferShippingDetails', shippingRate: { '@type': 'MonetaryAmount', value: p.free_delivery ? 0 : Number(p.client_fees?.['1'] ?? zone.fee) || 0, currency: p.cur || 'XOF' }, shippingDestination: { '@type': 'DefinedRegion', addressCountry: store.country || 'ML' } } } : {}) },
+    ...(rv.length ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: (rv.reduce((x: number, r: any) => x + r.rating, 0) / rv.length).toFixed(1), reviewCount: rv.length } } : {}) },
+    { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ n: store.shop.name, u: site + (B || '/') }, cat ? { n: cat.name, u: site + B + '/collection/' + cat.slug } : { n: 'Produits', u: site + B + '/produits' }, { n: p.name, u: url }].map((x, i) => ({ '@type': 'ListItem', position: i + 1, name: x.n, item: x.u })) },
+    ...(qa.length ? [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: qa.slice(0, 10).map((x: any) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } })) }] : [])];
   const Ld = preview ? null : <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />;
   if (p.page_style !== 'classique' || preview) return <>{Ld}<ProductLanding store={store} p={p} B={B} cat={cat} related={related} preview={preview} /></>;
   return (

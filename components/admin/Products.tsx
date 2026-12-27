@@ -9,6 +9,8 @@ import { GuideBox } from './Markets';
 import { sb, shopBase } from '@/lib/supabase';
 import { fmt, errText } from '@/lib/format';
 import { Sheet, copy, uploadFile } from './ui';
+import { productPath } from '@/lib/seo';
+import SeoPanel from './SeoPanel';
 import { loadCoach, PriceChip, PriceLine, PackLine, PriceSheet, BuyCalc, useAutoPrice, type Coach } from './PriceCoach';
 import { costsOf, netOf } from '@/lib/pricing';
 import { candidateColors, paletteFrom } from '@/lib/palette';
@@ -73,7 +75,7 @@ const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 const feesOf = (f: any) => Object.fromEntries((f.free_delivery ? [] : f.pack_free ? ['1'] : ['1', '2', '3']).filter((q) => String(f['fee' + q] ?? '').trim() !== '').map((q) => [q, Math.min(50000, Number(String(f['fee' + q]).replace(/\D/g, '')) || 0)]));
 
 function AdLink({ p, shop, toast, onClose }: any) {
-  const base = location.origin + shopBase(shop?.slug) + '/produit/' + p.id;
+  const base = location.origin + shopBase(shop?.slug) + productPath(p);
   const links = [
     ['Vidéo ou bio TikTok, sans pub', base + '?utm_source=tiktok_organique'],
     ['Publication Facebook, sans pub', base + '?utm_source=facebook_organique'],
@@ -132,7 +134,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
     setF((x: any) => ({ ...x, category_id: data.id })); setNewCat(null); onCats();
   }
   const [blocks, setBlocks] = useState<Block[]>(p.blocks || []);
-  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [up, setUp] = useState(''); const [aiPitch, setAiPitch] = useState(false);
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [up, setUp] = useState(''); const [aiPitch, setAiPitch] = useState(false); const [aiSeo, setAiSeo] = useState(false);
   const [aiBusy, setAiBusy] = useState(''); const [aiMsg, setAiMsg] = useState(''); const [aiStyle, setAiStyle] = useState<'hd' | 'packshot' | 'scene' | 'lifestyle'>('hd');
   const [lossOk, setLossOk] = useState(false);
   async function enhance(u: string) {
@@ -155,6 +157,21 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
       setF((x: any) => ({ ...x, brief: x.brief || d.brief || '', pitch: [...(d.pitch || []).map((l: string) => '« ' + l + ' »'), obj ? '\nSi le client dit :\n' + obj : ''].join('\n').trim() }));
     } catch (e: any) { setErr(e.message); }
     setAiPitch(false);
+  }
+  // Texte pour Google : l'IA reformule ce que le vendeur a écrit, le vendeur relit avant d'enregistrer. Rien de déjà complet n'est effacé.
+  async function writeSeo() {
+    setAiSeo(true); setErr('');
+    try {
+      const { data: ss } = await sb().auth.getSession(); const notes = blocks.flatMap((b: any) => b.type === 'text' ? [b.text] : b.type === 'benefits' ? b.items || [] : b.type === 'faq' ? (b.items || []).map((x: any) => x.q + ' ' + x.a) : []).filter(Boolean);
+      const r = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + ss.session?.access_token },
+        body: JSON.stringify({ shop: shop.id, action: 'seo', product: { name: f.name, price: f.price, notes: [f.tagline, f.description, ...notes].filter(Boolean).join('\n').slice(0, 3000) } }) });
+      const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error === 'NO_GEMINI_KEY' || j.error === 'NOT_CONNECTED' ? 'Ajoutez la clé IA OpenRouter (Studio IA → Clés) pour utiliser l’IA.' : j.error === 'OR_CREDIT' ? 'Crédit IA épuisé : rechargez OpenRouter.' : 'L’IA n’a pas répondu. Réessayez.');
+      const d = j.data || {}; const qa = (Array.isArray(d.faq) ? d.faq : []).filter((x: any) => x?.q && x?.a).slice(0, 4).map((x: any) => ({ q: String(x.q).slice(0, 160), a: String(x.a).slice(0, 500) }));
+      setF((x: any) => ({ ...x, tagline: x.tagline.trim() || String(d.tagline || '').slice(0, 120), description: x.description.trim().length >= 300 ? x.description : String(d.description || '') || x.description }));
+      setBlocks((l) => (l.some((b) => b.type === 'faq' && (b.items || []).length) || !qa.length ? l : [...l, { type: 'faq', items: qa } as Block]));
+      setErr('Texte prêt : relisez-le, corrigez ce qui n’est pas exact, puis enregistrez.');
+    } catch (e: any) { setErr(e.message); }
+    setAiSeo(false);
   }
   const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
 
@@ -294,6 +311,8 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
               <button type="button" className="link" onClick={() => setB(i, { items: [...(b.items || []), { q: '', a: '' }] })}>+ Question</button></div>}
           </div>))}</div>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>{BLOCKS.map(([k, l]) => <button key={k} type="button" className="btn sm" onClick={() => add(k)}>+ {l}</button>)}</div>
+
+        <SeoPanel f={f} blocks={blocks} shop={shop} id={p.id} ai={shop.has_ai ?? true} busy={aiSeo} onWrite={writeSeo} />
 
         <p className="kicker" style={{ marginTop: 22 }}>4 · Offres</p>
         <div className="two"><div className="field"><label htmlFor="p2">Prix pack 2 pièces (facultatif)</label><input id="p2" inputMode="numeric" value={f.pack2} onChange={set('pack2')} /></div>

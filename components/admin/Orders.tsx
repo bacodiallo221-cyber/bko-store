@@ -118,10 +118,12 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
         {o.channel === 'whatsapp' && <span className="muted">{I.messageCircle} Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
         {(o.driver || o.closer) && <span className="muted">{[o.closer ? 'Closeur : ' + o.closer.display_name : '', o.driver ? 'Livreur : ' + o.driver.display_name + (o.delegate_name ? ' · délégué à ' + o.delegate_name : '') : ''].filter(Boolean).join(' · ')}</span>}
         {direct(o) && <span className="oc-course">{I.bike} Course du livreur : <b>{num(course(o))} F</b>{!CLOSED.includes(o.status) && <button type="button" className="linkish" onClick={() => setSheet({ k: 'course', o })}>Changer</button>}{areaZ.has(o.zone_id) && o.course_cost == null && !CLOSED.includes(o.status) && <em> Quartier non reconnu : prix de base</em>}</span>}
+        {o.closer_discount > 0 && <span className="muted">Réduction donnée par l’équipe : <b>−{num(o.closer_discount)} F</b></span>}
         {o.edit_note && <span className="muted">{I.pencil} {o.edit_note}</span>}
         {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket && !o.bus_no_receipt ? ' · ticket ' + o.bus_ticket : ''}</span>}
         {o.bus_no_receipt && <span className="muted">Sans reçu · {num(o.bus_fee_paid || 0)} F{o.bus_usual_fee ? ' (d’habitude ' + num(o.bus_usual_fee) + ' F)' : ''} · <a href={telHref(o.bus_contact)}>{I.phone} agent</a>{o.bus_receipt_url && <> · <a href={o.bus_receipt_url} target="_blank" rel="noopener">{I.camera} photo</a></>}{o.bus_usual_fee && o.bus_fee_paid > o.bus_usual_fee * 1.3 ? <b className="t-bad"> · à vérifier</b> : null}</span>}</div>
       <Rail o={o} />{badges(o)}{action(o)}
+      {CALL.includes(o.status) && <button type="button" className="linkish oc-test" onClick={() => setSheet({ k: 'remise', o })}>{o.discount ? 'Remise · −' + num(o.discount) + ' F' : 'Il demande une réduction ?'}</button>}
       <button type="button" className="linkish oc-test" onClick={() => setSheet({ k: 'tests', ids: [o.id] })}>C’est un test ? Supprimer</button>
       {!CALL.includes(o.status) && o.status !== 'annulee' && <div className="oc-2">{waLink(o.customer_phone, '') && <button className="btn sm" onClick={() => setSheet({ k: 'msg', o })}>{I.messageCircle} Message</button>}<button className="btn sm" onClick={() => invoice(o)}>{o.status === 'livree' ? 'Facture' : 'Proforma'}</button>
         {o.status === 'livree' && o.review_token && waLink(o.customer_phone, '') && <a className="btn sm" href={waLink(o.customer_phone, 'Bonjour ' + o.customer_name.split(' ')[0] + ', merci pour votre commande chez ' + shop.name + ' ! 🙏 Votre avis compte beaucoup pour nous : donnez une note en 30 secondes ici 👉 ' + location.origin + '/avis/' + o.review_token)} target="_blank" rel="noopener">⭐ Demander un avis</a>}
@@ -442,25 +444,36 @@ function PhoneOrder({ shop, toast, onClose, onDone }: { shop: any; toast: (m: st
   );
 }
 
-// Remise accordée par le responsable quand un client insiste : le livreur voit tout de suite le nouveau montant à encaisser.
+// Remise accordée par le responsable quand un client insiste : montants calculés sur le bénéfice réel de cette commande. Le livreur voit tout de suite le nouveau montant à encaisser.
 function RemiseSheet({ o, onClose, update }: any) {
-  const items = (o.order_items || []).reduce((a: number, i: any) => a + i.amount, 0);
-  const max = Math.floor(items * 0.3 / 500) * 500; const [v, setV] = useState(''); const [err, setErr] = useState('');
-  const n = Number(String(v).replace(/\D/g, '')) || 0;
+  const items = (o.order_items || []).reduce((a: number, i: any) => a + i.amount, 0); const done = o.discount || 0;
+  const [r, setR] = useState<any>(null); const [v, setV] = useState(''); const [err, setErr] = useState(''); const [sure, setSure] = useState(false);
+  useEffect(() => { sb().rpc('discount_room', { p_order: o.id }).then(({ data }: any) => setR(data || { off: true })); }, [o.id]);
+  const max = Math.max(0, Math.floor(items * 0.3 / 500) * 500 - done); const n = Number(String(v).replace(/\D/g, '')) || 0;
+  const ok1 = r && !r.off && r.known; const good = ok1 ? Math.max(0, r.good - done) : 0, limit = ok1 ? Math.max(0, r.limit - done) : 0;
+  const left = ok1 ? r.net - n : 0; const over = ok1 && n > limit;
+  const steps = (ok1 ? [...new Set([500, 1000, good, 1500, 2000, limit])].filter((x) => x > 0 && x <= limit) : [500, 1000, 1500, 2000].filter((x) => x <= max)).sort((a, b) => a - b);
+  const pick = (x: string) => { setV(x); setErr(''); setSure(false); };
   function ok() {
     if (n < 100) return setErr('Indiquez le montant de la remise.');
-    if (n > max) return setErr('Au-delà de ' + num(max) + ' F (30 % des produits), mieux vaut refuser.');
-    update(o, { discount: (o.discount || 0) + n }, 'Remise de ' + num(n) + ' F accordée · le livreur voit le nouveau montant');
+    if (n > max) return setErr('Au-delà de ' + num(done + max) + ' F de remise en tout (30 % des produits), mieux vaut refuser.');
+    if (over && !sure) return setSure(true);
+    update(o, { discount: done + n }, 'Remise de ' + num(n) + ' F accordée · le livreur voit le nouveau montant');
   }
   return (
     <Sheet title={'Remise · commande n° ' + o.number} onClose={onClose}>
-      <p className="muted">Vous seul accordez une remise, jamais le livreur.</p>
       <div className="rm-now"><span>Montant actuel</span><b>{fmt(total(o))}</b></div>
-      <div className="rm-chips">{[500, 1000, 1500, 2000].filter((x) => x <= max).map((x) => <button key={x} type="button" className={'btn sm' + (n === x ? ' primary' : '')} onClick={() => { setV(String(x)); setErr(''); }}>−{num(x)} F</button>)}</div>
-      <div className="field"><label htmlFor="rm-v">Autre montant (F)</label><input id="rm-v" inputMode="numeric" value={v} onChange={(e) => { setV(e.target.value); setErr(''); }} placeholder="Ex. 1000" /></div>
-      {n > 0 && <div className="rm-now new"><span>Nouveau montant à encaisser</span><b>{fmt(total(o) - n)}</b></div>}
+      {!r ? <p className="muted">Calcul de votre bénéfice…</p> : ok1 ? <>
+        <div className="rm-lim"><div className="ok"><span>Conseillée</span><b>{good ? '−' + num(good) + ' F' : 'Aucune'}</b><small>{good ? 'Vous gardez ' + num(r.net - good) + ' F' : 'Le bénéfice est trop petit'}</small></div>
+          <div className="warn"><span>Limite à ne pas dépasser</span><b>{limit ? '−' + num(limit) + ' F' : 'Aucune'}</b><small>{limit ? 'Vous gardez ' + num(r.net - limit) + ' F' : 'Refusez poliment'}</small></div></div>
+        <details className="rm-det"><summary>Bénéfice sans nouvelle remise : {num(r.net)} F</summary><ul><li><span>Payé par le client</span><b>{num(total(o))} F</b></li><li><span>Achat</span><b>−{num(r.cost)} F</b></li><li><span>Course du livreur</span><b>−{num(r.course)} F</b></li><li><span>Appel</span><b>−{num(r.closer)} F</b></li><li><span>Refus et appro</span><b>−{num(r.other)} F</b></li><li><span>Pub {r.cpa_real ? 'réelle' : 'estimée'}</span><b>−{num(r.cpa)} F</b></li></ul></details></>
+        : !r.off && <p className="err">Indiquez le prix d’achat du produit : Zelvo calculera jusqu’où descendre.</p>}
+      <div className="rm-chips">{steps.map((x) => <button key={x} type="button" className={'btn sm' + (n === x ? ' primary' : '')} onClick={() => pick(String(x))}>−{num(x)} F</button>)}</div>
+      <div className="field"><label htmlFor="rm-v">Autre montant (F)</label><input id="rm-v" inputMode="numeric" value={v} onChange={(e) => pick(e.target.value)} placeholder="Ex. 1000" /></div>
+      {n > 0 && <div className={'rm-now ' + (over ? 'over' : 'new')}><span>Nouveau montant à encaisser{ok1 && <small>{left < 0 ? 'Vous perdez ' + num(-left) + ' F' : 'Il vous reste ' + num(left) + ' F'}</small>}</span><b>{fmt(total(o) - n)}</b></div>}
+      {over && sure && <p className="err" role="alert">{left < 0 ? 'Cette remise vous fait perdre de l’argent.' : 'Cette remise passe sous votre limite.'} Touchez encore pour confirmer.</p>}
       {err && <p className="err">{err}</p>}
-      <div style={{ marginTop: 14 }}><button className="btn primary wide" onClick={ok}>Accorder la remise</button></div>
+      <div style={{ marginTop: 14 }}><button className="btn primary wide" onClick={ok}>{over && sure ? 'Accorder quand même' : 'Accorder la remise'}</button></div>
     </Sheet>
   );
 }

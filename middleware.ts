@@ -7,8 +7,10 @@ export function middleware(req: NextRequest) {
   const h = new Headers(req.headers);
   h.delete('x-shop'); h.delete('x-market'); h.delete('x-geo-country'); h.delete('x-geo-city'); h.delete('x-market-auto');
   // Localisation automatique du visiteur (fournie par Vercel à partir de sa connexion, sans rien lui demander).
-  const geoC = (req.headers.get('x-vercel-ip-country') || '').toUpperCase();
+  let geoC = (req.headers.get('x-vercel-ip-country') || '').toUpperCase();
   let geoCity = ''; try { geoCity = decodeURIComponent(req.headers.get('x-vercel-ip-city') || ''); } catch {}
+  // Netlify donne la même information autrement. Sans elle, la boutique s'affiche dans son pays d'origine.
+  if (!geoC) try { const g = JSON.parse(atob(req.headers.get('x-nf-geo') || '')); geoC = String(g?.country?.code || '').toUpperCase(); geoCity = String(g?.city || ''); } catch {}
   if (/^[A-Z]{2}$/.test(geoC)) h.set('x-geo-country', geoC);
   if (geoCity) h.set('x-geo-city', encodeURIComponent(geoCity.slice(0, 60)));
   const q = (req.nextUrl.searchParams.get('pays') || '').toUpperCase();

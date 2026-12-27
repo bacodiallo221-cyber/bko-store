@@ -11,6 +11,8 @@ const security = [
 ];
 const nextConfig = {
   images: { unoptimized: true },
+  // Numéro de version gravé à la construction, chez n'importe quel hébergeur (Netlify, Vercel…) : les apps installées savent quand se mettre à jour.
+  env: { ZV_BUILD: process.env.DEPLOY_ID || process.env.VERCEL_DEPLOYMENT_ID || process.env.COMMIT_REF || process.env.VERCEL_GIT_COMMIT_SHA || String(Date.now()), ZV_HOST: process.env.NETLIFY ? 'Netlify' : process.env.VERCEL ? 'Vercel' : '' },
   poweredByHeader: false,
   async headers() { return [{ source: '/:path*', headers: security },
     // Polices gardées dans le téléphone : les visites suivantes s'ouvrent sans les retélécharger.

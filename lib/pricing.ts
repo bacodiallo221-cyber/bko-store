@@ -115,3 +115,10 @@ export function packsOf(price: number, cost: number, c: Costs, minNet: number, f
 }
 // Marché à revérifier : jamais fait, plus de 7 jours, ou prix/achat changé depuis.
 export const stale = (p: Pick<PF, 'advice' | 'advice_at' | 'cost'>) => !p.advice_at || !p.advice?.listings || Date.now() - +new Date(p.advice_at) > 7 * 864e5;
+
+// Réduction possible sur une vente : conseillée (il reste la sécurité, 10 % du prix au plus) et limite (il reste 1 000 F, 30 % au plus). Même calcul que order_room côté Supabase.
+export const KEEP = 1000;
+export function roomOf(net: number, items: number, safe: number) {
+  const st = (x: number) => Math.floor(x / 500) * 500, top = st(items * 0.3);
+  return { good: Math.max(0, Math.min(st(net - safe), Math.max(500, st(items / 10)), top)), limit: Math.max(0, Math.min(st(net - Math.min(KEEP, safe)), top)) };
+}

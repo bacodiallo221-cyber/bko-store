@@ -5,6 +5,7 @@ import { sb } from '@/lib/supabase';
 import { errText } from '@/lib/format';
 import { mlPhone } from '@/lib/phone';
 import { TestAlert } from '@/components/OrderAlarm';
+import Backup from './Backup';
 import TelegramSound from '@/components/TelegramSound';
 import { SOUNDS, playSound, getPref, setPref } from '@/lib/sounds';
 import { THEMES, themeOf, inkOn, ALL_THEME_FONTS } from '@/lib/themes';
@@ -47,6 +48,7 @@ export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (
   return (
     <>
       <Identity shop={shop} toast={toast} onSaved={onSaved} />
+      <Backup shop={shop} toast={toast} />
       <Occasion shop={shop} toast={toast} onSaved={onSaved} />
       <PayNumbers shop={shop} toast={toast} onSaved={onSaved} />
       <Modules shop={shop} toast={toast} onSaved={onSaved} />

@@ -39,7 +39,8 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const [co, setCo] = useState(0);
   const [slot, setSlot] = useState('indifferent'); const [ready, setReady] = useState(false);
   const [errs, setErrs] = useState<Record<string, string>>({}); const [fails, setFails] = useState(0);
-  const [busy, setBusy] = useState(false); const [serverErr, setServerErr] = useState('');
+  const [busy, setBusy] = useState(false); const [serverErr, setServerErr] = useState(''); const [down, setDown] = useState(false);
+  useEffect(() => { if (down) document.querySelector('.ck-sos')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, [down]);
   const [done, setDone] = useState<any>(null); const [upsellState, setUpsellState] = useState<'offer' | 'added' | 'no'>('offer');
   const [source, setSource] = useState<string | null>(null);
   const [bump, setBump] = useState(false); const [exitOff, setExitOff] = useState(0);
@@ -162,8 +163,11 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
       const m = String(error.message);
       if (m.includes('BAD_PHONE')) { setFails((f) => f + 1); setErrs((e) => ({ ...e, phone: 'Numéro non valide.' })); return go(1); }
       if (m.includes('BLOCKED')) return setServerErr('Ce numéro ne peut plus commander en ligne. Contactez-nous sur WhatsApp' + (shopPhone ? ' au +223 ' + fmtPhone(shopPhone) : '') + '.');
-      return setServerErr(errText(error));
+      // Base injoignable : le client ne perd pas sa commande, il l'envoie sur WhatsApp en un geste.
+      const t = errText(error); if (/^(Connexion impossible|Une erreur est survenue)/.test(t) && waOrder(where)) { setDown(true); return setServerErr(''); }
+      return setServerErr(t);
     }
+    setDown(false);
     try { fetch('/api/push-order', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: SLUG, number: data.number }) }).catch(() => {}); } catch { /* alerte facultative */ }
     let dataX = data;
     try { if (sessionStorage.getItem('zv-exit') === '1') { const r = await sb().rpc('apply_exit_offer', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (Number(r.data) > 0) { dataX = { ...dataX, total: dataX.total - Number(r.data) }; sessionStorage.removeItem('zv-exit'); } } } catch { /* facultatif */ }
@@ -214,6 +218,9 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     );
   }
 
+  function waOrder(where: string) {
+    return waLink(shop.whatsapp || shop.phone2 || shop.phone3, 'Bonjour ' + (shop.name || '') + ', je veux commander :\n' + qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : '') + '\nTotal : ' + num(total) + ' F' + (busAfter ? ' + frais du car' : '') + '\nNom : ' + name.trim() + '\nTéléphone : ' + (mlPhone(phone).digits || phone) + '\nLivraison : ' + where);
+  }
   const help = fails >= 2 ? waLink(shop.whatsapp, 'Bonjour, je veux commander ' + product.name + ' mais mon numéro n’est pas accepté sur le site. Pouvez-vous m’aider ?') : null;
   const saveOf = (k: any) => (product.compare_price ? product.compare_price * k.quantity - k.bundle_price : product.price * k.quantity - k.bundle_price);
   const whereTxt = mode === 'bus' ? (town ? town.name + ' · ' + (busZone ? busZone.label : 'compagnie à confirmer') + ' (car)' : (city || '—') + ' · compagnie à confirmer') : (dest ? dest.name : quart || '—');
@@ -350,6 +357,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => { setReady(e.target.checked); setErrs((x) => ({ ...x, ready: '' })); }} /><span>{I.circleCheck} J’ai compris. Je suis disponible et je paierai <b>{fmt(total)}{plusCar}</b> {busAfter ? 'au retrait du colis' : 'à la livraison'}.</span></label>
           {errs.ready && <p className="err">{errs.ready}</p>}
           {serverErr && <p className="err" role="alert">{serverErr}</p>}
+          {down && <div className="ck-sos" role="alert"><b>Le site a un petit souci. Votre commande n’est pas perdue.</b><span>Envoyez-la sur WhatsApp : tout est déjà écrit.</span><a className="btn primary wide" href={waOrder(whereTxt) || '#'} target="_blank" rel="noopener">Envoyer ma commande sur WhatsApp</a><small>Ou réessayez dans un instant.</small></div>}
           <p className="legal">En validant, vous acceptez les <Link href={B + '/conditions'}>conditions de vente</Link> et la <Link href={B + '/confidentialite'}>politique de confidentialité</Link>. Offres WhatsApp : répondez STOP pour ne plus les recevoir.</p>
         </section>)}
 

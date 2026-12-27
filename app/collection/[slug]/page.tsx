@@ -10,7 +10,8 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata(props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
   const store = await getStore(); const c = store?.categories?.find((x: any) => x.slug === params.slug);
-  return c ? { title: c.name } : {};
+  const city = store?.shop?.city_label || 'Bamako';
+  return c ? { title: c.name + ' à ' + city, description: c.name + ' à ' + city + ' chez ' + store.shop.name + '. Commandez en ligne, payez à la livraison.', alternates: { canonical: (await base()) + '/collection/' + c.slug } } : {};
 }
 
 export default async function Collection(props: { params: Promise<{ slug: string }> }) {

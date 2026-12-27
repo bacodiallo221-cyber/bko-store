@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
 const GRAPH = 'https://graph.facebook.com/v23.0';
-const UUID = /\/produit\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const UUID = /\/produit\/(?:[a-z0-9-]*?-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
 // Pagination Meta, avec réduction automatique de la taille des pages si Meta demande « moins de données ».
 async function graphAll(url: string, limit = 25, max = 60) {

@@ -1,6 +1,7 @@
 import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
 import { headers } from 'next/headers';
-import { getStore as fetchStore, SHOP_SLUG, SLUG_RE, shopBase } from './supabase';
+import { readStore, SHOP_SLUG, SLUG_RE, shopBase } from './supabase';
 import { country, HOME, mergeGuide } from './countries';
 
 // Serveur uniquement : quelle boutique (/b/<slug>) et quel pays (?pays=SN, cookie, ou pays du visiteur) afficher.
@@ -53,6 +54,18 @@ export async function geo() {
   const h = await headers(); const c = h.get('x-geo-country'); let city = '';
   try { city = decodeURIComponent(h.get('x-geo-city') || ''); } catch {}
   return { country: c && /^[A-Z]{2}$/.test(c) ? c : null, city: city || null, auto: h.get('x-market-auto') === '1' };
+}
+
+// Copie de secours : la boutique reste ouverte si la base ne répond plus. Rafraîchie toutes les 15 minutes au plus ;
+// si la relecture échoue, l'hébergeur garde la dernière bonne copie. En temps normal, les pages lisent toujours la base en direct.
+const copy = (slug: string) => unstable_cache(async () => { const r = await readStore(slug); if (!r.data) throw new Error('COPIE_IMPOSSIBLE'); return r.data; }, ['boutique-secours', slug], { revalidate: 900 })();
+const seen = new Map<string, number>();
+async function fetchStore(slug: string) {
+  const r = await readStore(slug);
+  if (r.data) { if (Date.now() - (seen.get(slug) || 0) > 600000) { seen.set(slug, Date.now()); await copy(slug).catch(() => {}); } return r.data; }
+  if (!r.down) return null;
+  const c: any = await copy(slug).catch(() => null);
+  return c ? { ...c, shop: { ...c.shop, secours: true } } : null;
 }
 
 export const getStore = cache(async () => {

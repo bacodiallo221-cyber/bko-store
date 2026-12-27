@@ -1,4 +1,5 @@
 'use client';
+import { productPath } from '@/lib/seo';
 // Produits déjà vus (gardés sur le téléphone du client seulement) et bouton « Partager ».
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -13,7 +14,7 @@ export function Seen({ products, base }: { products: any[]; base: string }) {
   const list = ids.map((i) => products.find((p) => p.id === i)).filter((p) => p && p.stock > 0).slice(0, 8);
   if (!list.length) return null;
   return <section className="homeblock"><div className="section-h"><h2>Vous avez regardé</h2></div>
-    <div className="seen">{list.map((p: any) => <Link key={p.id} href={base + '/produit/' + p.id}>{p.images?.[0] ? <img src={p.images[0]} alt="" loading="lazy" /> : <i>{p.name.slice(0, 2).toUpperCase()}</i>}<b>{p.name}</b><span>{fmt(p.price, p.cur)}</span></Link>)}</div></section>;
+    <div className="seen">{list.map((p: any) => <Link key={p.id} href={base + productPath(p)}>{p.images?.[0] ? <img src={p.images[0]} alt="" loading="lazy" /> : <i>{p.name.slice(0, 2).toUpperCase()}</i>}<b>{p.name}</b><span>{fmt(p.price, p.cur)}</span></Link>)}</div></section>;
 }
 export function Share({ name, price }: { name: string; price: string }) {
   const [m, setM] = useState('');

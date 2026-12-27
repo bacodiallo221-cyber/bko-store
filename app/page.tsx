@@ -1,17 +1,20 @@
+import { productPath } from '@/lib/seo';
 import Pixels from '@/components/Pixels';
 import { base } from '@/lib/store';
 import Link from 'next/link';
-import { getStore } from '@/lib/store';
+import { getStore, siteUrl } from '@/lib/store';
 import { fmt } from '@/lib/format';
 import { catIcon } from '@/lib/categories';
 import { Header, Footer, FloatWa, NotReady, WaIcon } from '@/components/Shell';
 import Consent from '@/components/Consent';
 import { HeroSlider, Promises, FilterGrid, RecentToast, Reveal } from '@/components/Showcase';
 import EventPoster from '@/components/EventPoster';
-import { waLink } from '@/lib/phone';
+import { mlPhone, waLink } from '@/lib/phone';
 import { Seen } from '@/components/Seen';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata() { return { alternates: { canonical: (await base()) || '/' } }; }
 
 export default async function Home() {
   const B = await base();
@@ -24,9 +27,12 @@ export default async function Home() {
   const fresh = [...live].sort((a: any, b: any) => +new Date(b.created_at || 0) - +new Date(a.created_at || 0)).slice(0, 8);
   const loyalty = Number(shop.loyalty_percent) || 0;
   const reviews = products.flatMap((p: any) => (p.reviews || []).map((r: any) => ({ ...r, product: p.name }))).sort((a: any, b: any) => b.rating - a.rating).slice(0, 8);
+  const site = await siteUrl(); const tel = mlPhone(shop.whatsapp || shop.phone2 || '');
+  const ld = [{ '@context': 'https://schema.org', '@type': 'OnlineStore', name: shop.name, url: site + (B || '/'), logo: shop.logo_url || site + '/icon-512.png', areaServed: shop.city_label || 'Bamako', paymentAccepted: 'Paiement à la livraison', ...(tel.ok ? { telephone: '+223' + tel.digits } : {}), ...(shop.address ? { address: { '@type': 'PostalAddress', streetAddress: shop.address, addressCountry: store.country || 'ML' } } : {}) }, { '@context': 'https://schema.org', '@type': 'WebSite', name: shop.name, url: site + (B || '/') }];
   const wa = waLink(shop.whatsapp, 'Bonjour, j’ai une question sur vos produits.');
   return (
     <main className="wrap">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
       <Header shop={shop} categories={categories} active="home" />
       <Consent /><Pixels meta={shop.pixel_meta} tiktok={shop.pixel_tiktok} />
       <HeroSlider items={featured} shop={shop} />
@@ -44,7 +50,7 @@ export default async function Home() {
           <div className="z-nrow">{fresh.map((p: any) => {
             const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
             return (
-              <Link key={p.id} href={B + '/produit/' + p.id} className="z-nc">
+              <Link key={p.id} href={B + productPath(p)} className="z-nc">
                 {p.images?.[0] ? <img src={p.images[0]} alt="" loading="lazy" /> : <span className="z-ph">{p.name.slice(0, 2).toUpperCase()}</span>}
                 <span className="c">{off >= 5 ? <span className="z-tag">−{off} %</span> : <span className="z-tag k">Nouveau</span>}<b className="n">{p.name}</b>
                   <span className="pr"><b>{fmt(p.price, p.cur)}</b><span className="go">Voir</span></span></span>
