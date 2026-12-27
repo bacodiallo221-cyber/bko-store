@@ -254,7 +254,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
             <button type="button" key={k.quantity} className={'ck-of' + (qty === k.quantity ? ' on' : '')} onClick={() => { setQty(k.quantity); setQtyText(''); }}>
               {k.highlight && <span className="ck-rib">Meilleure offre</span>}
               {product.images?.[0] ? <span className="of-pic" aria-hidden="true"><img src={product.images[0]} alt="" loading="lazy" /><i>×{k.quantity}</i></span> : <span className="rd" />}
-              <span><b>{k.quantity} pièce{k.quantity > 1 ? 's' : ''}</b>
+              <span className="of-tx"><b>{k.quantity} pièce{k.quantity > 1 ? 's' : ''}</b>
                 <small className={k.free_shipping ? '' : 'n'}>{k.free_shipping ? <><span className="of-l">{I.gift} Livraison offerte</span>{saveOf(k) > 0 && <span className="of-l">Vous gagnez {num(saveOf(k))} F</span>}</> : (flat ? (feeAt(product.client_fees, k.quantity, flat.fee) ? '+ ' + num(feeAt(product.client_fees, k.quantity, flat.fee)) + ' F de livraison' : (I.gift + ' Livraison offerte à ') + (shop.city_label || 'Bamako')) : '+ livraison selon le lieu')}</small></span>
               <span className="p">{num(k.bundle_price)}{(product.compare_price || k.quantity > 1) && <s>{num((product.compare_price || product.price) * k.quantity)}</s>}</span>
             </button>))}</div>
