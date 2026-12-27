@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { sb } from '@/lib/supabase';
 import { mlPhone, fmtPhone, waLink, showPhone, intlDigits } from '@/lib/phone';
 import { fmt, num, errText } from '@/lib/format';
+import { feeAt } from '@/lib/fees';
 import { Q, T, HUBS, find, km, tier, norm } from '@/lib/places';
 
 type Pt = { name: string; lat: number; lng: number };
@@ -64,7 +65,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const dist = mode === 'bko' && distZone && dest ? km(base, dest) : null;
   // Car : la plupart des compagnies ne publient pas leurs tarifs colis. Sans tarif officiel vérifié, aucun montant n'est affiché.
   const zoneFee: number | null = mode === 'bus' ? (busZone && busZone.fee_official && busZone.fee != null ? busZone.fee : null)
-    : distZone ? (dist != null ? tier(tiers, dist) : null) : (legacyBko.find((z) => z.id === legacyId)?.fee ?? null);
+    : distZone ? (dist != null ? tier(tiers, dist) : null) : (() => { const z = legacyBko.find((x) => x.id === legacyId); return z ? feeAt(product.client_fees, qty, z.fee) : null; })();
   const free = (!!product.free_delivery || (product.offers || []).some((o: any) => o.free_shipping && (o.quantity === qty || (!offer && o.quantity < qty)))) && (mode === 'bko' || !!shop.free_shipping_bus);
   const fee = free ? 0 : zoneFee || 0;
   const busAfter = mode === 'bus' && !free && zoneFee == null;
@@ -236,7 +237,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
               {k.highlight && <span className="ck-rib">Meilleure offre</span>}
               <span className="rd" />
               <span><b>{k.quantity} pièce{k.quantity > 1 ? 's' : ''}</b>
-                <small className={k.free_shipping ? '' : 'n'}>{k.free_shipping ? (I.gift + ' Livraison offerte') + (saveOf(k) > 0 ? ' · −' + num(saveOf(k)) + ' F' : '') : (flat ? (flat.fee ? '+ ' + num(flat.fee) + ' F de livraison à ' + (shop.city_label || 'Bamako') : (I.gift + ' Livraison offerte à ') + (shop.city_label || 'Bamako')) : '+ livraison selon le lieu')}</small></span>
+                <small className={k.free_shipping ? '' : 'n'}>{k.free_shipping ? (I.gift + ' Livraison offerte') + (saveOf(k) > 0 ? ' · −' + num(saveOf(k)) + ' F' : '') : (flat ? (feeAt(product.client_fees, k.quantity, flat.fee) ? '+ ' + num(feeAt(product.client_fees, k.quantity, flat.fee)) + ' F de livraison à ' + (shop.city_label || 'Bamako') : (I.gift + ' Livraison offerte à ') + (shop.city_label || 'Bamako')) : '+ livraison selon le lieu')}</small></span>
               <span className="p">{num(k.bundle_price)}{(product.compare_price || k.quantity > 1) && <s>{num((product.compare_price || product.price) * k.quantity)}</s>}</span>
             </button>))}</div>
           {(() => { const fs = packs.filter((k: any) => k.free_shipping).sort((a: any, b: any) => a.quantity - b.quantity)[0]; if (!fs) return null;
@@ -300,10 +301,10 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
               <div className="ck-fld"><label className="ck-lbl" htmlFor="ck-q1">{I.house} Votre quartier et un repère</label>
                 <div className={'ck-box' + (errs.lm ? ' bad' : quart.trim().length >= 3 ? ' ok' : '')}><span className="ic">{I.mapPin}</span><input id="ck-q1" autoComplete="off" value={quart} onChange={(e) => setQuart(e.target.value)} placeholder="Ex. Badalabougou, près de la pharmacie" /></div>
                 {errs.lm && <p className="err">{errs.lm}</p>}
-                <div className="ck-flat"><span><b>Livraison à domicile</b><small>Partout à {shop.city_label || 'Bamako'} · le livreur vous appelle avant de venir</small></span><b>{free || !legacyBko[0].fee ? ('Offerte ' + I.gift) : fmt(legacyBko[0].fee)}</b></div></div>
+                <div className="ck-flat"><span><b>Livraison à domicile</b><small>Partout à {shop.city_label || 'Bamako'} · le livreur vous appelle avant de venir</small></span><b>{free || !zoneFee ? ('Offerte ' + I.gift) : fmt(zoneFee)}</b></div></div>
             ) : (
             <div className="ck-fld"><label className="ck-lbl" htmlFor="ck-z">{I.house} Commune / quartier</label>
-              <div className="ck-box ok"><span className="ic">{I.building}</span><select id="ck-z" value={legacyId} onChange={(e) => setLegacyId(e.target.value)}>{legacyBko.map((z) => <option key={z.id} value={z.id}>{z.label} — {fmt(z.fee)}</option>)}</select></div>
+              <div className="ck-box ok"><span className="ic">{I.building}</span><select id="ck-z" value={legacyId} onChange={(e) => setLegacyId(e.target.value)}>{legacyBko.map((z) => <option key={z.id} value={z.id}>{z.label} — {fmt(feeAt(product.client_fees, qty, z.fee))}</option>)}</select></div>
               <div className="ck-box" style={{ marginTop: 8 }}><span className="ic">{I.mapPin}</span><input value={quart} onChange={(e) => setQuart(e.target.value)} placeholder="Votre quartier" /></div></div>)
           ))}
 

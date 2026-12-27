@@ -36,19 +36,19 @@ export function PriceChip({ co, id, busy, onOpen }: { co: Coach | null; id: stri
 }
 
 // Sous les champs de prix de la fiche : le bénéfice en direct pendant la saisie.
-export function PriceLine({ co, id, price, cost, free, onUse }: { co: Coach | null; free?: boolean; id?: string; price: number; cost: number; onUse: (n: number) => void }) {
+export function PriceLine({ co, id, price, cost, free, fees, onUse }: { fees?: Record<string, number>; co: Coach | null; free?: boolean; id?: string; price: number; cost: number; onUse: (n: number) => void }) {
   if (!co || !(cost > 0)) return co ? <p className="pc-line t-mute">Indiquez le prix d’achat : Zelvo calcule votre vrai bénéfice par vente.</p> : null;
   const p = co.facts.products.find((x) => x.id === id) || { delivered: 0, refused: 0, ads: 0 };
-  const c = costsOf(co.facts, { ...p, free_delivery: !!free }, co.cpa); const fl = floorOf(cost, 1, c, co.facts.min_net); const net = netOf(price, cost, 1, c); const ok = price >= fl; const tr = TIER[tierOf(net, co.facts.min_net, c.safe)];
+  const c = costsOf(co.facts, { ...p, free_delivery: !!free, ...(fees ? { client_fees: fees } : {}) }, co.cpa); const fl = floorOf(cost, 1, c, co.facts.min_net); const net = netOf(price, cost, 1, c); const ok = price >= fl; const tr = TIER[tierOf(net, co.facts.min_net, c.safe)];
   return <p className={'pc-line t-' + (!price ? 'mute' : tr[0])}>
     {price > 0 && <span><b>{tr[1]}.</b> Bénéfice net par vente livrée : <b>{signed(net)}</b>{free ? `, livraison gratuite payée par vous (${F(c.driver)} au plus loin)` : ''}{c.cpaReal ? '' : ` (avec ${F(c.cpa)} de pub estimée)`}. </span>}
     {!ok && <><span>Pour votre objectif de {F(co.facts.min_net)} : <b>{F(fl)}</b>.</span> <button type="button" className="btn sm" onClick={() => onUse(fl)}>Mettre {F(fl)}</button></>}</p>;
 }
 
 // Sous les prix des packs : ce que chaque pack rapporte vraiment, et des prix qui ne font pas perdre.
-export function PackLine({ co, id, price, cost, packs, free, allFree, onUse }: { co: Coach | null; allFree?: boolean; id?: string; price: number; cost: number; packs: [number, number][]; free: boolean; onUse: (a: number, b: number) => void }) {
+export function PackLine({ co, id, price, cost, packs, free, allFree, fees, onUse }: { fees?: Record<string, number>; co: Coach | null; allFree?: boolean; id?: string; price: number; cost: number; packs: [number, number][]; free: boolean; onUse: (a: number, b: number) => void }) {
   if (!co || !(cost > 0) || !(price > 0)) return null;
-  const p = co.facts.products.find((x) => x.id === id) || { delivered: 0, refused: 0, ads: 0 }; const c = costsOf(co.facts, { ...p, free_delivery: !!allFree }, co.cpa);
+  const p = co.facts.products.find((x) => x.id === id) || { delivered: 0, refused: 0, ads: 0 }; const c = costsOf(co.facts, { ...p, free_delivery: !!allFree, ...(fees ? { client_fees: fees } : {}) }, co.cpa);
   const nets = packs.filter(([, v]) => v > 0).map(([q, v]) => ({ q, n: netOf(v, cost, q, c, free) })); const bad = nets.some((x) => x.n < safeNet(co.facts.min_net, c.safe));
   const sug = packsOf(price, cost, c, co.facts.min_net, free);
   return <p className={'pc-line t-' + (!nets.length ? 'mute' : bad ? 'bad' : 'ok')}>

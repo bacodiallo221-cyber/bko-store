@@ -69,6 +69,9 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
 
 const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 
+// Prix de livraison du client par offre : seules les cases remplies comptent.
+const feesOf = (f: any) => Object.fromEntries((f.free_delivery ? [] : f.pack_free ? ['1'] : ['1', '2', '3']).filter((q) => String(f['fee' + q] ?? '').trim() !== '').map((q) => [q, Math.min(50000, Number(String(f['fee' + q]).replace(/\D/g, '')) || 0)]));
+
 function AdLink({ p, shop, toast, onClose }: any) {
   const base = location.origin + shopBase(shop?.slug) + '/produit/' + p.id;
   const links = [
@@ -105,7 +108,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
   const [f, setF] = useState<any>({
     name: p.name || '', tagline: p.tagline || '', price: p.price || '', compare: p.compare_price || '', cost: p.cost ?? '', stock: p.stock ?? '',
     option_label: p.option_label || 'Couleur', options: (p.options || ['Standard']).join(', '), description: p.description || '', images: p.images || [],
-    pack2: offer(2), pack3: offer(3), free_delivery: !!p.free_delivery, pack_free: (p.product_offers || []).length ? (p.product_offers || []).every((o: any) => o.free_shipping) : false, upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
+    pack2: offer(2), pack3: offer(3), free_delivery: !!p.free_delivery, pack_free: (p.product_offers || []).length ? (p.product_offers || []).every((o: any) => o.free_shipping) : false, fee1: p.client_fees?.['1'] ?? '', fee2: p.client_fees?.['2'] ?? '', fee3: p.client_fees?.['3'] ?? '', upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
     promo: toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
     brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'), home_on: p.home_on ?? true,
     page_style: p.page_style || 'vente', page_accent: p.page_accent || '',
@@ -190,7 +193,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
     if (cost >= price) return setErr('Le prix d’achat doit être plus bas que le prix de vente.');
     if (compare && compare <= price) return setErr('Le prix barré doit être plus haut que le prix de vente.');
     // Jamais en perte sans le savoir : à l'activation, on bloque une première fois si la vente ferait perdre de l'argent.
-    if (f.active && cost > 0 && co && !lossOk) { const q = co.facts.products.find((x: any) => x.id === p.id) || { delivered: 0, refused: 0, ads: 0 }; const qf = { ...q, free_delivery: !!f.free_delivery }; const n = netOf(price, cost, 1, costsOf(co.facts, qf, co.cpa)); if (n < 0) { setLossOk(true); return setErr('À ce prix, chaque vente vous fait perdre ' + fmt(-n) + ' (pub et livraison comprises). Montez le prix, ou touchez encore « Enregistrer » pour garder quand même.'); }
+    if (f.active && cost > 0 && co && !lossOk) { const q = co.facts.products.find((x: any) => x.id === p.id) || { delivered: 0, refused: 0, ads: 0 }; const qf = { ...q, free_delivery: !!f.free_delivery, client_fees: feesOf(f) }; const n = netOf(price, cost, 1, costsOf(co.facts, qf, co.cpa)); if (n < 0) { setLossOk(true); return setErr('À ce prix, chaque vente vous fait perdre ' + fmt(-n) + ' (pub et livraison comprises). Montez le prix, ou touchez encore « Enregistrer » pour garder quand même.'); }
       for (const [k, v] of [[2, f.pack2], [3, f.pack3]] as [number, string][]) { const pr = Number(v) || 0; if (!pr) continue; if (pr >= price * k) { return setErr('Le pack de ' + k + ' coûte autant ou plus cher que ' + k + ' pièces à l’unité : baissez-le ou videz-le.'); } const m = netOf(pr, cost, k, costsOf(co.facts, qf, co.cpa), !!f.pack_free || !!f.free_delivery); if (m < 0) { setLossOk(true); return setErr('Le pack de ' + k + ' vous fait perdre ' + fmt(-m) + ' par vente. Montez son prix ou videz-le, ou touchez encore « Enregistrer » pour garder quand même.'); } } }
     if (f.promo && !compare) return setErr('Pour un compte à rebours, indiquez le prix barré : c’est le prix qui s’applique à la fin.');
     const options = f.options.split(',').map((s: string) => s.trim()).filter(Boolean);
@@ -201,12 +204,12 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
       upsell_product_id: f.upsell || null, upsell_discount: Number(f.discount) || 0, active: !!f.active,
       promo_ends_at: f.promo ? new Date(f.promo).toISOString() : null, category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean,
       closer_brief: f.brief.trim() || null, closer_pitch: f.pitch.trim() || null,
-      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on, free_delivery: !!f.free_delivery,
+      closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on, free_delivery: !!f.free_delivery, ...(p.client_fees !== undefined || Object.keys(feesOf(f)).length ? { client_fees: feesOf(f) } : {}),
       page_style: f.page_style || 'vente', page_accent: /^#[0-9A-Fa-f]{6}$/.test(f.page_accent || '') ? f.page_accent.toUpperCase() : null };
     for (const m of mks) { const x = pms[m.country]; if (x?.on && !(Number(x.price) > 0)) return setErr('Indiquez le prix pour ' + country(m.country).name + '.'); }
     setBusy(true);
     const res = p.id ? await sb().from('products').update(row).eq('id', p.id).select().single() : await sb().from('products').insert(row).select().single();
-    if (res.error) { setBusy(false); return setErr(errText(res.error)); }
+    if (res.error) { setBusy(false); return setErr(/client_fees/.test(res.error.message) ? 'Lancez d’abord le petit script Supabase de la livraison.' : errText(res.error)); }
     const id = res.data.id;
     await sb().from('product_offers').delete().eq('product_id', id);
     const offers = [[2, f.pack2], [3, f.pack3]].filter(([, v]) => Number(v) > 0).map(([q, v], i) => ({ product_id: id, quantity: q, bundle_price: Number(v), free_shipping: !!f.pack_free || !!f.free_delivery, highlight: i === 0 }));
@@ -238,7 +241,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
         <div className="two"><div className="field"><label htmlFor="pc">Prix d’achat (FCFA)</label><input id="pc" inputMode="numeric" value={f.cost} onChange={set('cost')} /></div>
           <div className="field"><label htmlFor="ps">Stock</label><input id="ps" inputMode="numeric" value={f.stock} onChange={set('stock')} /></div></div>
         <label className="check"><input type="checkbox" checked={!!f.free_delivery} onChange={(e) => setF((x: any) => ({ ...x, free_delivery: e.target.checked }))} /> {I.gift} Livraison gratuite (vous payez le livreur)</label>
-        <PriceLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} free={!!f.free_delivery} onUse={(n) => setF((x: any) => ({ ...x, price: String(n) }))} />
+        <PriceLine fees={feesOf(f)} co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} free={!!f.free_delivery} onUse={(n) => setF((x: any) => ({ ...x, price: String(n) }))} />
         <div className="two"><div className="field"><label htmlFor="pl">Nom de l’option</label><input id="pl" value={f.option_label} onChange={set('option_label')} placeholder="Couleur, Pointure…" /></div>
           <div className="field"><label htmlFor="po">Choix (séparés par des virgules)</label><input id="po" value={f.options} onChange={set('options')} placeholder="Noir, Blanc" /></div></div>
         <div className="field"><label htmlFor="pi">Photos de la galerie (photos ou GIF)</label><label className="btn up-btn" htmlFor="pi">{up ? 'Envoi en cours…' : (I.camera + ' Ajouter des photos')}</label><input id="pi" type="file" accept="image/*" multiple onChange={upload} hidden />
@@ -296,7 +299,10 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
         <div className="two"><div className="field"><label htmlFor="p2">Prix pack 2 pièces (facultatif)</label><input id="p2" inputMode="numeric" value={f.pack2} onChange={set('pack2')} /></div>
           <div className="field"><label htmlFor="p3">Prix pack 3 pièces (facultatif)</label><input id="p3" inputMode="numeric" value={f.pack3} onChange={set('pack3')} /></div></div>
         {!f.free_delivery && <label className="check"><input type="checkbox" checked={!!f.pack_free} onChange={(e) => setF((x: any) => ({ ...x, pack_free: e.target.checked }))} /> Livraison offerte sur les packs (c’est vous qui payez le livreur)</label>}
-        <PackLine co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} packs={[[2, Number(f.pack2) || 0], [3, Number(f.pack3) || 0]]} free={!!f.pack_free || !!f.free_delivery} allFree={!!f.free_delivery} onUse={(a, b) => setF((x: any) => ({ ...x, pack2: a ? String(a) : '', pack3: b ? String(b) : '' }))} />
+        {!f.free_delivery && <div className="ar" style={{ paddingTop: 12, marginTop: 12, marginBottom: 14 }}><b>Livraison payée par le client</b><p className="muted">Par offre, à {shop.city_label || shop.home_city || 'Bamako'}. Vide : votre prix unique. 0 : offerte.</p>
+          <div className="fee3">{([['fee1', '1 pièce'], ...(f.pack_free ? [] : [['fee2', 'Pack de 2'], ['fee3', 'Pack de 3']])] as [string, string][]).map(([k, l]) => <label className="field" key={k}><span>{l} (F)</span><input inputMode="numeric" value={f[k]} onChange={set(k)} placeholder="Prix unique" /></label>)}</div>
+          {f.pack_free && <small className="muted">Packs : livraison offerte (case cochée ci-dessus).</small>}</div>}
+        <PackLine fees={feesOf(f)} co={co} id={p.id} price={Number(f.price) || 0} cost={Number(f.cost) || 0} packs={[[2, Number(f.pack2) || 0], [3, Number(f.pack3) || 0]]} free={!!f.pack_free || !!f.free_delivery} allFree={!!f.free_delivery} onUse={(a, b) => setF((x: any) => ({ ...x, pack2: a ? String(a) : '', pack3: b ? String(b) : '' }))} />
         <div className="two"><div className="field"><label htmlFor="pu">Offre après la commande</label><select id="pu" value={f.upsell} onChange={set('upsell')}><option value="">Aucune</option>{all.filter((x: any) => x.id !== p.id).map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
           <div className="field"><label htmlFor="pr">Réduction de l’offre (%)</label><input id="pr" inputMode="numeric" value={f.discount} onChange={set('discount')} /></div></div>
         <p className="kicker" style={{ marginTop: 22 }}>5 · Pour les closeurs</p>

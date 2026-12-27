@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { fmt, num, errText } from '@/lib/format';
 import { Q, HUBS, norm } from '@/lib/places';
+import { areasOf, fillFromMap, findP, groupsOf, origin, readSheet, type Group } from '@/lib/areas';
+import { PLACES } from '@/lib/bamako';
+import { readFile } from '@/lib/xlsx';
 import { Sheet } from './ui';
 
 const COMPANIES = ['Diarra Transport', 'Bani Transport', 'Nour Transport', 'Sonef', 'Somatra', 'Binké Transport', 'Gana Transport'];
@@ -33,7 +36,7 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
   const city0 = shop.home_city || 'Bamako';
   const fixed = (zones || []).find((z) => !z.by_distance && z.mode === 'livreur' && z.label === 'Prix unique');
   const fixedOn = !!fixed && fixed.active !== false && !dist;
-  const [fx, setFx] = useState<{ fee: string; cost: string } | null>(null);
+  const [fx, setFx] = useState<{ fee: string; cost: string; areas: Group[] } | null>(null); const [fxe, setFxe] = useState('');
   const bus = (zones || []).filter((z) => z.mode === 'bus');
   const tiers: [number, number][] = Array.isArray(shop.fee_tiers) ? shop.fee_tiers : [];
 
@@ -44,14 +47,17 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
     if (legacy.length) await sb().from('delivery_zones').update({ active: false }).in('id', legacy.map((z) => z.id));
     toast('Prix au kilomètre activé'); load();
   }
+  // Sans prix donné, on part des prix calculés sur la carte (boutique de Bamako seulement).
+  const carte = () => (norm(city0) === 'bamako' && (shop.country_code || 'ML') === 'ML' ? fillFromMap([]).groups : []);
   // Prix unique : un seul tarif pour toute la ville, sans calcul de distance.
   async function saveFixed(e: React.FormEvent) {
     e.preventDefault(); if (!fx) return;
     const fee = Number(fx.fee.replace(/\D/g, '') || 0), cost = Number(fx.cost.replace(/\D/g, '') || 0);
     if (fee > 20000 || cost > 20000) return toast('Montant trop élevé.');
-    const row = { shop_id: shop.id, city: city0, label: 'Prix unique', fee, driver_cost: cost, delay_days: 1, mode: 'livreur', by_distance: false, active: true };
+    const ar = areasOf(fx.areas); if (ar.err) return setFxe(ar.err); setFxe('');
+    const row = { shop_id: shop.id, city: city0, label: 'Prix unique', fee, driver_cost: cost, delay_days: 1, mode: 'livreur', by_distance: false, active: true, driver_areas: ar.list };
     const { error } = fixed ? await sb().from('delivery_zones').update(row).eq('id', fixed.id) : await sb().from('delivery_zones').insert(row);
-    if (error) return toast(errText(error));
+    if (error) return setFxe(/driver_areas/.test(error.message) ? 'Lancez d’abord le script Supabase « course par quartier ».' : errText(error));
     const off = (zones || []).filter((z) => z.mode !== 'bus' && z.id !== fixed?.id && z.active !== false && !(z.label === 'Prix unique'));
     if (off.length) await sb().from('delivery_zones').update({ active: false }).in('id', off.map((z) => z.id));
     setFx(null); toast(fee ? 'Prix unique activé : ' + num(fee) + ' F partout à ' + city0 : 'Livraison offerte partout à ' + city0); load();
@@ -74,17 +80,20 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
     <>
       <h2 style={{ fontSize: 16, marginTop: 18 }}>{I.mapPin} {city0} et environs : prix de la livraison</h2>
       <div className="zn-mode" role="radiogroup" aria-label="Façon de calculer la livraison">
-        <button type="button" role="radio" aria-checked={fixedOn} className={fixedOn ? 'on' : ''} onClick={() => setFx({ fee: String(fixed?.fee ?? 1000), cost: String(fixed?.driver_cost ?? 1000) })}>
+        <button type="button" role="radio" aria-checked={fixedOn} className={fixedOn ? 'on' : ''} onClick={() => setFx({ fee: String(fixed?.fee ?? 1000), cost: String(fixed?.driver_cost ?? 1000), areas: fixed?.driver_areas?.length ? groupsOf(fixed.driver_areas) : carte() })}>
           <b>{I.banknote} Prix unique</b><small>Le même prix partout à {city0}. Pas de distance, pas de position. Idéal pour démarrer.</small></button>
         <button type="button" role="radio" aria-checked={!!dist} className={dist ? 'on' : ''} onClick={() => !dist && useKm()}>
           <b>{I.ruler} Selon la distance</b><small>Le prix change selon les kilomètres depuis le point de départ du livreur.</small></button>
       </div>
       {fixedOn && fixed && <div className="panel" style={{ marginTop: 10 }}><span className="badge t-ok">Actif</span> <strong>{fixed.fee ? num(fixed.fee) + ' F' : 'Offerte'}</strong> partout à {city0} · le livreur touche <strong>{num(fixed.driver_cost)} F</strong> par livraison réussie
-        <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => setFx({ fee: String(fixed.fee), cost: String(fixed.driver_cost) })}>Modifier</button></div></div>}
+        {fixed.driver_areas?.length > 0 && <ul className="ar-sum">{groupsOf(fixed.driver_areas).map((g) => <li key={g.p}><b>{num(Number(g.p))} F</b> {g.t}</li>)}</ul>}
+        <div style={{ marginTop: 8 }}><button className="btn sm" onClick={() => setFx({ fee: String(fixed.fee), cost: String(fixed.driver_cost), areas: fixed.driver_areas?.length ? groupsOf(fixed.driver_areas) : carte() })}>Modifier</button></div></div>}
       {fx && <Sheet title={'Prix unique à ' + city0} onClose={() => setFx(null)}>
         <form onSubmit={saveFixed}>
           <div className="field" style={{ marginTop: 0 }}><label htmlFor="fx-f">Prix payé par le client (F CFA)</label><input id="fx-f" inputMode="numeric" value={fx.fee} onChange={(e) => setFx({ ...fx, fee: e.target.value })} /><span className="muted">0 = livraison offerte. Les packs « livraison offerte » de vos offres restent valables.</span></div>
           <div className="field"><label htmlFor="fx-c">Ce que touche le livreur par livraison réussie (F CFA)</label><input id="fx-c" inputMode="numeric" value={fx.cost} onChange={(e) => setFx({ ...fx, cost: e.target.value })} /><span className="muted">Même si la livraison est offerte au client.</span></div>
+          <AreaPrices fx={fx} setFx={setFx} />
+          {fxe && <p className="err">{fxe}</p>}
           <div className="actions"><button type="button" className="btn" onClick={() => setFx(null)}>Annuler</button><button className="btn primary">Activer ce prix</button></div>
         </form></Sheet>}
       {!fixedOn && <div className="panel" style={{ marginTop: 10 }}>
@@ -122,6 +131,33 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
       {base && <BaseForm shop={shop} onClose={() => setBase(false)} onSaved={() => { setBase(false); toast('Tarifs enregistrés'); onSaved?.(); }} />}
     </>
   );
+}
+
+// Le client paie toujours pareil ; le livreur est payé selon le quartier. Un prix, puis les quartiers à ce prix.
+function AreaPrices({ fx, setFx }: { fx: { fee: string; cost: string; areas: Group[] }; setFx: (v: any) => void }) {
+  const [imp, setImp] = useState<{ ok: boolean; m: string } | null>(null);
+  async function take(f: File) {
+    try {
+      const r = (await readFile(f)).map(readSheet).find(Boolean); if (!r) return setImp({ ok: false, m: 'Colonnes « Quartier » et « Prix » introuvables. Utilisez le fichier à envoyer au livreur.' });
+      if (!r.count) return setImp({ ok: false, m: 'Aucun prix rempli dans ce fichier.' + (r.bad.length ? ' À vérifier : ' + r.bad.slice(0, 6).join(', ') + '.' : '') });
+      const all = fillFromMap(r.groups); setFx({ ...fx, areas: all.groups }); setAt(-1);
+      setImp({ ok: !r.bad.length, m: r.count + ' prix du livreur pris comme base' + (all.map ? ', ' + all.map + ' quartiers vides complétés avec la carte' : '') + '. Vérifiez les prix ci-dessous, puis touchez « Activer ce prix ».' + (r.bad.length ? ' À corriger à la main : ' + r.bad.slice(0, 12).join(', ') + '.' : '') });
+    } catch { setImp({ ok: false, m: 'Fichier illisible. Envoyez le fichier Excel (.xlsx), pas une photo ni un PDF.' }); }
+  }
+  const [at, setAt] = useState(0); const set = (i: number, v: Partial<Group>) => setFx({ ...fx, areas: fx.areas.map((g, j) => (j === i ? { ...g, ...v } : g)) });
+  const used = new Set(fx.areas.flatMap((g) => g.t.split(/[,;\n]+/).map((x) => norm(findP(x)?.n || x)).filter(Boolean))); const n = (s: string) => Number(s.replace(/\D/g, '') || 0);
+  return <div className="ar"><b>Prix du livreur selon le quartier</b><p className="muted">Le client ne le voit pas. Zelvo cherche le quartier dans son adresse. Pas trouvé : le prix du livreur ci-dessus s’applique, et vous pouvez changer la course dans Commandes.</p>
+    <div className="ar-f"><a className="btn sm" href="/quartiers-bamako.xlsx" download="Prix livreur par quartier.xlsx">{I.download} Fichier à envoyer au livreur</a><label className="btn sm">Importer le fichier rempli<input type="file" hidden accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) take(f); }} /></label></div>
+    {!imp && fx.areas.length > 0 && <p className="info-line">{(() => { const o = origin(fx.areas); return o.own ? o.own + ' prix donnés par vous ou le livreur, ' + o.map + ' identiques à la carte.' : 'Prix calculés sur la carte, par la route depuis Boulkassoumbougou : 1 000 F jusqu’à 5 km, puis 500 F tous les 5 km. Le fichier du livreur les remplacera.'; })()}</p>}
+    {imp && <p className={imp.ok ? 'info-line t-ok' : 'err'} role="status">{imp.m}</p>}
+    {fx.areas.map((g, i) => <div className="ar-g" key={i}>
+      <div className="ar-h"><label className="field"><span>Le livreur touche (F)</span><input inputMode="numeric" value={g.p} onFocus={() => setAt(i)} onChange={(e) => set(i, { p: e.target.value })} placeholder="3000" /></label>
+        <button type="button" className="btn sm" onClick={() => setFx({ ...fx, areas: fx.areas.filter((_, j) => j !== i) })} aria-label={'Supprimer le prix ' + g.p}>Supprimer</button></div>
+      <label className="field"><span>Quartiers à ce prix, séparés par des virgules</span><textarea rows={g.t.length > 120 ? 5 : 2} value={g.t} onFocus={() => setAt(i)} onChange={(e) => set(i, { t: e.target.value })} placeholder="Sébénikoro, Kalaban Coura" /></label>
+      {n(g.p) > 0 && <small className="muted">{n(g.p) > n(fx.fee) ? 'Vous ajoutez ' + num(n(g.p) - n(fx.fee)) + ' F par course, ' + num(n(g.p)) + ' F si la livraison est offerte.' : 'Le client couvre la course.'}</small>}
+      {at === i && <details className="ar-q"><summary>Choisir dans la liste</summary><div>{PLACES.filter((q) => !used.has(norm(q.n))).map((q) => <button type="button" key={q.n} className="btn sm" onClick={() => set(i, { t: (g.t.trim().replace(/,$/, '') ? g.t.trim().replace(/,$/, '') + ', ' : '') + q.n })}>{q.n}</button>)}</div></details>}
+    </div>)}
+    <button type="button" className="btn" onClick={() => { setAt(fx.areas.length); setFx({ ...fx, areas: [...fx.areas, { p: '', t: '' }] }); }}>+ Ajouter un prix</button><small className="muted">Distances : © contributeurs OpenStreetMap.</small></div>;
 }
 
 function BaseForm({ shop, onClose, onSaved }: any) {

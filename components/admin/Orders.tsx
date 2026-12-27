@@ -34,7 +34,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
   const load = useCallback(async () => {
     // Les 400 dernières, plus les plus anciennes encore à traiter : aucune commande en attente ne disparaît quand il y en a beaucoup.
     const q = () => sb().from('orders')
-      .select('*, order_items(*), delivery_zones(city,label,mode), driver:shop_members!orders_driver_id_fkey(display_name), closer:shop_members!orders_closer_id_fkey(display_name), depot:transport_depots(company,label)')
+      .select('*, order_items(*), delivery_zones(city,label,mode,driver_cost), driver:shop_members!orders_driver_id_fkey(display_name), closer:shop_members!orders_closer_id_fkey(display_name), depot:transport_depots(company,label)')
       .eq('shop_id', shop.id);
     const { data: last, error } = await q().order('created_at', { ascending: false }).limit(400);
     if (error) { toast(errText(error)); return; }
@@ -44,6 +44,9 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
     if (shop.closers_on) { const c = await sb().from('shop_members').select('id', { count: 'exact', head: true }).eq('shop_id', shop.id).eq('kind', 'closeur').eq('status', 'active'); setClosers(c.count || 0); } else setClosers(0);
   }, [shop.id, shop.closers_on, toast]);
   const [closers, setClosers] = useState(0);
+  // Zones où le livreur est payé selon le quartier (lecture à part : sans le script, rien ne casse).
+  const [areaZ, setAreaZ] = useState<Set<string>>(new Set());
+  useEffect(() => { sb().from('delivery_zones').select('id, driver_areas').eq('shop_id', shop.id).then(({ data }) => setAreaZ(new Set((data || []).filter((z: any) => z.driver_areas?.length).map((z: any) => z.id)))); }, [shop.id]);
 
   useEffect(() => {
     load();
@@ -103,6 +106,8 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
     if (error) return toast(errText(error));
     location.href = '/admin/facture/' + data.id;
   }
+  const CLOSED = ['livree', 'refusee', 'annulee']; const course = (o: any) => Number(o.course_cost ?? o.delivery_zones?.driver_cost ?? 0);
+  const direct = (o: any) => o.course_manual !== undefined && !o.depot_id && o.delivery_zones?.mode !== 'bus' && (!o.country || o.country === (shop.country_code || 'ML'));
   const Card = (o: any) => (
     <li key={o.id} className={'oc' + (seen.current.has(o.id) && CALL.includes(o.status) ? ' fresh' : '')}>
       <div className="oc-top"><span className={'pill t-' + TONE[o.status]}>{stLabel(o)}</span><span className="amt">{fmt(total(o), o.currency)}</span></div>
@@ -112,10 +117,12 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
         {o.channel === 'appel' && <span className="muted">{I.phone} Commande reçue par appel{({ facebook: ' (pub Facebook)', tiktok: ' (pub TikTok)', tiktok_organique: ' (vidéo TikTok sans pub)', facebook_organique: ' (publication Facebook sans pub)' } as any)[o.source] || ''}</span>}
         {o.channel === 'whatsapp' && <span className="muted">{I.messageCircle} Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
         {(o.driver || o.closer) && <span className="muted">{[o.closer ? 'Closeur : ' + o.closer.display_name : '', o.driver ? 'Livreur : ' + o.driver.display_name + (o.delegate_name ? ' · délégué à ' + o.delegate_name : '') : ''].filter(Boolean).join(' · ')}</span>}
+        {direct(o) && <span className="oc-course">{I.bike} Course du livreur : <b>{num(course(o))} F</b>{!CLOSED.includes(o.status) && <button type="button" className="linkish" onClick={() => setSheet({ k: 'course', o })}>Changer</button>}{areaZ.has(o.zone_id) && o.course_cost == null && !CLOSED.includes(o.status) && <em> Quartier non reconnu : prix de base</em>}</span>}
         {o.edit_note && <span className="muted">{I.pencil} {o.edit_note}</span>}
         {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket && !o.bus_no_receipt ? ' · ticket ' + o.bus_ticket : ''}</span>}
         {o.bus_no_receipt && <span className="muted">Sans reçu · {num(o.bus_fee_paid || 0)} F{o.bus_usual_fee ? ' (d’habitude ' + num(o.bus_usual_fee) + ' F)' : ''} · <a href={telHref(o.bus_contact)}>{I.phone} agent</a>{o.bus_receipt_url && <> · <a href={o.bus_receipt_url} target="_blank" rel="noopener">{I.camera} photo</a></>}{o.bus_usual_fee && o.bus_fee_paid > o.bus_usual_fee * 1.3 ? <b className="t-bad"> · à vérifier</b> : null}</span>}</div>
       <Rail o={o} />{badges(o)}{action(o)}
+      <button type="button" className="linkish oc-test" onClick={() => setSheet({ k: 'tests', ids: [o.id] })}>C’est un test ? Supprimer</button>
       {!CALL.includes(o.status) && o.status !== 'annulee' && <div className="oc-2">{waLink(o.customer_phone, '') && <button className="btn sm" onClick={() => setSheet({ k: 'msg', o })}>{I.messageCircle} Message</button>}<button className="btn sm" onClick={() => invoice(o)}>{o.status === 'livree' ? 'Facture' : 'Proforma'}</button>
         {o.status === 'livree' && o.review_token && waLink(o.customer_phone, '') && <a className="btn sm" href={waLink(o.customer_phone, 'Bonjour ' + o.customer_name.split(' ')[0] + ', merci pour votre commande chez ' + shop.name + ' ! 🙏 Votre avis compte beaucoup pour nous : donnez une note en 30 secondes ici 👉 ' + location.origin + '/avis/' + o.review_token)} target="_blank" rel="noopener">⭐ Demander un avis</a>}
         {o.status === 'confirmee' && !o.handed_at && (!o.country || o.country === (shop.country_code || 'ML')) && <button className="btn sm" onClick={() => setSheet({ k: 'edit', o })}>{I.pencil} Modifier</button>}
@@ -149,7 +156,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
           <button className={'btn sm' + (show === 'done' ? ' primary' : '')} onClick={() => setShow('done')}>Terminées</button>
           {ccs.length > 1 && <select className="oc-cc" aria-label="Pays" value={cc} onChange={(e) => setCc(e.target.value)}><option value=""> Tous les pays</option>{ccs.map((c) => <option key={c} value={c}>{country(c).flag} {country(c).name}</option>)}</select>}
         </div>
-        <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => setPhoneOrder(true)}>{I.phone} Commande reçue par appel</button><NotifButton toast={toast} /></span>
+        <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}><button className="btn sm primary" onClick={() => setPhoneOrder(true)}>{I.phone} Commande reçue par appel</button><button className="btn sm" onClick={() => setSheet({ k: 'tests', ids: null })}>Commandes test</button><NotifButton toast={toast} /></span>
       </div>
       {phoneOrder && <PhoneOrder shop={shop} toast={toast} onClose={() => setPhoneOrder(false)} onDone={() => { setPhoneOrder(false); load(); }} />}
       {!loaded ? <p className="muted">Chargement…</p> : show === 'done' ? group('Terminées', done) : <>
@@ -171,6 +178,8 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       {sheet?.k === 'ship' && <ShipSheet o={sheet.o} shop={shop} onClose={() => setSheet(null)}
         assign={(id: string, name: string) => update(sheet.o, { driver_id: id, status: 'en_route' }, 'Colis confié à ' + name)} />}
       {sheet?.k === 'hand' && <HandSheet list={sheet.list} shop={shop} toast={toast} onClose={() => setSheet(null)} onDone={() => { setSheet(null); load(); }} />}
+      {sheet?.k === 'tests' && <TestOrders shop={shop} orders={orders} first={sheet.ids} onClose={() => setSheet(null)} onDone={(m: string) => { setSheet(null); toast(m); load(); }} />}
+      {sheet?.k === 'course' && <CourseSheet o={sheet.o} now={course(sheet.o)} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'remise' && <RemiseSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'result' && <ResultSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'msg' && <QuickMsgs o={sheet.o} shop={shop} total={total(sheet.o)} onClose={() => setSheet(null)} />}
@@ -231,6 +240,40 @@ function Rail({ o }: { o: any }) {
   const s = CALL.includes(o.status) ? 0 : o.status === 'confirmee' ? 1 : o.status === 'en_route' ? 2 : o.status === 'livree' ? 4 : -1;
   if (s < 0) return null;
   return <ol className="rail4" aria-label="Avancement">{['Appel', 'Livreur', o.depot_id ? 'Car' : 'En route', 'Payé'].map((l, i) => <li key={l} className={i < s ? 'ok' : i === s ? 'now' : ''}>{l}</li>)}</ol>;
+}
+
+// Commandes test : on les efface complètement, pour ne garder que les vraies ventes dans les chiffres.
+function TestOrders({ shop, orders, first, onClose, onDone }: { shop: any; orders: any[]; first: string[] | null; onClose: () => void; onDone: (m: string) => void }) {
+  const mine = [shop.whatsapp, shop.phone2, shop.phone3, ...(shop.boss_phones || [])].map((x: any) => String(x || '').replace(/\D/g, '').slice(-8)).filter((x: string) => x.length === 8);
+  const looks = (o: any) => /\btest/i.test(o.customer_name || '') || mine.includes(String(o.customer_phone || '').replace(/\D/g, '').slice(-8));
+  const [sel, setSel] = useState<string[]>(() => first || orders.filter(looks).map((o) => o.id)); const [sure, setSure] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
+  const list = first ? orders.filter((o) => first.includes(o.id)) : orders.slice().sort((a, b) => Number(sel.includes(b.id)) - Number(sel.includes(a.id)) || b.number - a.number).slice(0, 60);
+  const [order] = useState(() => list.map((o) => o.id)); const shown = order.map((id) => orders.find((o) => o.id === id)).filter(Boolean); const n = sel.length;
+  async function go() {
+    setBusy(true); setErr(''); const { data, error } = await sb().rpc('delete_test_orders', { p_shop: shop.id, p_ids: sel });
+    if (error) { setBusy(false); setSure(false); return setErr(/delete_test_orders/.test(error.message) ? 'Lancez d’abord le petit script Supabase.' : errText(error)); }
+    const sk = data.skipped || []; if (!data.deleted) { setBusy(false); setSure(false); return setErr('Rien n’a été supprimé : le livreur ou le closeur a déjà été payé pour ' + sk.map((x: any) => 'n° ' + x.number).join(', ') + '.'); }
+    onDone(data.deleted + ' commande' + (data.deleted > 1 ? 's' : '') + ' test supprimée' + (data.deleted > 1 ? 's' : '') + (data.stock ? ', ' + data.stock + ' pièce' + (data.stock > 1 ? 's' : '') + ' remise' + (data.stock > 1 ? 's' : '') + ' en stock' : '') + (sk.length ? '. Gardée' + (sk.length > 1 ? 's' : '') + ' car déjà payée' + (sk.length > 1 ? 's' : '') + ' : ' + sk.map((x: any) => 'n° ' + x.number).join(', ') : ''));
+  }
+  return <Sheet title={first ? 'Supprimer cette commande test' : 'Supprimer des commandes test'} onClose={onClose}>
+    <p className="muted" style={{ marginTop: 0 }}>Elle disparaît des commandes, des clients, des bénéfices et de la paie. Le stock revient. Pour un vrai client qui renonce, utilisez « Annuler » : la commande reste notée.</p>
+    {!shown.length ? <p className="empty">Aucune commande.</p> : <div className="ts-l">{shown.map((o: any) => <label key={o.id} className={sel.includes(o.id) ? 'on' : ''}><input type="checkbox" checked={sel.includes(o.id)} disabled={busy} onChange={(e) => { setSure(false); setSel(e.target.checked ? [...sel, o.id].slice(0, 100) : sel.filter((x) => x !== o.id)); }} /><span><b>n° {o.number} · {o.customer_name}</b><small>{showPhone(o.customer_phone)} · {when(o.created_at)} · {fmt(total(o), o.currency)} · {stLabel(o)}</small></span></label>)}</div>}
+    {err && <p className="err" role="alert">{err}</p>}
+    {!sure ? <button type="button" className="btn danger wide" disabled={!n} onClick={() => setSure(true)}>{n ? 'Supprimer ' + n + ' commande' + (n > 1 ? 's' : '') : 'Cochez les commandes test'}</button>
+      : <div className="ts-ok"><b>Supprimer définitivement ? Impossible de revenir en arrière.</b><div className="oc-2"><button type="button" className="btn danger" disabled={busy} onClick={go}>{busy ? 'Suppression…' : 'Oui, supprimer'}</button><button type="button" className="btn" disabled={busy} onClick={() => setSure(false)}>Non</button></div></div>}
+  </Sheet>;
+}
+
+// Ce que touche le livreur pour cette commande. Le client paie toujours le même prix ; un refus lui donne la moitié.
+function CourseSheet({ o, now, onClose, update }: any) {
+  const [v, setV] = useState(String(now)); const [busy, setBusy] = useState(false); const n = Number(v.replace(/\D/g, '') || 0); const pays = Number(o.shipping_fee || 0);
+  return <Sheet title={'Course du livreur · n° ' + o.number} onClose={onClose}>
+    <p className="muted" style={{ marginTop: 0 }}>{o.landmark}</p>
+    <div className="chips2">{[1000, 1500, 2000, 2500, 3000, 4000, 5000, 6000].map((x) => <button key={x} type="button" className={'btn sm' + (n === x ? ' primary' : '')} onClick={() => setV(String(x))}>{num(x)} F</button>)}</div>
+    <div className="field"><label htmlFor="cr-v">Le livreur touche (F)</label><input id="cr-v" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} /></div>
+    <dl className="sum"><div><dt>Le client paie la livraison</dt><dd>{pays ? num(pays) + ' F' : 'Offerte'}</dd></div><div><dt>{n > pays ? 'Déduit de votre bénéfice' : 'Reste pour vous'}</dt><dd>{num(Math.abs(n - pays))} F</dd></div><div><dt>Si le client refuse</dt><dd>{num(Math.floor(n / 2))} F au livreur</dd></div></dl>
+    <button type="button" className="btn primary wide" disabled={busy || n > 50000} onClick={async () => { setBusy(true); if (!(await update(o, { course_cost: n, course_manual: true }, 'Course du livreur : ' + num(n) + ' F'))) setBusy(false); }}>Enregistrer la course</button>
+  </Sheet>;
 }
 
 function CallSheet({ o, shop, onClose, toast, confirm, later, plan, cancel, noAnswer, badges, onEdited, onMsg }: any) {
