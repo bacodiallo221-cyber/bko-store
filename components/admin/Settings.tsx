@@ -5,6 +5,7 @@ import { sb } from '@/lib/supabase';
 import { errText } from '@/lib/format';
 import { mlPhone } from '@/lib/phone';
 import { TestAlert } from '@/components/OrderAlarm';
+import TelegramSound from '@/components/TelegramSound';
 import { SOUNDS, playSound, getPref, setPref } from '@/lib/sounds';
 import { THEMES, themeOf, inkOn, ALL_THEME_FONTS } from '@/lib/themes';
 
@@ -57,8 +58,8 @@ export default function Settings({ shop, toast, onSaved }: { shop: any; toast: (
         <label className="check" style={{ marginTop: 0 }}><input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); setPref('sndOn', e.target.checked); }} /><span>Son à chaque nouvelle commande (application ouverte)</span></label>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{Object.keys(SOUNDS).map((k) => <button key={k} type="button" className={'btn sm' + (snd === k ? ' primary' : '')} onClick={() => pick(k)}>{SOUNDS[k].label}</button>)}</div>
         <label className="check" style={{ marginTop: 0 }}><input type="checkbox" checked={twice} onChange={(e) => { setTwice(e.target.checked); setPref('times', e.target.checked ? 2 : 1); }} /><span>Sonner deux fois (décoché : une seule fois)</span></label>
-        <TestAlert />
-        <p className="muted" style={{ margin: 0, fontSize: 13 }}>App ouverte : ce son. App fermée : la sonnerie du téléphone.</p>
+        <TestAlert /><TelegramSound son={snd as string} fois={twice ? 2 : 1} />
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>Ce choix vaut quand l’app est ouverte. App fermée : le son du téléphone, une fois. Pour garder votre son, suivez le bloc ci-dessus.</p>
       </div>
       <h2 style={{ fontSize: 16, marginTop: 22 }}>Informations de la boutique</h2>
       <p className="muted">Affichées dans les mentions légales, les conditions de vente et la politique de confidentialité.</p>
@@ -338,7 +339,7 @@ function AgentKeys({ shop, toast }: { shop: any; toast: (m: string) => void }) {
           <li>« Avec la fiche du Ventilateur, prépare le storyboard d’une vidéo UGC, puis génère la voix off et les images avec mes autres outils connectés. »</li>
           <li>« Réécris l’accroche et la description du Correcteur de posture pour qu’elles vendent mieux, montre-moi avant de modifier. »</li>
           <li>« Quels produits ont le plus de refus ce mois-ci, et pourquoi d’après les commandes ? »</li>
-          <li>« Crée un brouillon pour une lampe solaire à 12 900 F avec une description, et donne-moi le lien d’aperçu. »</li>
+          <li>« Crée un brouillon pour une lampe solaire à 12 500 F avec une description, et donne-moi le lien d’aperçu. »</li>
         </ul><p className="muted">Claude écrit les scripts, il ne filme pas.</p></details>
         <details><summary>Avec Claude Code</summary><code>claude mcp add --transport http bko-store {url}</code></details>
         <details><summary>Avec ChatGPT (GPT personnalisé), Gemini ou une autre IA</summary><ol>

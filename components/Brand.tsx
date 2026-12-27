@@ -4,12 +4,8 @@ import { themeOf, themeCss, themeFontHref } from '@/lib/themes';
 
 // Logo Zelvo : carré plein, Z découpé, point citron.
 export function ZMark({ size = 28 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" style={{ flex: 'none' }}>
-      <rect width="64" height="64" rx="17" fill="#C8F031" />
-      <path d="M14 14h36v9L27 41h23v9H14v-9l23-18H14z" fill="#0C0C0E" />
-    </svg>
-  );
+  // Même dessin que l'icône de l'app : fond vert, Z noir aux extrémités coupées.
+  return <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden="true" style={{ flex: 'none' }}><rect width="1024" height="1024" rx="230" fill="#B7EC3C" /><polygon points="306,268 800,268 800,392 484,632 800,632 718,756 224,756 224,632 540,392 224,392" fill="#0A0F0C" stroke="#0A0F0C" strokeWidth="14" strokeLinejoin="round" transform="translate(512 512) scale(1.06) translate(-512 -512)" /></svg>;
 }
 export function ZelvoLogo({ size = 28 }: { size?: number }) {
   return <span className="zlogo"><ZMark size={size} />zelvo<span className="dot" /></span>;

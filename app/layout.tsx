@@ -1,3 +1,4 @@
+import AppIcon from '@/components/AppIcon';
 import './globals.css';
 import './luxe.css';
 import type { Metadata, Viewport } from 'next';
@@ -16,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
     description: desc.trim(),
     manifest: '/manifest.webmanifest',
     appleWebApp: { capable: true, title: 'Zelvo', statusBarStyle: 'default' },
-    icons: { icon: '/icon-192.png', apple: '/apple-touch-icon-v2.png' },
+    icons: { icon: '/icon-192.png' },
     openGraph: { type: 'website', locale: 'fr_FR', siteName: name, title: name, description: desc.trim(), images: st?.shop?.logo_url ? [st.shop.logo_url] : ['/icon-512.png'] },
   };
 }
@@ -31,7 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preload" href="/texte.woff2" as="font" type="font/woff2" crossOrigin="" />
         <script dangerouslySetInnerHTML={{ __html: "try{var t=localStorage.getItem('zelvo-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}" }} />
       </head>
-      <body><ShopProvider slug={await currentSlug()}>{children}</ShopProvider></body>
+      <body><AppIcon /><ShopProvider slug={await currentSlug()}>{children}</ShopProvider></body>
     </html>
   );
 }

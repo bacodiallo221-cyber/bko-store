@@ -4,7 +4,8 @@
 // Contenu : produit et montant seulement (chiffrés), jamais le nom, le numéro ou l'adresse du client.
 // Réglage : variable VAPID_PRIVATE_KEY dans Vercel (créée dans Propriétaire → Notifications).
 import { after } from 'next/server';
-import { send, signer } from '@/lib/webpush';
+import { send as push, signer } from '@/lib/webpush';
+import { PRE, erase, sendTelegram, short } from '@/lib/telegram';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
@@ -19,20 +20,34 @@ async function rpc(name: string, body: any, auth = 'Bearer ' + KEY) {
 }
 const money = (n: number, cur: string) => Math.round(n).toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0') + '\u00a0' + (cur === 'XOF' || cur === 'XAF' ? 'F' : cur);
 
+const isTg = (t: any) => String(t.endpoint).startsWith(PRE);
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Sur un téléphone relié à Telegram, on voit une seule alerte : celle de Zelvo, muette. Telegram joue le son au même moment, puis son message s'efface.
+// Si Telegram échoue, l'alerte Zelvo sonne normalement. Sans alertes Zelvo sur le téléphone, Telegram garde le message complet.
+async function sendAll(targets: any[], msg: (t: any) => any, pub: string, key: CryptoKey) {
+  const here = new Set(targets.filter((t) => !isTg(t)).map((t) => short(t.endpoint))); const heard = new Set<string>(); const old: { chat: string; id: number }[] = []; let sent = 0;
+  const gone = (t: any) => rpc('push_forget', { p_endpoint: t.endpoint }).catch(() => {});
+  await Promise.all(targets.filter(isTg).map(async (t) => {
+    const mine = String(t.p256dh || '').split(',').filter((x) => here.has(x)); const x = await sendTelegram(t.endpoint, msg(t), mine.length > 0);
+    if (x.r === 'gone') await gone(t);
+    if (x.r === 'ok') { sent++; mine.forEach((k) => heard.add(k)); if (mine.length && x.id && x.chat) old.push({ chat: x.chat, id: x.id }); }
+  }));
+  await Promise.all(targets.filter((t) => !isTg(t)).map(async (t) => { const r = await push(t, { ...msg(t), silent: heard.has(short(t.endpoint)) }, pub, key); if (r === 'gone') await gone(t); if (r === 'ok') sent++; }));
+  return { sent, clean: async (ms: number) => { if (old.length) { await wait(ms); await erase(old); } } };
+}
+
 async function ring(slug: string, number: number, pub: string, round: number) {
   const targets: any[] = await rpc('order_push_targets', { p_slug: slug, p_number: number, ...(round ? { p_repeat: true } : {}) });
-  if (!targets?.length) return { sent: 0, total: 0 };
+  if (!targets?.length) return { sent: 0, total: 0, clean: async (_: number) => {} };
   const key = await signer(pub);
-  const res = await Promise.all(targets.map(async (t) => {
+  const x = await sendAll(targets, (t) => {
     const boss = t.who === 'vendeur'; const what = t.label ? t.label + ' · n° ' + number : 'Commande n° ' + number;
     const m = round ? { title: 'Commande en attente', body: what + '. Le client attend votre appel.' }
       : boss && t.amount ? { title: 'Nouvelle commande · ' + money(t.amount, t.currency), body: what }
       : { title: 'Nouvelle commande à appeler', body: what };
-    const r = await send(t, { ...m, tag: 'zelvo-' + number, url: boss ? '/admin#orders' : '/equipe', order: number }, pub, key);
-    if (r === 'gone') await rpc('push_forget', { p_endpoint: t.endpoint }).catch(() => {});
-    return r === 'ok' ? 1 : 0;
-  }));
-  return { sent: res.reduce((a: number, x: number) => a + x, 0), total: targets.length };
+    return { ...m, tag: 'zelvo-' + number, url: boss ? '/admin#orders' : '/equipe', order: number };
+  }, pub, key);
+  return { ...x, total: targets.length };
 }
 
 export async function POST(req: Request) {
@@ -46,12 +61,12 @@ export async function POST(req: Request) {
       const auth = req.headers.get('authorization') || ''; if (!auth.startsWith('Bearer ')) return Response.json({ sent: 0, reason: 'AUTH' }, { status: 401 });
       const mine: any[] = await rpc('my_push_targets', {}, auth); if (!mine.length) return Response.json({ sent: 0, reason: 'none' });
       const key = await signer(pub); await new Promise((r) => setTimeout(r, 6000));
-      const res = await Promise.all(mine.map((t) => send(t, { title: 'Nouvelle commande · 24 900 F', body: 'Test réussi : vos alertes marchent.', tag: 'zelvo-test', url: '/', test: true }, pub, key)));
-      return Response.json({ sent: res.filter((x) => x === 'ok').length, total: mine.length });
+      const x = await sendAll(mine, () => ({ title: 'Nouvelle commande · 25 000 F', body: 'Test réussi : vos alertes marchent.', tag: 'zelvo-test', url: '/', test: true }), pub, key);
+      after(() => x.clean(8000)); return Response.json({ sent: x.sent, total: mine.length });
     }
     const first = await ring(slug, number, pub, 0);
-    if (first.total) after(async () => { await new Promise((r) => setTimeout(r, 45000)); try { await ring(slug, number, pub, 1); } catch { /* le rappel est un plus */ } });
-    return Response.json(first);
+    if (first.total) after(() => Promise.all([first.clean(8000), wait(45000).then(async () => { try { await (await ring(slug, number, pub, 1)).clean(7000); } catch { /* le rappel est un plus */ } })]));
+    return Response.json({ sent: first.sent, total: first.total });
   } catch (e: any) {
     return Response.json({ sent: 0, reason: String(e?.message || e) }, { status: 200 });
   }

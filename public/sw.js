@@ -9,12 +9,12 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = {}; }
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    // App ouverte, même en arrière-plan : elle joue aussi le son Zelvo.
-    wins.forEach((c) => c.postMessage({ zelvo: 'order', order: d.order || null, title: d.title || '', body: d.body || '', test: !!d.test }));
+    // App ouverte, même en arrière-plan : elle joue aussi le son Zelvo (sauf si Telegram s'en charge : muet).
+    wins.forEach((c) => c.postMessage({ zelvo: 'order', order: d.order || null, title: d.title || '', body: d.body || '', test: !!d.test, muet: !!d.silent }));
     await self.registration.showNotification(d.title || 'Nouvelle commande', {
       body: d.body || 'Un client vient de commander. Ouvrez Zelvo pour l’appeler.',
-      tag: d.tag || 'zelvo-order', renotify: true, requireInteraction: true, silent: false,
-      icon: '/icon-192.png', badge: '/badge-96.png', vibrate: [300, 120, 300],
+      tag: d.tag || 'zelvo-order', renotify: true, requireInteraction: true, silent: !!d.silent,
+      icon: '/icon-192.png', badge: '/badge-96.png', ...(d.silent ? {} : { vibrate: [300, 120, 300] }),
       timestamp: Date.now(), actions: [{ action: 'open', title: 'Voir' }], data: { url: d.url || '/' },
     });
     try { const n = (await self.registration.getNotifications()).length; if (self.navigator.setAppBadge) await self.navigator.setAppBadge(n || 1); } catch (_) { /* facultatif */ }

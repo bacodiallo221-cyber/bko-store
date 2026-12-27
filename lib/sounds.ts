@@ -35,7 +35,7 @@ export const SOUNDS: Record<string, { label: string; len: number; play: (c: Audi
   kora: { label: 'Kora', len: 1.1, play: (c, t, o) => [523.25, 659.25, 784, 1046.5, 1318.5].forEach((f, i) => { tone(c, t + i * 0.09, f, 0.7, 'triangle', 0.24, o); tone(c, t + i * 0.09, f * 2, 0.35, 'sine', 0.07, o); }) },
 };
 // Le son est un peu poussé puis limité : net et bien audible, sans agresser.
-function loud(c: BaseAudioContext) {
+export function loud(c: BaseAudioContext) {
   const g = c.createGain(); g.gain.value = 1.6; const k = c.createDynamicsCompressor(); k.threshold.value = -16; k.knee.value = 4; k.ratio.value = 16; k.attack.value = 0.002; k.release.value = 0.12;
   const m = c.createGain(); m.gain.value = 0.9;
   const w = c.createWaveShaper(); w.curve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(((i - 512) / 512) * 1.6) / Math.tanh(1.6)); w.oversample = '4x';

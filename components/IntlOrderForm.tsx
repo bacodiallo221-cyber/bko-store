@@ -78,7 +78,7 @@ export default function IntlOrderForm({ product, store }: { product: any; store:
   }
 
   if (done) {
-    const late = new Date(done.at).getHours() >= 18;
+    const late = new Date(done.at).getHours() >= 17;
     const pays: any[] = Array.isArray(mk.pay_numbers) ? mk.pay_numbers : [];
     return (
       <div className="ck ck-done" role="status" ref={top}>

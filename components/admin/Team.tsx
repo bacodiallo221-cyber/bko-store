@@ -30,7 +30,7 @@ export default function Team({ shop, toast }: { shop: any; toast: (m: string) =>
     const { data: code, error } = await sb().rpc('driver_new_code', { p_member: d.id });
     if (error) return toast(errText(error));
     const cl = d.kind === 'closeur';
-    const text = 'Bonjour ' + d.display_name.split(' ')[0] + ', voici ton nouveau code pour l’espace ' + (cl ? 'closeur' : 'livreur') + ' de ' + shop.name + '.\n1. Ouvre ce lien et installe l’app (3 gestes) : ' + location.origin + '/installer?r=' + (cl ? 'closeur' : 'livreur') + '\n2. Ouvre l’app, choisis « ' + (cl ? 'Closeur' : 'Livreur') + ' » dans la liste « Je suis », puis connecte-toi avec ton numéro +223 ' + fmtPhone(d.phone) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.\nL’ancien téléphone est déconnecté.';
+    const text = 'Bonjour ' + d.display_name.split(' ')[0] + ', voici ton nouveau code pour l’espace ' + (cl ? 'closeur' : 'livreur') + ' de ' + shop.name + '.\n1. Ouvre ce lien et installe l’app (3 gestes) : ' + location.origin + '/installer?r=' + (cl ? 'closeur' : 'livreur') + '\n2. Ouvre l’app, choisis « ' + (cl ? 'Closeur' : 'Livreur') + ' » dans la liste « Je suis », puis connecte-toi avec ton numéro ' + showPhone(d.phone) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.\n3. Touche « Activer les alertes », puis mets ton son dans « Votre son, téléphone verrouillé ».\nL’ancien téléphone est déconnecté.';
     setMsg({ name: d.display_name, phone: d.phone, text }); load();
   }
   useEffect(() => { load(); }, [load]);
@@ -251,6 +251,8 @@ function InviteForm({ shop, kind: kind0 = 'livreur', onClose, onDone }: any) {
     if (cl && (city.trim().length < 2 || dist.trim().length < 2)) return setErr('Pour un closeur, la ville et le quartier sont obligatoires.');
     const { data: code, error } = await sb().rpc('invite_driver', { p_shop: shop.id, p_name: name.trim(), p_phone: num, p_area: area.trim() || null, p_products: null, p_kind: kind });
     if (error) return setErr(String(error.message).includes('duplicate') ? 'Ce numéro est déjà dans votre équipe.' : errText(error));
+    // Sans l'espace closeur, le nouveau closeur resterait bloqué à l'entrée : on l'active avec lui.
+    if (cl && !shop.closers_on) { const r = await sb().from('shops').update({ closers_on: true }).eq('id', shop.id); if (r.error) return setErr(errText(r.error)); shop.closers_on = true; }
     const { data: mem } = await sb().from('shop_members').select('id').eq('shop_id', shop.id).eq('phone', num.replace(/^\+/, '')).maybeSingle();
     if (mem) { const r = await sb().rpc('member_place_save', { p_member: mem.id, p_country: cc, p_city: city.trim() || null, p_district: dist.trim() || null }); if (r.error) return setErr(errText(r.error)); }
     if (mem && kind === 'livreur' && both) { const r = await sb().rpc('shop_set_auto_driver', { p_shop: shop.id, p_member: mem.id }); if (r.error) return setErr(errText(r.error)); }
@@ -258,8 +260,8 @@ function InviteForm({ shop, kind: kind0 = 'livreur', onClose, onDone }: any) {
     const text = kind === 'agence'
       ? 'Bonjour, votre agence est ajoutée comme partenaire de ' + shop.name + '.\n1. Installez l’app : ' + location.origin + '/installer?r=agence\n2. Choisissez « Agence », tapez le numéro ' + showPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\nVous y verrez les colis à livrer, le stock confié et votre relevé.'
       : cl
-      ? 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme closeur de ' + shop.name + '.\n1. Ouvre ce lien et suis les étapes pour installer l’app : ' + location.origin + '/installer?r=closeur\n2. Ouvre l’app depuis son icône.\n3. Dans « Je suis », choisis « Closeur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\nTu appelles les nouveaux clients, tu confirmes, puis tu envoies la commande au livreur.'
-      : 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme ' + (both ? 'livreur-closeur (tu appelles les clients et tu livres)' : 'livreur') + ' de ' + shop.name + '.\n1. Ouvre ce lien et suis les étapes pour installer l’app : ' + location.origin + '/installer?r=livreur\n2. Ouvre l’app depuis son icône.\n3. Dans « Je suis », choisis « Livreur », puis connecte-toi avec ton numéro +223 ' + fmtPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + '.';
+      ? 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme closeur de ' + shop.name + '.\n1. Ouvre ce lien et suis les étapes pour installer l’app : ' + location.origin + '/installer?r=closeur\n2. Ouvre l’app depuis son icône.\n3. Dans « Je suis », choisis « Closeur », puis connecte-toi avec ton numéro ' + showPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\n4. Touche « Activer les alertes », puis mets ton son dans « Votre son, téléphone verrouillé ».\nTu appelles les nouveaux clients, tu confirmes, puis tu envoies la commande au livreur.'
+      : 'Bonjour ' + name.trim().split(' ')[0] + ', tu es ajouté comme ' + (both ? 'livreur-closeur (tu appelles les clients et tu livres)' : 'livreur') + ' de ' + shop.name + '.\n1. Ouvre ce lien et suis les étapes pour installer l’app : ' + location.origin + '/installer?r=livreur\n2. Ouvre l’app depuis son icône.\n3. Dans « Je suis », choisis « Livreur », puis connecte-toi avec ton numéro ' + showPhone(ph.digits) + ' et le code ' + String(code).replace(/(\d{3})(\d{3})/, '$1 $2') + ' (valable 7 jours).\n4. Touche « Activer les alertes », puis mets ton son dans « Votre son, téléphone verrouillé ».';
     onDone({ name: name.trim(), phone: ph.digits, text });
   }
   return (
@@ -277,6 +279,7 @@ function InviteForm({ shop, kind: kind0 = 'livreur', onClose, onDone }: any) {
         <div className="tm-2"><div className="field"><label htmlFor="iv-v">Ville{cl ? '' : ' (facultatif)'}</label><input id="iv-v" value={city} onChange={(e) => setCity(e.target.value)} placeholder={guide(cc)?.capital || 'Ville'} /></div>
           <div className="field"><label htmlFor="iv-q">Quartier{cl ? '' : ' (facultatif)'}</label><input id="iv-q" value={dist} onChange={(e) => setDist(e.target.value)} /></div></div>
         <div className="field"><label htmlFor="iv-a">{cl ? 'Note (facultatif)' : 'Zone'}</label><input id="iv-a" value={area} onChange={(e) => setArea(e.target.value)} placeholder={cl ? 'Ex. Matin, bureau' : 'Ex. Communes V et VI'} /></div>
+        {cl && !shop.closers_on && <p className="info-line">L’espace closeur sera activé. Dès sa connexion, c’est lui qui reçoit les appels.</p>}
         {err && <p className="err">{err}</p>}
         <div style={{ marginTop: 14 }}><button className="btn primary wide">Créer l’invitation</button></div>
       </form>

@@ -35,12 +35,30 @@ export async function enablePush(): Promise<PushState> {
   const j: any = sub.toJSON();
   const { error } = await sb().rpc('push_save', { p_endpoint: j.endpoint, p_p256dh: j.keys?.p256dh || null, p_auth: j.keys?.auth || null });
   if (error) throw error;
+  await pairTelegram();
   return 'on';
 }
 
+// Son par Telegram relié sur ce téléphone : on note que Telegram remplace l'alerte Zelvo d'ici, pour n'en recevoir qu'une.
+export const TG = 'https://t.me/zelvo-alerte/';
+const mark = (on: boolean) => { try { on ? localStorage.setItem('zv-tg-on', '1') : localStorage.removeItem('zv-tg-on'); } catch { /* stockage bloqué */ } };
+export const tgHere = () => { try { return localStorage.getItem('zv-tg-on') === '1'; } catch { return false; } };
+const short = async (e: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e))), (x) => x.toString(16).padStart(2, '0')).join('').slice(0, 16);
+export async function pairTelegram(join = false) {
+  try {
+    if (!join && !tgHere()) return;
+    const { data, error } = await sb().rpc('my_push_targets'); if (error) return; const all = (data as any[]) || []; const tg = all.filter((x) => x.endpoint.startsWith(TG));
+    if (!tg.length) { mark(false); return; } mark(true);
+    const reg = await navigator.serviceWorker?.getRegistration('/'); const here = (await reg?.pushManager?.getSubscription())?.endpoint;
+    const live = new Set(await Promise.all(all.filter((x) => !x.endpoint.startsWith(TG)).map((x) => short(x.endpoint))));
+    for (const t of tg) { const l = new Set(String(t.p256dh || '').split(',').filter((x) => live.has(x))); if (here) l.add(await short(here)); const v = [...l].join(','); if (v !== (t.p256dh || '')) await sb().rpc('push_save', { p_endpoint: t.endpoint, p_p256dh: v, p_auth: null as any }); }
+  } catch { /* au pire, deux alertes au lieu d'une */ }
+}
+export const unpairTelegram = () => mark(false);
+
 // Garde l'abonnement à jour à chaque ouverture (sans rien demander si la permission n'est pas déjà donnée).
 export async function refreshPush() {
-  try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') await enablePush(); } catch { /* facultatif */ }
+  try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') await enablePush(); else await pairTelegram(); } catch { /* facultatif */ }
 }
 
 export function pushHelp(st: PushState) {

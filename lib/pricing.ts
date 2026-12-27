@@ -10,12 +10,11 @@ export const SAFE_NET = 2500; // fixé par le vendeur : sous 2 500 F net par ven
 const DEFAULT_REFUS = 0.2;            // 20 % de refus, hypothèse de départ
 const MIN_SALES = 5;                  // à partir de 5 ventes livrées (ou colis partis), on prend les vrais chiffres
 
-// Prix « commerce » : arrondi au 500 supérieur, puis 11 900 plutôt que 12 000. Jamais sous x.
+// Prix faciles à payer en espèces : toujours en 500 ou 000, jamais en 900 (problème de monnaie à la livraison). Jamais sous x.
 export function niceUp(x: number) {
-  const r = Math.ceil(x / 500) * 500;
-  return r % 1000 === 0 && r - 100 >= x ? r - 100 : r;
+  return Math.ceil(x / 500) * 500;
 }
-export function niceNear(x: number) { const r = Math.round(x / 1000) * 1000; return Math.max(500, r > 1000 ? r - 100 : r); }
+export function niceNear(x: number) { return Math.max(500, Math.round(x / 500) * 500); }
 
 export function costsOf(f: Facts, p: Pick<PF, 'delivered' | 'refused' | 'ads'> & { organic?: number; free_delivery?: boolean }, cpaSet?: number | null): Costs {
   const z = f.zone || { fee: 0, driver: 0, label: '' };

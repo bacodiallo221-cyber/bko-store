@@ -20,10 +20,13 @@ type Src = { title: string; url: string };
 // Vercel coupe la fonction à 60 s : chaque appel Gemini s'arrête avant, avec un message clair.
 let DEADLINE = 0;
 const left = () => DEADLINE - Date.now();
+// Prix faciles à payer en espèces.
+const RONDS = '\nTout prix de vente que tu CONSEILLES (pièce, pack, offre, texte de pub) finit par 500 ou 000, jamais par 900 : les clients paient en espèces au livreur. Un prix constaté ailleurs reste exact.';
+const rond = (n: number | null) => (n ? Math.max(500, Math.round(n / 500) * 500) : n);
 async function ask(key: string, prompt: string, opts: { search?: boolean; url?: boolean; image?: any; retry?: boolean } = {}): Promise<{ data: any; sources: Src[] }> {
   if (left() < 8000) throw new Error('AI_TIMEOUT');
   const tools: any[] = []; if (opts.search !== false) tools.push({ google_search: {} }); if (opts.url) tools.push({ url_context: {} });
-  const parts: any[] = opts.image ? [opts.image, { text: prompt }] : [{ text: prompt }];
+  const parts: any[] = opts.image ? [opts.image, { text: prompt + RONDS }] : [{ text: prompt + RONDS }];
   const { json: j } = await geminiCall('text', key, { contents: [{ role: 'user', parts }], tools }, AbortSignal.timeout(Math.max(5000, left() - 4000)))
     .catch((e) => { throw new Error(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'AI_TIMEOUT' : e?.message || 'Gemini injoignable'); });
   const c = j.candidates?.[0] || {};
@@ -444,7 +447,7 @@ ${RULES}`;
       const { data: prod, error: pe } = await db.from('products').insert(ins).select('id,name,preview_token,page_style,images').single();
       if (pe) return err('DB_ERROR', 500, pe.message);
       // Offres en pack : celles réglées par le vendeur, sinon celles proposées par l'IA (toujours sous le prix normal et au-dessus du prix d'achat).
-      const offers = (mine ?? (Array.isArray(c.offers) ? c.offers : [])).map((o: any) => ({ product_id: prod.id, quantity: int(o?.quantity, 2, 10), bundle_price: int(o?.price, 1, 1e8), free_shipping: o?.free_shipping !== false, highlight: Number(o?.quantity) === 2 }))
+      const offers = (mine ?? (Array.isArray(c.offers) ? c.offers : [])).map((o: any) => ({ product_id: prod.id, quantity: int(o?.quantity, 2, 10), bundle_price: mine ? int(o?.price, 1, 1e8) : rond(int(o?.price, 1, 1e8)), free_shipping: o?.free_shipping !== false, highlight: Number(o?.quantity) === 2 }))
         .filter((o: any) => o.quantity && o.bundle_price && o.bundle_price < price * o.quantity && o.bundle_price > cost * o.quantity).slice(0, 3);
       if (offers.length) await db.from('product_offers').insert(offers);
       await db.from('veille_items').update({ status: 'test', data: { ...d, launched: { product_id: prod.id, at: new Date().toISOString(), supplier: sup, cost, price } } }).eq('id', it.id).eq('shop_id', shop);
@@ -457,7 +460,7 @@ ${RULES}`;
 "products":[8 objets {"name":"nom simple en français","category":"catégorie","why":"pourquoi ça marche, 1 à 2 phrases","trend":"hausse|stable|baisse","score":0-100 pour le pays « ${country} »,"saturation":"faible|moyenne|forte" (concurrence dans ce pays),"buy_usd":prix d'achat unitaire estimé sur Alibaba en USD,"sell_fcfa":prix de vente conseillé dans ce pays en FCFA,"margin_fcfa":marge nette estimée par pièce après transport et pub en FCFA,
 "seen_on":[{"platform":"nom exact de la plateforme où tu as vu la preuve (TikTok, Facebook, Instagram, YouTube, Pinterest, Snapchat, X, Reddit, Telegram, WhatsApp, Amazon, AliExpress, Temu, Shein, Alibaba, Jumia, Jiji, Konga, Kilimall, Coin Afrique, Expat-Dakar, Avito, Google Trends…)","proof":"preuve courte et datée si possible (ex. 12 M de vues, pub active depuis 3 mois, n°1 des ventes)","url":"lien exact trouvé dans tes recherches, sinon null"}] (2 à 5),
 "need":"urgent|utile|envie|gadget" (urgent = problème qui fait mal MAINTENANT et que le client veut régler tout de suite (panne, coupure de courant, chaleur, eau, moustiques, sécurité, outil de travail, bébé) ; utile = vrai besoin mais qui peut attendre ; envie = plaisir ou apparence ; gadget = inutile),"need_why":"la situation précise où le client en a besoin dans ce pays, 1 phrase",
-"lasting":"durable|saison|mode" (durable = besoin permanent ou consommable racheté ; saison = fête, chaleur, rentrée… ; mode = buzz passager),"lasting_why":"pourquoi, en 1 phrase","client_benefit":"ce que le client y gagne concrètement (problème réglé, gain de temps ou d'argent, fierté…)","seller_benefit":"ce que le vendeur y gagne (marge, rachat, peu de retours, facile à livrer et à expliquer…)","offer":"offre prête à appliquer en 1 ligne, ex. 1 pièce 9 900 F · 2 pièces 17 000 F · livraison offerte dès 2","local":"oui si tu as vu le produit vendu ou en stock chez des vendeurs ou grossistes DANS le pays, non si tu as cherché sans le trouver, inconnu sinon","local_source":"où l'acheter près du pays si possible (grossiste Bamako/Dakar/Abidjan/Lagos/Dubaï, Facebook Marketplace…), sinon null","video":{"platform":"TikTok|YouTube|Facebook|Instagram","url":"lien exact d'une vidéo du produit trouvée dans tes recherches, sinon null"},
+"lasting":"durable|saison|mode" (durable = besoin permanent ou consommable racheté ; saison = fête, chaleur, rentrée… ; mode = buzz passager),"lasting_why":"pourquoi, en 1 phrase","client_benefit":"ce que le client y gagne concrètement (problème réglé, gain de temps ou d'argent, fierté…)","seller_benefit":"ce que le vendeur y gagne (marge, rachat, peu de retours, facile à livrer et à expliquer…)","offer":"offre prête à appliquer en 1 ligne, ex. 1 pièce 10 000 F · 2 pièces 17 000 F · livraison offerte dès 2","local":"oui si tu as vu le produit vendu ou en stock chez des vendeurs ou grossistes DANS le pays, non si tu as cherché sans le trouver, inconnu sinon","local_source":"où l'acheter près du pays si possible (grossiste Bamako/Dakar/Abidjan/Lagos/Dubaï, Facebook Marketplace…), sinon null","video":{"platform":"TikTok|YouTube|Facebook|Instagram","url":"lien exact d'une vidéo du produit trouvée dans tes recherches, sinon null"},
 "platforms":["où faire la pub pour ce pays : TikTok|Facebook|Instagram|WhatsApp|Snapchat|Google"],"keywords_en":"mots-clés anglais pour Alibaba","keywords_zh":"mots-clés chinois","battery":true si batterie lithium,"fragile":true si fragile,"weight_kg":poids estimé emballé}]}
 ${int(b.min_net, 0, 1e6) ? `Le vendeur cherche surtout de GROSSES MARGES : produits que les clients de ce pays jugent précieux mais qui coûtent peu à l'achat (revente possible à 5 fois l'achat ou plus), avec ${int(b.min_net, 0, 1e6)} FCFA de bénéfice net ou plus après achat, transport, livraison et pub. Au moins 6 produits sur 8 doivent viser ça. Un produit à plus petit bénéfice est accepté s'il se vend vite et en quantité. Le prix de vente doit rester crédible : ne gonfle pas les chiffres.` : ''}
 ${b.sourcing === 'import' ? '' : `Le vendeur achète d'abord SUR PLACE, au marché ou chez des grossistes du ${country}. Au moins 5 produits sur 8 doivent être déjà vendus en gros ou au détail dans le pays (local = oui seulement si tu l'as vu) et « local_source » dit où les chercher.`}
@@ -485,7 +488,7 @@ ${SHAPE} ${RULES}`;
       const one = (p: any, lens: 'monde' | 'afrique') => ({
         name: clean(p.name, 120), category: clean(p.category, 60), why: clean(p.why, 400), trend: ['hausse', 'stable', 'baisse'].includes(p.trend) ? p.trend : 'stable',
         score: int(p.score, 0, 100) ?? 50, saturation: ['faible', 'moyenne', 'forte'].includes(p.saturation) ? p.saturation : 'moyenne',
-        buy_usd: Number(p.buy_usd) || null, sell_fcfa: int(p.sell_fcfa, 0, 1e8), margin_fcfa: int(p.margin_fcfa, -1e8, 1e8),
+        buy_usd: Number(p.buy_usd) || null, sell_fcfa: rond(int(p.sell_fcfa, 0, 1e8)), margin_fcfa: int(p.margin_fcfa, -1e8, 1e8),
         platforms: (Array.isArray(p.platforms) ? p.platforms : []).slice(0, 4).map((x: any) => clean(x, 20)),
         seen_on: (Array.isArray(p.seen_on) ? p.seen_on : []).slice(0, 5).map((x: any) => ({ platform: clean(x?.platform, 30), proof: clean(x?.proof, 140), url: /^https:\/\//.test(String(x?.url || '')) ? clean(x.url, 400) : null })).filter((x: any) => x.platform),
         signals: [] as string[], lenses: [lens],

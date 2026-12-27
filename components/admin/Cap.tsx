@@ -12,6 +12,9 @@ import { autoAmbiance, calendar, type Fete } from '@/lib/ambiances';
 import { netOf, costsOf, packsOf, DEFAULT_CPA } from '@/lib/pricing';
 import { loadCoach, type Coach } from './PriceCoach';
 import { copy, Sheet } from './ui';
+import StockPlan, { loadStock } from './StockPlan';
+import ScalePlan from './ScalePlan';
+import Insights from './Insights';
 import { drawFete } from '@/lib/fete';
 
 const F = (n: number) => num(Math.round(n)) + ' F';
@@ -52,8 +55,8 @@ export default function Cap({ shop, toast, onGo, onSaved }: P & { onGo: (t: stri
   const get = (k: string, key = '') => plans.find((x) => x.kind === k && x.key === key); const go = (w: string) => { const t = GO[w]; if (t?.startsWith('cap:')) { setV(t.slice(4)); scrollTo({ top: 0 }); } else if (t) onGo(t); };
   const c = { shop, toast, ai, busy, run, get, patch, go, plans, onGo, onSaved, setV };
   return <div className="cap">
-    <div className="cp-pills" role="tablist">{[['cap', 'Objectifs'], ['pays', 'Pays'], ['epargne', 'Épargne'], ['fetes', 'Fêtes'], ['idees', 'Opportunités']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={v === k} className={v === k ? 'on' : ''} onClick={() => setV(k)}>{l}</button>)}</div>
-    {v === 'cap' && <Goals {...c} />}{v === 'pays' && <Countries {...c} />}{v === 'epargne' && <Savings {...c} />}{v === 'fetes' && <Events {...c} />}{v === 'idees' && <Ideas {...c} />}
+    <div className="cp-pills" role="tablist">{[['cap', 'Objectifs'], ['analyse', 'Analyses'], ['scale', 'Scaling'], ['stock', 'Stock'], ['pays', 'Pays'], ['epargne', 'Épargne'], ['fetes', 'Fêtes'], ['idees', 'Opportunités']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={v === k} className={v === k ? 'on' : ''} onClick={() => setV(k)}>{l}</button>)}</div>
+    {v === 'cap' && <Goals {...c} />}{v === 'analyse' && <Insights shop={shop} />}{v === 'scale' && <ScalePlan shop={shop} onStock={() => { setV('stock'); scrollTo({ top: 0 }); }} />}{v === 'stock' && <StockPlan shop={shop} toast={toast} />}{v === 'pays' && <Countries {...c} />}{v === 'epargne' && <Savings {...c} />}{v === 'fetes' && <Events {...c} />}{v === 'idees' && <Ideas {...c} />}
   </div>;
 }
 type C = P & { ai: boolean; busy: Record<string, boolean>; run: (k: string, b?: any, q?: boolean) => Promise<void>; get: (k: string, key?: string) => Plan | undefined; patch: (p: Plan, d: any) => void; go: (w: string) => void; plans: Plan[]; onGo: (t: string) => void; onSaved: () => void; setV: (v: string) => void };
@@ -221,10 +224,11 @@ function Ideas({ shop, ai, busy, run, get }: C) {
 
 // ---------- Rappel sur l'Accueil ----------
 export function CapCard({ shop, onGo }: { shop: any; onGo: (t: string) => void }) {
-  const [d, setD] = useState<Awaited<ReturnType<typeof goalsNow>>>(); const [s, setS] = useState<Plan | null>(null);
-  useEffect(() => { goalsNow(shop.id).then(setD).catch(() => setD(null)); sb().from('shop_plans').select('kind,key,data,sources,created_at').eq('shop_id', shop.id).eq('kind', 'strategie').maybeSingle().then(({ data }) => setS(data as any)); }, [shop.id]);
+  const [d, setD] = useState<Awaited<ReturnType<typeof goalsNow>>>(); const [s, setS] = useState<Plan | null>(null); const [bad, setBad] = useState<string | null>(null);
+  useEffect(() => { loadStock(shop.id).then((x) => { const l = (x?.rows || []).filter((r) => r.state === 'ecouler' || r.state === 'racheter'); if (l.length) setBad((l[0].state === 'ecouler' ? 'Écouler ' : 'Racheter ') + l[0].p.name + (l.length > 1 ? ' et ' + (l.length - 1) + ' autre' + (l.length > 2 ? 's' : '') : '')); }).catch(() => {}); goalsNow(shop.id).then(setD).catch(() => setD(null)); sb().from('shop_plans').select('kind,key,data,sources,created_at').eq('shop_id', shop.id).eq('kind', 'strategie').maybeSingle().then(({ data }) => setS(data as any)); }, [shop.id]);
   if (!d) return null; const open = (v: string) => { try { sessionStorage.setItem('zv-cap', v); } catch { /* stockage bloqué */ } onGo('cap'); };
   const g = d.list[0]; const x = g && paceOf(g, d.done[g.id], d.k, iso()); const next = (s?.data?.weeks || []).flatMap((w: any) => w.steps).find((y: any) => !y.ok); const ev = calendar(iso()).find((e) => till(e.day) >= 0 && till(e.day) <= 45 && shop.occasion !== e.a.id);
   return <section className="cap-card">{g ? <button type="button" onClick={() => open('cap')}><small>{g.title}, {x!.pct} %</small><b>{next ? next.t : x!.sales ? x!.sales + ' colis à livrer par jour pour y arriver' : STATE[x!.state][0]}</b><span className="cap-bar"><i style={{ width: x!.pct + '%' }} /></span></button> : <button type="button" onClick={() => open('cap')}><small>Mon cap</small><b>Fixer un objectif et recevoir le plan pour l’atteindre</b></button>}
+    {bad && <button type="button" onClick={() => open('stock')}><small>Stock</small><b>{bad}</b></button>}
     {ev && <button type="button" onClick={() => open('fetes')}><small>{ev.a.name}, {till(ev.day) ? 'dans ' + till(ev.day) + ' jour' + (till(ev.day) > 1 ? 's' : '') : 'aujourd’hui'}</small><b>Préparer l’affiche et l’offre</b></button>}</section>;
 }

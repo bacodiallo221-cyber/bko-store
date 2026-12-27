@@ -2,6 +2,7 @@
 import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import EditOrder from '@/components/EditOrder';
+import TelegramSound from '@/components/TelegramSound';
 import OrderAlarm, { TestAlert, orderAlarm } from '@/components/OrderAlarm';
 import { contractText } from '@/lib/contract';
 import { pushState, enablePush, refreshPush, pushHelp, type PushState } from '@/lib/push';
@@ -63,14 +64,14 @@ export default function DriverApp() {
 function PushBar() {
   const [st, setSt] = useState<PushState | null>(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
   useEffect(() => { refreshPush().then(() => pushState()).then(setSt); }, []);
-  if (st === 'on') return <div className="lv-test"><TestAlert className="lv-btn ghost" /></div>;
+  if (st === 'on') return <div className="lv-test"><TestAlert className="lv-btn ghost" /><TelegramSound cls="lv-btn ghost" /></div>;
   if (!st || st === 'no-key') return null;
   return <div className="lv-card lv-push">
     <b>{I.bell} Recevoir les commandes même app fermée</b>
     <span className="lv-mute">Sans ça, vous n’entendez la sonnerie que si l’app est ouverte à l’écran.</span>
     {(st === 'off') && <button type="button" className="lv-btn ink" disabled={busy} onClick={async () => { setBusy(true); setErr(''); try { const r = await enablePush(); setSt(r); if (r !== 'on') setErr(pushHelp(r)); } catch (e) { setErr('Activation impossible. Réessayez.'); } setBusy(false); }}>{busy ? '…' : 'Activer les alertes'}</button>}
     {(st !== 'off' || err) && <p className="lv-mute sm">{err || pushHelp(st)}</p>}
-  </div>;
+  <TelegramSound cls="lv-btn ghost" /></div>;
 }
 
 function ContractGate({ me, onDone, onOut }: { me: Me; onDone: () => void; onOut: () => void }) {

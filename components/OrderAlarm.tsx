@@ -4,28 +4,31 @@ import { I } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { armSound, getPref, startAlarm, stopAlarm } from '@/lib/sounds';
 import { sb } from '@/lib/supabase';
-import { enablePush, pushHelp, pushState } from '@/lib/push';
+import { autoUpdate } from '@/lib/update';
+import { enablePush, pairTelegram, pushHelp, pushState, tgHere } from '@/lib/push';
 
-export type NewOrder = { n?: number | null; title?: string; body?: string; test?: boolean };
+export type NewOrder = { n?: number | null; title?: string; body?: string; test?: boolean; push?: boolean };
 export const orderAlarm = (d: NewOrder) => window.dispatchEvent(new CustomEvent('zelvo-order', { detail: d }));
 // Une commande saisie par le vendeur lui-même ne le fait pas sonner.
 export const muteAlarm = (ms = 10000) => { (window as any).__zvMute = Date.now() + ms; };
 
 export default function OrderAlarm({ onOpen, onNew }: { onOpen?: () => void; onNew?: () => void }) {
-  const [o, setO] = useState<NewOrder | null>(null); const [count, setCount] = useState(0); const seen = useRef<Map<number, number>>(new Map()); const fn = useRef({ onOpen, onNew }); fn.current = { onOpen, onNew };
+  const [o, setO] = useState<NewOrder | null>(null); const [count, setCount] = useState(0); const seen = useRef<Map<number, number>>(new Map()); const quiet = useRef<Set<number>>(new Set()); const fn = useRef({ onOpen, onNew }); fn.current = { onOpen, onNew };
   useEffect(() => {
-    armSound();
+    armSound(); pairTelegram(); autoUpdate();
     try { (navigator as any).clearAppBadge?.(); } catch { /* facultatif */ }
+    const sound = () => { if (getPref('sndOn', true)) startAlarm(getPref('snd', 'tching'), getPref<number>('times', 2) === 1 ? 1 : 2); };
     const ring = (d: NewOrder) => {
       if (Date.now() < ((window as any).__zvMute || 0)) return;
       // La même commande arrive par deux chemins (temps réel et alerte) : une seule sonnerie.
-      if (d.n) { const t = seen.current.get(d.n); if (t && Date.now() - t < 10 * 60000) return; seen.current.set(d.n, Date.now()); }
+      if (d.n) { const t = seen.current.get(d.n); if (t && Date.now() - t < 10 * 60000) { if (d.push && quiet.current.delete(d.n)) sound(); return; } seen.current.set(d.n, Date.now()); }
       setO(d); setCount((c) => c + 1); fn.current.onNew?.();
-      if (getPref('sndOn', true)) startAlarm(getPref('snd', 'tching'), getPref<number>('times', 2) === 1 ? 1 : 2);
+      // Telegram relié sur ce téléphone : c'est lui qui sonne, la carte s'affiche sans doubler le son. Si l'alerte Zelvo arrive, Telegram a échoué : on sonne.
+      if (tgHere() && !d.push) { if (d.n) quiet.current.add(d.n); } else sound();
       try { navigator.vibrate?.([300, 120, 300]); } catch { /* facultatif */ }
     };
     const onEv = (e: any) => ring(e.detail || {});
-    const onSw = (e: MessageEvent) => { if (e.data?.zelvo === 'order') ring({ n: e.data.order, title: e.data.title, body: e.data.body, test: e.data.test }); if (e.data?.zelvo === 'open') { stop(); fn.current.onOpen?.(); } };
+    const onSw = (e: MessageEvent) => { if (e.data?.zelvo === 'order') ring({ push: !e.data.muet, n: e.data.order, title: e.data.title, body: e.data.body, test: e.data.test }); if (e.data?.zelvo === 'open') { stop(); fn.current.onOpen?.(); } };
     window.addEventListener('zelvo-order', onEv); navigator.serviceWorker?.addEventListener('message', onSw);
     return () => { window.removeEventListener('zelvo-order', onEv); navigator.serviceWorker?.removeEventListener('message', onSw); stopAlarm(); };
   }, []);

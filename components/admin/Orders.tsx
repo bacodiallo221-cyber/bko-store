@@ -32,10 +32,14 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
   const seen = useRef<Set<string>>(new Set());
 
   const load = useCallback(async () => {
-    const { data, error } = await sb().from('orders')
+    // Les 400 dernières, plus les plus anciennes encore à traiter : aucune commande en attente ne disparaît quand il y en a beaucoup.
+    const q = () => sb().from('orders')
       .select('*, order_items(*), delivery_zones(city,label,mode), driver:shop_members!orders_driver_id_fkey(display_name), closer:shop_members!orders_closer_id_fkey(display_name), depot:transport_depots(company,label)')
-      .eq('shop_id', shop.id).order('created_at', { ascending: false }).limit(400);
+      .eq('shop_id', shop.id);
+    const { data: last, error } = await q().order('created_at', { ascending: false }).limit(400);
     if (error) { toast(errText(error)); return; }
+    let data: any[] = last || [];
+    if (data.length === 400) { const { data: old } = await q().in('status', ['a_appeler', 'pas_reponse', 'a_rappeler', 'confirmee', 'en_route']).lt('created_at', data[399].created_at).order('created_at').limit(300); data = [...data, ...(old || []).filter((o: any) => !data.some((x) => x.id === o.id)).reverse()]; }
     setOrders(data || []); setLoaded(true);
     if (shop.closers_on) { const c = await sb().from('shop_members').select('id', { count: 'exact', head: true }).eq('shop_id', shop.id).eq('kind', 'closeur').eq('status', 'active'); setClosers(c.count || 0); } else setClosers(0);
   }, [shop.id, shop.closers_on, toast]);

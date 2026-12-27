@@ -976,8 +976,8 @@ function Ic({ n }: { n: string }) { return <svg className="ic" viewBox="0 0 24 2
 
 
 /* ===================== Tester ce produit : page produit en un clic ===================== */
-// Prix « commerce » : arrondi au 500 supérieur, puis 11 900 plutôt que 12 000.
-const nicePrice = (x: number) => { if (!x) return 0; const r = Math.ceil(x / 500) * 500; return r % 1000 === 0 && r > 1000 ? r - 100 : r; };
+// Prix faciles à payer en espèces : arrondi au 500 supérieur, jamais en 900.
+const nicePrice = (x: number) => (x ? Math.ceil(x / 500) * 500 : 0);
 const STYLES: [string, string, string][] = [['auto', 'Auto', 'Zelvo choisit selon le produit'], ['vente', 'Vente', 'Clair, efficace, pour tout'], ['impact', 'Impact', 'Gros titres, gadgets et sport'], ['luxe', 'Luxe', 'Élégant, beauté et cadeaux'], ['doux', 'Doux', 'Arrondi, bébé, maison, bien-être'], ['classique', 'Classique', 'Ancienne page à onglets']];
 const YT = /^https:\/\/(www\.|m\.)?(youtube\.com\/(watch\?v=|shorts\/)|youtu\.be\/)[\w-]{6,}/i;
 const LAUNCH_STEPS = ['Lecture du dossier', 'Écriture du texte de vente', 'Copie des photos dans votre stockage', 'Création des offres et du script closeur'];
@@ -1096,7 +1096,7 @@ function LaunchSheet({ it, d, shop, prefs, toast, onClose, onDone, onGo }: { it:
         <div className="vl-two"><input className="vl-in" value={supName} onChange={(e) => setSupName(e.target.value)} placeholder="Nom du fournisseur" /><input className="vl-in" value={supTel} onChange={(e) => setSupTel(e.target.value)} placeholder="Son numéro (facultatif)" inputMode="tel" /></div></div>
       <div className="vl-two">
         <label className="vl-f"><span>Prix d’achat par pièce, rendu Bamako (F)</span><input className="vl-in" inputMode="numeric" value={cost} onChange={(e) => setCost(e.target.value.replace(/\D/g, ''))} placeholder="ex. 4500" /></label>
-        <label className="vl-f"><span>Prix de vente (F)</span><input className="vl-in" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} placeholder="ex. 9900" /></label>
+        <label className="vl-f"><span>Prix de vente (F)</span><input className="vl-in" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))} placeholder="ex. 10000" /></label>
       </div>
       {C > 0 && <div className="ls-chips"><span>Idées de prix :</span>{[2.5, 3].map((k) => { const v = nicePrice(C * k); return <button key={k} type="button" className={P === v ? 'on' : ''} onClick={() => setPrice(String(v))}>{num(v)} F <small>(achat × {String(k).replace('.', ',')})</small></button>; })}{advised > 0 && <button type="button" className={P === advised ? 'on' : ''} onClick={() => setPrice(String(advised))}>{num(advised)} F <small>(prix vu par la veille)</small></button>}</div>}
       <div className="vl-two">
