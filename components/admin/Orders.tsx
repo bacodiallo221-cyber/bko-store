@@ -45,8 +45,8 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
   }, [shop.id, shop.closers_on, toast]);
   const [closers, setClosers] = useState(0);
   // Zones où le livreur est payé selon le quartier (lecture à part : sans le script, rien ne casse).
-  const [areaZ, setAreaZ] = useState<Set<string>>(new Set());
-  useEffect(() => { sb().from('delivery_zones').select('id, driver_areas').eq('shop_id', shop.id).then(({ data }) => setAreaZ(new Set((data || []).filter((z: any) => z.driver_areas?.length).map((z: any) => z.id)))); }, [shop.id]);
+  const [areaZ, setAreaZ] = useState<Set<string>>(new Set()); const [areaOk, setAreaOk] = useState(false);
+  useEffect(() => { sb().from('delivery_zones').select('id, driver_areas').eq('shop_id', shop.id).then(({ data, error }) => { setAreaOk(!error); setAreaZ(new Set((data || []).filter((z: any) => z.driver_areas?.length).map((z: any) => z.id))); }); }, [shop.id]);
 
   useEffect(() => {
     load();
@@ -117,7 +117,11 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
         {o.channel === 'appel' && <span className="muted">{I.phone} Commande reçue par appel{({ facebook: ' (pub Facebook)', tiktok: ' (pub TikTok)', tiktok_organique: ' (vidéo TikTok sans pub)', facebook_organique: ' (publication Facebook sans pub)' } as any)[o.source] || ''}</span>}
         {o.channel === 'whatsapp' && <span className="muted">{I.messageCircle} Commande reçue sur WhatsApp{o.source === 'facebook' ? ' (pub Facebook)' : ''}</span>}
         {(o.driver || o.closer) && <span className="muted">{[o.closer ? 'Closeur : ' + o.closer.display_name : '', o.driver ? 'Livreur : ' + o.driver.display_name + (o.delegate_name ? ' · délégué à ' + o.delegate_name : '') : ''].filter(Boolean).join(' · ')}</span>}
-        {direct(o) && <span className="oc-course">{I.bike} Course du livreur : <b>{num(course(o))} F</b>{!CLOSED.includes(o.status) && <button type="button" className="linkish" onClick={() => setSheet({ k: 'course', o })}>Changer</button>}{areaZ.has(o.zone_id) && o.course_cost == null && !CLOSED.includes(o.status) && <em> Quartier non reconnu : prix de base</em>}</span>}
+{direct(o) && (() => { const c = course(o), pays = Number(o.shipping_fee || 0), open = !CLOSED.includes(o.status), gone = o.status === 'refusee' || o.status === 'annulee'; return <span className="oc-pay">
+          <span>{I.bike} Le livreur touche <b>{num(o.status === 'refusee' ? Math.floor(c / 2) : o.status === 'annulee' ? 0 : c)} F</b>{o.status === 'refusee' ? ' au plus (refus : moitié de la course)' : ''} {open && <button type="button" className="linkish" onClick={() => setSheet({ k: 'course', o })}>Changer</button>}</span>
+          {!gone && <span>Le client paie {pays ? <b>{num(pays)} F</b> : <b>la livraison 0 F (offerte)</b>} · {c > pays ? <>à votre charge <b>{num(c - pays)} F</b></> : <>reste pour vous <b>{num(pays - c)} F</b></>}</span>}
+          {open && areaZ.has(o.zone_id) && o.course_cost == null && <em>Quartier non reconnu : prix de base. Touchez « Changer » pour mettre le bon.</em>}
+          {open && areaOk && !areaZ.has(o.zone_id) && <em>Les prix par quartier ne sont pas activés. <a href="#zones" onClick={() => setTimeout(() => location.reload(), 0)}>Les activer</a></em>}</span>; })()}
         {o.closer_discount > 0 && <span className="muted">Réduction donnée par l’équipe : <b>−{num(o.closer_discount)} F</b></span>}
         {o.edit_note && <span className="muted">{I.pencil} {o.edit_note}</span>}
         {o.depot && <span className="muted">Car {o.depot.company}{o.bus_ticket && !o.bus_no_receipt ? ' · ticket ' + o.bus_ticket : ''}</span>}

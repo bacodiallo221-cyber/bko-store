@@ -1,4 +1,5 @@
 'use client';
+import { promesse } from '@/lib/livraison';
 import { productPath } from '@/lib/seo';
 import { useShop } from '@/lib/shopctx';
 import Link from 'next/link';
@@ -29,7 +30,7 @@ export function HeroSlider({ items, shop }: { items: any[]; shop: any }) {
       <div className="z-tx" key={i}>{(() => {
         const p = slides[i];
         if (!p) return <><h1>{am ? am.title : 'Vous payez quand le colis est chez vous.'}</h1>
-          <p>{am ? am.text : <>Livré {shop?.market ? 'rapidement' : 'en ' + promise} à {shop?.city_label || 'Bamako'}. Vous ouvrez, vous vérifiez, puis vous payez.</>}</p><Link href={B + '/produits'} className="btn z-w">Voir les produits</Link></>;
+          <p>{am ? am.text : <>{shop?.market ? 'Livré rapidement à ' + (shop?.city_label || 'Bamako') + '.' : promesse(shop).phrase} Vous ouvrez, vous vérifiez, puis vous payez.</>}</p><Link href={B + '/produits'} className="btn z-w">Voir les produits</Link></>;
         const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
         return <><span className="z-tag">{off >= 5 ? '−' + off + ' % aujourd’hui' : 'Nouveau'}</span><h1>{p.name}</h1>{p.tagline && <p>{p.tagline}</p>}
           <div className="z-pr"><b>{fmt(p.price, p.cur)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}</div>
@@ -58,7 +59,7 @@ export function Promises({ shop }: { shop: any }) {
   return (
     <div className={'z-prom' + (k > 0 ? ' in' : '')} ref={r}>
       <div><b><span className="n">0</span> {shop?.market && shop?.cur && !['XOF', 'XAF'].includes(shop.cur) ? shop.cur : 'F'} avant livraison</b><span>Vous payez en main propre, au livreur.</span></div>
-      <div><b>{shop?.market ? 'Livré chez vous' : <>Livré en moins de {c(h)} h</>}</b><span>Partout à {shop?.city_label || 'Bamako'}.</span></div>
+      <div><b>{shop?.market ? 'Livré chez vous' : shop?.cutoff_hour != null ? 'Livré le jour même' : <>Livré en moins de {c(h)} h</>}</b><span>Partout à {shop?.city_label || 'Bamako'}.</span></div>
       <div><b>Ouvrez, vérifiez</b><span>Le colis ne vous plaît pas ? Vous ne payez pas.</span></div>
       {shop?.market ? <div><b>Autres villes</b><span>Envoi du colis : détails donnés à l’appel.</span></div> : <div><b>Tout le Mali en {c(48)} h</b><span>Envoi par car, retrait à la gare.</span></div>}
     </div>

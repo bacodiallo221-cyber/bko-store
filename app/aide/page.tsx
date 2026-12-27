@@ -1,3 +1,4 @@
+import { promesse } from '@/lib/livraison';
 import { base } from '@/lib/store';
 import Link from 'next/link';
 import { getStore } from '@/lib/store';
@@ -19,7 +20,7 @@ export default async function Aide() {
     ['Quand est-ce que je paie ?', 'Seulement à la livraison, en espèces, après avoir vérifié votre colis. Vous ne payez rien à l’avance.'],
     ['Est-ce que vous m’appelez ?', 'Oui : nous vous appelons pour confirmer la commande et le lieu de livraison, au créneau que vous avez choisi. Gardez votre téléphone allumé.'],
     ['Combien de temps pour être livré ?', store.market ? 'À ' + store.market.city + ' : le livreur vous apporte le colis après notre appel. Dans les autres villes, le colis est envoyé par une compagnie de transport : la compagnie et le montant du transfert vous sont donnés lors de l’appel.'
-      : 'À Bamako : en moins de 24 h' + '. Dans les régions, le colis voyage par car et vous le récupérez à la gare de la compagnie dans votre ville, avec le numéro de ticket que nous vous envoyons.'],
+      : promesse(s).phrase + ' Dans les régions, le colis voyage par car et vous le récupérez à la gare de la compagnie dans votre ville, avec le numéro de ticket que nous vous envoyons.'],
     ['Comment suivre ma commande ?', 'Avec votre numéro de commande et votre téléphone, sur la page « Suivre ma commande ».'],
     ['Je peux modifier ou annuler ?', 'Oui, tant que le colis n’est pas parti : écrivez-nous sur WhatsApp avec votre numéro de commande.'],
   ];

@@ -46,7 +46,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
           <li key={p.id}>
             <span className="pic" style={{ width: 52, aspectRatio: '1', fontSize: 14 }}>{p.images?.[0] ? <img src={p.images[0]} alt="" /> : p.name.slice(0, 2).toUpperCase()}</span>
             <div className="grow"><strong>{p.name}</strong>{p.category_id && <span className="badge t-info" style={{ marginLeft: 6 }}>{cats.find((c) => c.id === p.category_id)?.name}</span>}{!p.active && <span className="badge t-mute" style={{ marginLeft: 6 }}>Masqué</span>}
-              {p.promo_ends_at && new Date(p.promo_ends_at) > new Date() && <span className="badge t-warn" style={{ marginLeft: 6 }}>Promo en cours</span>}
+              {(p.promo_daily || (p.promo_ends_at && new Date(p.promo_ends_at) > new Date())) && <span className="badge t-warn" style={{ marginLeft: 6 }}>{p.promo_daily ? 'Promo ' + p.promo_daily.f + ' h à ' + (p.promo_daily.t === 24 ? 'minuit' : p.promo_daily.t + ' h') : 'Promo en cours'}</span>}
               <span className="muted">Vendu {fmt(p.price)}{p.compare_price ? ' (au lieu de ' + fmt(p.compare_price) + ')' : ''} · acheté {fmt(p.cost)} · marge {fmt(p.price - p.cost)}</span>
               <PriceChip co={co} id={p.id} busy={autoId === p.id} onOpen={() => setPriceId(p.id)} /></div>
             <span className={'pill t-' + (p.stock <= 0 ? 'bad' : p.stock <= 5 ? 'warn' : 'ok')}>{p.stock <= 0 ? 'Épuisé' : p.stock <= 5 ? 'Stock bas' : 'En stock'}</span>
@@ -111,7 +111,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
     name: p.name || '', tagline: p.tagline || '', price: p.price || '', compare: p.compare_price || '', cost: p.cost ?? '', stock: p.stock ?? '',
     option_label: p.option_label || 'Couleur', options: (p.options || ['Standard']).join(', '), description: p.description || '', images: p.images || [],
     pack2: offer(2), pack3: offer(3), free_delivery: !!p.free_delivery, pack_free: (p.product_offers || []).length ? (p.product_offers || []).every((o: any) => o.free_shipping) : false, fee1: p.client_fees?.['1'] ?? '', fee2: p.client_fees?.['2'] ?? '', fee3: p.client_fees?.['3'] ?? '', upsell: p.upsell_product_id || '', discount: p.upsell_discount ?? 20, active: p.active ?? true,
-    promo: toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
+    pd: !!p.promo_daily, pf: String(p.promo_daily?.f ?? 8), pt: String(p.promo_daily?.t ?? 22), promo: p.promo_daily ? '' : toLocal(p.promo_ends_at), stock_display: p.stock_display || 'low', low_at: p.low_stock_at ?? 10, category_id: p.category_id || '',
     brief: p.closer_brief || '', pitch: p.closer_pitch || '', videos: (p.closer_videos || []).join('\n'), home_on: p.home_on ?? true,
     page_style: p.page_style || 'vente', page_accent: p.page_accent || '',
   });
@@ -212,14 +212,17 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
     // Jamais en perte sans le savoir : à l'activation, on bloque une première fois si la vente ferait perdre de l'argent.
     if (f.active && cost > 0 && co && !lossOk) { const q = co.facts.products.find((x: any) => x.id === p.id) || { delivered: 0, refused: 0, ads: 0 }; const qf = { ...q, free_delivery: !!f.free_delivery, client_fees: feesOf(f) }; const n = netOf(price, cost, 1, costsOf(co.facts, qf, co.cpa)); if (n < 0) { setLossOk(true); return setErr('À ce prix, chaque vente vous fait perdre ' + fmt(-n) + ' (pub et livraison comprises). Montez le prix, ou touchez encore « Enregistrer » pour garder quand même.'); }
       for (const [k, v] of [[2, f.pack2], [3, f.pack3]] as [number, string][]) { const pr = Number(v) || 0; if (!pr) continue; if (pr >= price * k) { return setErr('Le pack de ' + k + ' coûte autant ou plus cher que ' + k + ' pièces à l’unité : baissez-le ou videz-le.'); } const m = netOf(pr, cost, k, costsOf(co.facts, qf, co.cpa), !!f.pack_free || !!f.free_delivery); if (m < 0) { setLossOk(true); return setErr('Le pack de ' + k + ' vous fait perdre ' + fmt(-m) + ' par vente. Montez son prix ou videz-le, ou touchez encore « Enregistrer » pour garder quand même.'); } } }
-    if (f.promo && !compare) return setErr('Pour un compte à rebours, indiquez le prix barré : c’est le prix qui s’applique à la fin.');
+    if (f.pd && (!compare || compare <= price)) return setErr('Pour une promo de chaque jour, le prix barré doit être plus haut : c’est le prix en dehors des heures de promo.');
+    if (f.pd && Number(f.pt) <= Number(f.pf)) return setErr('L’heure de fin de la promo doit être après l’heure de début.');
+    if (f.pd && Number(f.pt) - Number(f.pf) > 20) return setErr('Laissez au moins 4 heures par jour au prix normal : une promo qui ne s’arrête jamais n’est pas une promo.');
+    if (f.promo && !f.pd && !compare) return setErr('Pour un compte à rebours, indiquez le prix barré : c’est le prix qui s’applique à la fin.');
     const options = f.options.split(',').map((s: string) => s.trim()).filter(Boolean);
     const clean = blocks.map((b) => ({ ...b, items: b.type === 'benefits' ? (b.items || []).map((x: string) => x.trim()).filter(Boolean) : b.type === 'faq' ? (b.items || []).filter((x: any) => x.q?.trim() && x.a?.trim()) : undefined }))
       .filter((b: any) => b.type === 'compare' ? b.before && b.after : (b.type === 'image' || b.type === 'video') ? b.url : (b.type === 'benefits' || b.type === 'faq') ? b.items?.length : b.text?.trim());
     const row = { shop_id: shop.id, name: f.name.trim(), tagline: f.tagline.trim() || null, price, compare_price: compare, cost, stock,
       option_label: f.option_label || 'Variante', options: options.length ? options : ['Standard'], description: f.description, images: f.images,
       upsell_product_id: f.upsell || null, upsell_discount: Number(f.discount) || 0, active: !!f.active,
-      promo_ends_at: f.promo ? new Date(f.promo).toISOString() : null, category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean,
+      promo_ends_at: f.promo && !f.pd ? new Date(f.promo).toISOString() : null, ...(f.pd ? { promo_daily: { f: Number(f.pf), t: Number(f.pt) } } : p.promo_daily ? { promo_daily: null } : {}), category_id: f.category_id || null, stock_display: f.stock_display, low_stock_at: Number(f.low_at) || 10, blocks: clean,
       closer_brief: f.brief.trim() || null, closer_pitch: f.pitch.trim() || null,
       closer_videos: f.videos.split(/\s+/).map((x: string) => x.trim()).filter((x: string) => /^https?:\/\//.test(x)).slice(0, 8), home_on: !!f.home_on, free_delivery: !!f.free_delivery, ...(p.client_fees !== undefined || Object.keys(feesOf(f)).length ? { client_fees: feesOf(f) } : {}),
       page_style: f.page_style || 'vente', page_accent: /^#[0-9A-Fa-f]{6}$/.test(f.page_accent || '') ? f.page_accent.toUpperCase() : null };
@@ -263,12 +266,16 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
           <div className="field"><label htmlFor="po">Choix (séparés par des virgules)</label><input id="po" value={f.options} onChange={set('options')} placeholder="Noir, Blanc" /></div></div>
         <div className="field"><label htmlFor="pi">Photos de la galerie (photos ou GIF)</label><label className="btn up-btn" htmlFor="pi">{up ? 'Envoi en cours…' : (I.camera + ' Ajouter des photos')}</label><input id="pi" type="file" accept="image/*" multiple onChange={upload} hidden />
           {up === 'photos' && <span className="muted">Envoi en cours…</span>}
-          {f.images.length > 0 && <div className="thumbs">{f.images.map((u: string, i: number) => <span key={u} style={{ position: 'relative' }}><img src={u} alt="" />{i === 0 && <span className="badge t-ok" style={{ position: 'absolute', left: 2, bottom: 2 }}>Principale</span>}<button type="button" className="x" style={{ position: 'absolute', top: -6, right: -6, width: 24, height: 24, fontSize: 14 }} aria-label="Retirer la photo" onClick={() => setF({ ...f, images: f.images.filter((x: string) => x !== u) })}>×</button><button type="button" className="ia" disabled={!!aiBusy} title="Améliorer cette photo avec l’IA" onClick={() => enhance(u)}>{aiBusy === u ? '…' : I.sparkles}</button></span>)}</div>}
+          {f.images.length > 0 && <Photos list={f.images} busy={aiBusy} onEnhance={enhance} onChange={(images) => setF((x: any) => ({ ...x, images }))} />}
           {f.images.length > 0 && <div className="ia-row"><span>{I.sparkles} Photo pro avec l’IA :</span><select value={aiStyle} onChange={(e) => setAiStyle(e.target.value as any)} aria-label="Style"><option value="hd">Même photo, ultra nette et pro</option><option value="packshot">Fond blanc (catalogue)</option><option value="scene">Mise en scène réaliste</option><option value="lifestyle">Portée par une personne</option></select><small>{aiMsg || ('Touchez ' + I.sparkles + ' sur une photo : la version IA s’ajoute juste après, gardez la meilleure.')}</small></div>}</div>
         <div className="field"><label htmlFor="pd">Description courte</label><textarea id="pd" rows={3} value={f.description} onChange={set('description')} /></div>
 
         <p className="kicker" style={{ marginTop: 22 }}>2 · Urgence</p>
-        <div className="field" style={{ marginTop: 6 }}><label htmlFor="pe">Fin de la promotion (compte à rebours)</label>
+        <div className="chips2" role="group" aria-label="Type de promotion" style={{ marginTop: 8 }}><button type="button" className={'btn sm' + (!f.pd ? ' primary' : '')} aria-pressed={!f.pd} onClick={() => setF({ ...f, pd: false })}>Une seule fois</button><button type="button" className={'btn sm' + (f.pd ? ' primary' : '')} aria-pressed={!!f.pd} onClick={() => setF({ ...f, pd: true, promo: '' })}>Chaque jour, tout seul</button></div>
+        {f.pd && <div className="field" style={{ marginTop: 10 }}><div className="two"><label className="w"><span>Début</span><select value={f.pf} onChange={set('pf')}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h} h</option>)}</select></label>
+          <label className="w"><span>Fin</span><select value={f.pt} onChange={set('pt')}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h + 1}>{h === 23 ? 'Minuit' : h + 1 + ' h'}</option>)}</select></label></div>
+          <span className="muted" style={{ marginTop: 6 }}>Le minuteur repart tout seul chaque jour, jusqu’à ce que vous l’arrêtiez. De {f.pf} h à {f.pt === '24' ? 'minuit' : f.pt + ' h'} : prix de vente. Le reste du temps : prix barré.</span></div>}
+        {!f.pd && <div className="field" style={{ marginTop: 6 }}><label htmlFor="pe">Fin de la promotion (compte à rebours)</label>
           <input id="pe" type="datetime-local" value={f.promo} onChange={set('promo')} />
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
             <button type="button" className="btn sm" onClick={() => promoIn('minuit')}>Ce soir minuit</button>
@@ -276,7 +283,7 @@ function ProductForm({ shop, p, co, all, cats, onCats, onClose, onSaved }: any) 
             <button type="button" className="btn sm" onClick={() => promoIn(72)}>3 jours</button>
             {f.promo && <button type="button" className="btn sm" onClick={() => setF({ ...f, promo: '' })}>Sans minuteur</button>}
           </div>
-          <span className="muted" style={{ marginTop: 6 }}>À la fin, le prix repasse au prix barré.</span></div>
+          <span className="muted" style={{ marginTop: 6 }}>À la fin, le prix repasse au prix barré.</span></div>}
         <div className="two"><div className="field"><label htmlFor="pk">Afficher le stock restant</label>
           <select id="pk" value={f.stock_display} onChange={set('stock_display')}><option value="low">Seulement quand il en reste peu</option><option value="always">Toujours</option><option value="never">Jamais</option></select></div>
           <div className="field"><label htmlFor="pq">« Peu de stock » à partir de</label><input id="pq" inputMode="numeric" value={f.low_at} onChange={set('low_at')} /></div></div>
@@ -456,4 +463,19 @@ function PageLook({ f, setF, shop, pid, live, token }: any) {
     </div>
     <small className="muted">« Auto » accorde la page à la photo du produit. Enregistrez puis ouvrez la page pour voir le résultat.</small>
   </div>;
+}
+
+// Photos du produit : on les fait glisser avec la poignée (doigt ou souris), ou avec les flèches. La première est la photo principale.
+function Photos({ list, busy, onEnhance, onChange }: { list: string[]; busy: any; onEnhance: (u: string) => void; onChange: (l: string[]) => void }) {
+  const [drag, setDrag] = useState<string | null>(null);
+  const to = (u: string, k: number) => { const l = list.filter((x) => x !== u); l.splice(Math.max(0, Math.min(l.length, k)), 0, u); if (l.join() !== list.join()) onChange(l); };
+  const over = (e: React.PointerEvent) => { if (!drag) return; const t = document.elementsFromPoint(e.clientX, e.clientY).find((x) => (x as HTMLElement).dataset?.ph !== undefined) as HTMLElement | undefined; if (t && list[Number(t.dataset.ph)] !== drag) to(drag, Number(t.dataset.ph)); };
+  return <><div className="ph-grid">{list.map((u, i) => <div key={u} data-ph={i} className={'ph' + (i === 0 ? ' p1' : '') + (drag === u ? ' mv' : '')}>
+    <img src={u} alt={'Photo ' + (i + 1)} draggable={false} /><span className="ph-n">{i === 0 ? 'Principale' : i + 1}</span>
+    <button type="button" className="x" aria-label={'Retirer la photo ' + (i + 1)} onClick={() => onChange(list.filter((x) => x !== u))}>×</button>
+    <div className="ph-b"><button type="button" aria-label={'Déplacer la photo ' + (i + 1) + ' vers la gauche'} disabled={i === 0} onClick={() => to(u, i - 1)}>←</button>
+      <button type="button" className="hd" aria-label={'Glisser la photo ' + (i + 1)} title="Maintenez et glissez" onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag(u); }} onPointerMove={over} onPointerUp={() => setDrag(null)} onPointerCancel={() => setDrag(null)}>⋮⋮</button>
+      <button type="button" aria-label={'Déplacer la photo ' + (i + 1) + ' vers la droite'} disabled={i === list.length - 1} onClick={() => to(u, i + 1)}>→</button>
+      <button type="button" disabled={!!busy} title="Améliorer cette photo avec l’IA" aria-label={'Améliorer la photo ' + (i + 1) + ' avec l’IA'} onClick={() => onEnhance(u)}>{busy === u ? '…' : I.sparkles}</button></div>
+  </div>)}</div>{list.length > 1 && <small className="muted">Glissez ⋮⋮ ou touchez les flèches pour changer l’ordre. La première photo est celle des clients et de la pub. Enregistrez ensuite.</small>}</>;
 }

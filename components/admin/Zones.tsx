@@ -60,6 +60,8 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
     if (error) return setFxe(/driver_areas/.test(error.message) ? 'Lancez d’abord le script Supabase « course par quartier ».' : errText(error));
     const off = (zones || []).filter((z) => z.mode !== 'bus' && z.id !== fixed?.id && z.active !== false && !(z.label === 'Prix unique'));
     if (off.length) await sb().from('delivery_zones').update({ active: false }).in('id', off.map((z) => z.id));
+    // Les commandes déjà ouvertes prennent aussi le prix de leur quartier (celles changées à la main restent telles quelles).
+    if (fixed) await sb().rpc('recompute_courses', { p_zone: fixed.id });
     setFx(null); toast(fee ? 'Prix unique activé : ' + num(fee) + ' F partout à ' + city0 : 'Livraison offerte partout à ' + city0); load();
   }
   async function useKm() {

@@ -1,4 +1,5 @@
 'use client';
+import { areaCourse } from '@/lib/fees';
 import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import EditOrder from '@/components/EditOrder';
@@ -154,7 +155,9 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
   const say = (m: string) => { setToast(m); setTimeout(() => setToast(''), 2600); };
   const seen = useRef<Set<string> | null>(null);
   const [cp, setCp] = useState<Record<string, { call_pay: number; counted: boolean }>>({});
-  const [mine, setMine] = useState<any[]>([]);
+  const [mine, setMine] = useState<any[]>([]); const paid = !(me.cash_mode || me.kind === 'agence') && me.home !== false;
+  const [px, setPx] = useState<{ base: number; areas: any[] } | null>(null);
+  useEffect(() => { if (paid) sb().rpc('driver_prices').then(({ data }: any) => setPx(data || null), () => {}); }, [paid]);
   const load = useCallback(async () => {
     sb().rpc('driver_my_stock').then(({ data }: any) => setMine(data || []));
     const [a, b, g, e] = await Promise.all([sb().rpc('driver_calls'), sb().rpc('driver_deliveries'), sb().rpc('driver_delegations'), sb().rpc('driver_errands_list')]);
@@ -180,6 +183,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
 
   const active = (dels || []).filter((d) => d.status === 'en_route' && !d.handed);
   const done = (dels || []).filter((d) => !(d.status === 'en_route' && !d.handed));
+  const will = active.reduce((a, d) => a + (d.course || 0) + (cp[d.order_id]?.call_pay || 0), 0);
   const toGive = done.filter((d) => d.status === 'livree' && !d.by_bus).reduce((a, d) => a + d.amount_due, 0);
   const isToday = (t: string | null) => !!t && new Date(t).toDateString() === new Date().toDateString();
   const todayDone = done.filter((d) => isToday(d.closed_at));
@@ -232,6 +236,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
               <h3>{c.customer_name}</h3>
               <p className="lv-place">{c.zone_label === 'Prix unique' ? c.landmark : (c.city === 'Bamako' ? c.zone_label : c.city) + ' · ' + c.landmark}</p>
               <p className="lv-prod">{items(c.items)}</p>
+              {px && !c.by_bus && (() => { const k = areaCourse(px.areas, c.landmark); return <p className="lv-earn">Votre course si c’est livré : <b>{num(k ? k.p : px.base)} F</b>{k ? ' · ' + k.n : px.areas.length ? ' · quartier à préciser avec le client' : ''}</p>; })()}
               <div className="lv-acts"><a className="lv-btn acc" href={telHref(c.customer_phone)} onClick={() => call(c, 'appel')}>{I.phone} Appeler</a>{wa && <a className="lv-btn wa" href={wa} target="_blank" rel="noopener" onClick={() => call(c, 'whatsapp')}>WhatsApp</a>}</div>
               <div className="lv-res call">
                 <button type="button" className="ok" onClick={() => result(c, 'confirme')}>✓ Le client confirme</button>
@@ -258,7 +263,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
           <button type="button" className="lv-btn acc big" onClick={() => setSheet({ k: 'errand', o: x })}>✓ Produits récupérés</button>
         </article>))}</div>}
       {tab === 'livrer' && (dels === null ? <Skel /> : !active.length ? (errs.some((x) => x.status === 'a_faire') ? null : <Empty t="Aucun colis à livrer" s="Les colis confirmés et ceux que la boutique vous confie arrivent ici." />) :
-        <div className="lv-list">{active.map((d) => (
+        <div className="lv-list">{paid && <div className="lv-will"><span>À gagner si tout est livré<small>{active.length} colis · la boutique vous paie la course même si le client a la livraison gratuite</small></span><b>{num(will)} F</b></div>}{active.map((d) => (
           <article key={d.order_id} className={'lv-item' + (d.is_new ? ' new' : '')}>
             <div className="lv-ih"><span className="lv-no">#{d.number}</span>{d.is_new && <span className="lv-pill acc">Nouveau</span>}{d.unreachable_count > 0 && <span className="lv-pill warn">Injoignable × {d.unreachable_count}</span>}{d.by_bus ? <span className="lv-pill info">À déposer à la gare</span> : <b className="lv-amt">{num(d.amount_due)} F</b>}</div>
             <h3>{d.customer_name}</h3>
@@ -284,6 +289,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
             </>}
           </article>))}</div>)}
 
+      {px && px.areas.length > 0 && <button type="button" className="lv-btn ghost" style={{ marginTop: 12 }} onClick={() => setSheet({ k: 'prix', o: null })}>{I.mapPin} Mes prix par quartier</button>}
       {tab === 'fini' && (dels === null ? <Skel /> : <>
         {!(me.cash_mode || me.kind === 'agence') && <div className="lv-gain"><span>Mes gains aujourd’hui</span><b>{num(gains + refunds)} F</b><small>{todayDone.length} course{todayDone.length > 1 ? 's' : ''} · courses {num(gains)} F{refunds ? ' · frais du car à rembourser ' + num(refunds) + ' F' : ''}</small></div>}
         {errDone.length > 0 && <div className="lv-list" style={{ marginBottom: 10 }}>{errDone.map((x) => <article key={x.id} className="lv-item small"><div className="lv-ih"><span className="lv-pill vio">{I.shoppingCart} Appro</span><b className="lv-amt">+{num(x.fee)} F</b></div><h3>{x.title}</h3><p className="lv-earn">Payé au vendeur : <b>{num(x.spent || 0)} F</b> · avance {num(x.advance)} F · {x.fee + (x.spent || 0) - x.advance >= 0 ? 'la boutique vous doit ' + num(x.fee + (x.spent || 0) - x.advance) + ' F' : 'à rendre : ' + num(x.advance - x.fee - (x.spent || 0)) + ' F'}</p></article>)}</div>}
@@ -303,6 +309,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       <InstallBar app="l’app Équipe" storeKey="lv-install" />
       <PushBar />
 
+      {sheet?.k === 'prix' && px && <AreaSheet px={px} onClose={() => setSheet(null)} />}
       {sheet?.k === 'edit' && <Sheet title={'Modifier · n° ' + sheet.o.number} onClose={() => setSheet(null)}><EditOrder id={sheet.o.order_id} big="lv-btn acc big" onDone={(m) => { setSheet(null); say(m); load(); }} /></Sheet>}
       {sheet?.k === 'when' && <WhenSheet o={sheet.o} onClose={() => setSheet(null)} onOk={(when) => result(sheet.o, sheet.o.mode, { when })} />}
       {sheet?.k === 'cancel' && <CancelSheet o={sheet.o} onClose={() => setSheet(null)} onOk={(reason, note) => result(sheet.o, 'annule', { reason, note })} />}
@@ -952,4 +959,15 @@ function AgencyPanel({ me, say }: { me: Me; say: (m: string) => void }) {
         <button type="button" disabled={cnt[x.product_id] === undefined} onClick={() => count(x.product_id)}>OK</button></div>)}</div>}
     </>}
   </section>;
+}
+
+// Ce que le livreur touche dans chaque quartier.
+function AreaSheet({ px, onClose }: { px: { base: number; areas: any[] }; onClose: () => void }) {
+  const [q, setQ] = useState(''); const k = q.trim().toLowerCase();
+  const l = [...px.areas].sort((a, b) => a.p - b.p || String(a.n).localeCompare(b.n)).filter((a) => !k || [a.n, ...(a.a || [])].some((x: string) => String(x).toLowerCase().includes(k)));
+  return <Sheet title="Mes prix par quartier" onClose={onClose}>
+    <p className="lv-mute sm">Payé à chaque colis livré, même si la livraison est gratuite pour le client. Refus après votre appel : la moitié.</p>
+    <input className="lv-in" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher un quartier" aria-label="Chercher un quartier" />
+    <div className="lv-area">{l.map((a) => <div key={a.n}><span>{a.n}</span><b>{num(a.p)} F</b></div>)}{!l.length && <p className="lv-mute">Quartier absent : {num(px.base)} F (prix de base).</p>}</div>
+  </Sheet>;
 }

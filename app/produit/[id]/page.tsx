@@ -1,3 +1,4 @@
+import { promesse } from '@/lib/livraison';
 import Pixels from '@/components/Pixels';
 import { base } from '@/lib/store';
 import Link from 'next/link';
@@ -78,13 +79,13 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
           {reviews.length > 0 && <a href="#avis" className="stars-line"><span className="stars">{'★'.repeat(Math.round(avg))}</span> {reviews.length} avis client{reviews.length > 1 ? 's' : ''}</a>}
           <div className="pricebig">{fmt(p.price, p.cur)}{p.compare_price && <s className="was">{num(p.compare_price)}</s>}</div>
           {p.compare_price && <p className="save">Vous économisez {fmt(p.compare_price - p.price, p.cur)}</p>}
-          {p.promo_ends_at && <Countdown until={p.promo_ends_at} after={'le prix repasse à ' + fmt(p.compare_price, p.cur)} />}
+          {p.promo_ends_at && <Countdown until={p.promo_ends_at} daily={!!p.promo_daily} after={'le prix repasse à ' + fmt(p.compare_price, p.cur) + (p.promo_daily ? ' jusqu’à demain ' + p.promo_daily.f + ' h' : '')} />}
           {showStock && <div className="stockline"><span className="dotlive" />{p.stock <= (p.low_stock_at || 10) ? <>Plus que <b>{p.stock} pièce{p.stock > 1 ? 's' : ''}</b> en stock</> : <>En stock : <b>{p.stock} pièces</b></>}
             <span className="bar"><i style={{ width: Math.max(6, Math.min(100, (p.stock / Math.max(p.low_stock_at || 10, p.stock, 1)) * 100)) + '%' }} /></span></div>}
           <ul className="badges4">
             <li><b>Paiement à la livraison</b><span>Vous payez en main propre</span></li>
             <li><b>Satisfait ou remboursé</b><span>{shop.refund_days || 2} jours après réception</span></li>
-            <li><b>{store.market ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison gratuite') : p.free_delivery ? 'Livraison gratuite' : 'Livré en ' + (shop.delivery_promise || 'moins de 24 h')}</b><span>{store.market ? 'à ' + store.market.city + ' · autres villes par transfert' : 'à ' + (shop.city_label || 'Bamako') + ' · régions en 48 h'}</span></li>
+            <li><b>{store.market ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison gratuite') : p.free_delivery ? 'Livraison gratuite' : promesse(shop).titre}</b><span>{store.market ? 'à ' + store.market.city + ' · autres villes par transfert' : promesse(shop).note + ' · régions en 48 h'}</span></li>
             <li><b>Service client</b><span>Réponse sur WhatsApp</span></li>
           </ul>
           <div id="commander">{store.shop.pause ? <div className="pz" role="status"><b>Commandes en pause</b><p>Reprise le {new Date(store.shop.pause.until).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}.{store.shop.pause.note ? ' ' + store.shop.pause.note : ''}</p></div> : store.market ? <IntlOrderForm product={p} store={store} /> : <OrderForm product={p} zones={store.zones} shop={shop} />}</div>
@@ -100,7 +101,7 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
               <figcaption><span className="stars">{'★'.repeat(r.rating)}</span>{r.body && <p>« {r.body} »</p>}<b>{r.author}</b>{r.city && <span className="muted" style={{ display: 'inline' }}> · {r.city}</span>}</figcaption></figure>))}</div></div> }] : []),
         { id: 'liv', label: 'Livraison et questions', body: <>
           <div className="z-dl">
-            <div><b>{shop.city_label || 'Bamako'} · livré en {shop.delivery_promise || 'moins de 24 h'}</b><p>Le livreur vous appelle et vient chez vous. Le prix dépend de la distance et s’affiche quand vous tapez votre quartier.</p></div>
+            <div><b>{promesse(shop).titre} à {shop.city_label || 'Bamako'}</b><p>{shop.cutoff_hour != null ? promesse(shop).phrase + ' ' : ''}Le livreur vous appelle et vient chez vous. Le prix dépend de la distance et s’affiche quand vous tapez votre quartier.</p></div>
             <div><b>Régions · 48 à 72 h</b><p>Envoi par car avec la compagnie de votre choix. {shop.region_payment === 'avance' ? 'Paiement avant l’envoi : nous vous expliquons au téléphone.' : 'Vous récupérez et payez votre colis à la gare.'}</p></div>
             <div><b>Paiement</b><p>En espèces, à la réception, après avoir vu votre colis.</p></div>
             <div><b>Retour</b><p>Satisfait ou remboursé sous {shop.refund_days || 2} jours.</p></div>

@@ -11,7 +11,8 @@ import IntlOrderForm from '@/components/IntlOrderForm';
 import { Countdown, Gallery } from '@/components/Urgency';
 import { ProductCard } from '@/components/Showcase';
 import LandingFx from '@/components/LandingFx';
-import { SocialProof, DeliveryEta, ExitNudge, LiveToasts, Viewers, AnimatedPrice, BeforeAfter, WaFloat, StickyBar } from '@/components/Convert';
+import { SocialProof, DeliveryEta, ExitNudge, LiveToasts, Viewers, AnimatedPrice, BeforeAfter, WaFloat, StickyBar, OfferTiles, LivreQuand } from '@/components/Convert';
+import { promesse } from '@/lib/livraison';
 import { paletteFrom, paletteCss } from '@/lib/palette';
 import { MarkSeen, Share } from './Seen';
 
@@ -71,10 +72,11 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
   const showStock = p.stock > 0 && (p.stock_display === 'always' || (p.stock_display === 'low' && p.stock <= (p.low_stock_at || 10)));
   const tg = String(p.tagline || ''); const cut = tg.indexOf(' · ');
   const badge = cut > 0 && cut <= 26 ? tg.slice(0, cut) : null; const tagline = badge ? tg.slice(cut + 3) : tg;
-  const offers = (p.offers || []).filter((o: any) => o.quantity >= 2 && o.bundle_price > 0);
   const intl = !!store.market;
-  const deliv = intl ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison offerte') : p.free_delivery ? 'Livraison gratuite' : 'Livré en ' + (shop.delivery_promise || 'moins de 24 h').replace(/ h$/, ' h');
-  const where = intl ? 'à ' + store.market.city : 'à ' + (shop.city_label || 'Bamako') + ' · régions en 48 h';
+  const offers = (p.offers || []).filter((o: any) => o.quantity >= 2 && o.bundle_price > 0 && o.quantity <= p.stock);
+  const deliv = intl ? (p.delivery === 'km' && store.market.km_on ? 'Livraison selon la distance' : 'Livraison offerte') : p.free_delivery ? 'Livraison gratuite' : promesse(shop).titre;
+  const jour = !intl && shop.cutoff_hour != null; const quand = jour && !p.free_delivery ? <LivreQuand cutoff={Number(shop.cutoff_hour)} /> : deliv;
+  const where = intl ? 'à ' + store.market.city : promesse(shop).note.replace(/^./, (c) => c.toUpperCase()) + '. Régions en 48 h.';
   const intro = paras(S.intro || p.description || '');
   const benefits = S.benefits.length ? S.benefits : [];
   const imgs: string[] = p.images || [];
@@ -89,7 +91,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
 
       {/* 1. Le haut de page : tout pour décider et commander sans descendre */}
       <section className="lp-hero">
-        <div className="lp-gal"><Gallery images={imgs} name={p.name} badge={off >= 5 ? '−' + off + ' %' : null} />
+        <div className="lp-gal"><i className="lp-aura" aria-hidden="true" /><Gallery images={imgs} name={p.name} badge={off >= 5 ? '−' + off + ' %' : null} />
           {S.media.some((b) => b.type === 'video') && <a href="#lp-media" className="lp-vbtn">▶ Voir le produit en vidéo</a>}</div>
         <div className="lp-panel">
           {badge && <span className="lp-badge">{badge}</span>}
@@ -100,14 +102,14 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
           {reviews.length > 0 && <a href="#avis" className="lp-stars"><span aria-hidden="true">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5 - Math.round(avg))}</span> {avg.toFixed(1).replace('.', ',')} · {reviews.length} avis client{reviews.length > 1 ? 's' : ''}</a>}
           <div className="lp-price"><b>{p.compare_price ? <AnimatedPrice value={p.price} cur={p.cur} /> : fmt(p.price, p.cur)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}{off >= 5 && <span className="lp-off">−{off} %</span>}</div>
           {p.compare_price && <p className="lp-save">Vous économisez {fmt(p.compare_price - p.price, p.cur)}</p>}
-          {p.promo_ends_at && <Countdown until={p.promo_ends_at} after={'le prix repasse à ' + fmt(p.compare_price, p.cur)} />}
+          {p.promo_ends_at && <Countdown until={p.promo_ends_at} daily={!!p.promo_daily} after={'le prix repasse à ' + fmt(p.compare_price, p.cur) + (p.promo_daily ? ' jusqu’à demain ' + p.promo_daily.f + ' h' : '')} />}
           {showStock && <div className="stockline"><span className="dotlive" />{p.stock <= (p.low_stock_at || 10) ? <>Plus que <b>{p.stock} pièce{p.stock > 1 ? 's' : ''}</b> en stock</> : <>En stock : <b>{p.stock} pièces</b></>}</div>}
           <ul className="lp-mini">
             <li><Ico d={I.cash} size={18} />Paiement à la livraison</li>
-            <li><Ico d={I.truck} size={18} />{deliv}</li>
+            <li><Ico d={I.truck} size={18} /><span>{quand}</span></li>
             <li><Ico d={I.shield} size={18} />Satisfait ou remboursé</li>
           </ul>
-          {!intl && !shop.pause && p.stock > 0 && <DeliveryEta promise={shop.delivery_promise} city={shop.city_label || 'Bamako'} cutoff={shop.cutoff_hour ?? null} />}
+          {!intl && !shop.pause && p.stock > 0 && shop.cutoff_hour == null && <DeliveryEta promise={shop.delivery_promise} city={shop.city_label || 'Bamako'} cutoff={shop.cutoff_hour ?? null} />}
           <div id="commander" className="lp-form"><fieldset disabled={!!preview} className="lp-fs">{shop.pause ? <PauseBox p={shop.pause} /> : intl ? <IntlOrderForm product={p} store={store} /> : <OrderForm product={p} zones={store.zones} shop={shop} />}</fieldset></div>
           <Share name={p.name} price={fmt(p.price, p.cur)} />{!preview && <MarkSeen id={p.id} />}
           {shop.whatsapp && <a className="lp-ask" href={'https://wa.me/' + (String(shop.whatsapp).replace(/\D/g, '').length === 8 ? '223' : '') + String(shop.whatsapp).replace(/\D/g, '') + '?text=' + encodeURIComponent('Bonjour, j’ai une question sur « ' + p.name + ' » avant de commander.')} target="_blank" rel="noopener">{Ic.messageCircle} Une question avant de commander ? <b>Écrivez-nous sur WhatsApp</b></a>}
@@ -116,7 +118,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
 
       {/* 2. Bande de confiance */}
       <section className="lp-trust" data-rv>
-        <div><Ico d={I.cash} /><b>Vous payez à la réception</b><span>En main propre, après avoir vu votre colis</span></div>
+        <div><Ico d={I.cash} /><b>Vous payez à la réception</b><span>Vous ouvrez le colis, vous vérifiez, puis vous payez</span></div>
         <div><Ico d={I.truck} /><b>{deliv}</b><span>{where}</span></div>
         <div><Ico d={I.shield} /><b>Satisfait ou remboursé</b><span>{shop.refund_days || 2} jours après réception</span></div>
         <div><Ico d={I.chat} /><b>On vous répond</b><span>Sur WhatsApp, rapidement</span></div>
@@ -134,7 +136,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
 
       {/* 3. L'histoire : le problème du client, puis la solution */}
       {intro.length > 0 && <section className="lp-story" data-rv>
-        <div className="lp-story-t"><span className="lp-kicker">Pourquoi {p.name.split(' ').slice(0, 3).join(' ')} ?</span>{intro.map((x, i) => <p key={i} className={i === 0 ? 'lp-lead' : ''}>{x}</p>)}</div>
+        <div className="lp-story-t"><span className="lp-kicker">Pourquoi {p.name.split(' ').slice(0, 3).join(' ')} ?</span>{intro.map((x, i) => <p key={i} className={i === 0 ? 'lp-lead lp-lit' : ''}>{i === 0 ? x.split(/\s+/).map((w, k) => <span key={k}>{w} </span>) : x}</p>)}</div>
         {imgs[1] && <figure className="lp-story-i"><img src={imgs[1]} alt={p.name} loading="lazy" /></figure>}
       </section>}
 
@@ -162,15 +164,10 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
         {S.extra.map((x, i) => <div key={i} className="lp-card">{x.title && <h3>{x.title}</h3>}{paras(x.text).map((t, k) => <p key={k}>{t}</p>)}</div>)}
       </section>}
 
-      {/* 7. Les offres en pack */}
-      {offers.length > 0 && <section className="lp-sec" data-rv>
-        <h2 className="lp-h2">Choisissez votre offre</h2>
-        <div className="lp-offers">
-          <a href="#commander" className="lp-offer"><b>1 pièce</b><span className="lp-op">{fmt(p.price, p.cur)}</span><em>Prix normal</em></a>
-          {offers.map((o: any) => { const per = Math.round(o.bundle_price / o.quantity); const save = p.price * o.quantity - o.bundle_price; return (
-            <a key={o.quantity} href="#commander" className={'lp-offer' + (o.highlight ? ' hot' : '')}>{o.highlight && <span className="lp-pop">Meilleure offre</span>}
-              <b>{o.quantity} pièces</b><span className="lp-op">{fmt(o.bundle_price, p.cur)}</span><em>soit {fmt(per, p.cur)} la pièce{save > 0 ? ' · −' + fmt(save, p.cur) : ''}</em>{(o.free_shipping || p.free_delivery) && <i>Livraison offerte</i>}</a>); })}
-        </div>
+      {/* 7. Les offres en pack : toucher une tuile choisit cette offre dans la commande */}
+      {offers.length > 0 && !intl && <section className="lp-sec" data-rv>
+        <h2 className="lp-h2">Nos offres</h2>
+        <OfferTiles tiles={[{ q: 1, price: fmt(p.price, p.cur), note: p.free_delivery ? 'Livraison offerte' : 'Livraison en plus', hot: false }, ...offers.map((o: any) => ({ q: o.quantity, price: fmt(o.bundle_price, p.cur), note: (o.free_shipping || p.free_delivery ? 'Livraison offerte. ' : '') + 'Soit ' + num(Math.round(o.bundle_price / o.quantity)) + (p.cur && !['XOF', 'XAF'].includes(p.cur) ? ' ' + p.cur : ' F') + ' la pièce', hot: !!o.highlight }))]} />
       </section>}
 
       {/* 8. Cadeau et garantie */}
@@ -190,7 +187,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       </section>}
 
       {/* 9b. Nos engagements (uniquement des promesses que la boutique tient) */}
-      <section className="lp-sec" data-rv>
+      <section className="lp-sec lp-split" data-rv>
         <h2 className="lp-h2">Nos engagements</h2>
         <ul className="lp-eng">
           <li><i>✓</i><div><b>Vous payez seulement à la réception</b><span>Aucune avance, en espèces, au livreur.</span></div></li>
@@ -202,11 +199,11 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       </section>
 
       {/* 10. Questions fréquentes et livraison */}
-      <section className="lp-sec lp-faqs" data-rv>
+      <section className="lp-sec lp-faqs lp-split" data-rv>
         <h2 className="lp-h2">Vos questions</h2>
         <div className="lp-faq">
           {S.faq.map((x, i) => <details key={i}><summary>{x.q}</summary><p>{x.a}</p></details>)}
-          {!asked(/livraison|livr[ée]/i) && <details><summary>Comment se passe la livraison ?</summary><p>{intl ? 'Nous vous appelons pour confirmer, puis nous livrons à l’adresse convenue.' : `À ${shop.city_label || 'Bamako'}, le livreur vous appelle et vient chez vous (${shop.delivery_promise || 'moins de 24 h'}). En région, envoi par car avec la compagnie de votre choix (48 à 72 h).`}</p></details>}
+          {!asked(/livraison|livr[ée]/i) && <details><summary>Comment se passe la livraison ?</summary><p>{intl ? 'Nous vous appelons pour confirmer, puis nous livrons à l’adresse convenue.' : `À ${shop.city_label || 'Bamako'}, le livreur vous appelle et vient chez vous. ${promesse(shop).phrase} En région, envoi par car avec la compagnie de votre choix (48 à 72 h).`}</p></details>}
           {!asked(/pa(ie|ye|iement)/i) && <details><summary>Quand est-ce que je paie ?</summary><p>À la réception, en espèces, après avoir vu votre colis.</p></details>}
           {!asked(/convient|rembours|retour|échang/i) && <details><summary>Et si le produit ne me convient pas ?</summary><p>Satisfait ou remboursé sous {shop.refund_days || 2} jours après réception.</p></details>}
         </div>
@@ -215,8 +212,9 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       {/* 11. Dernier appel */}
       {p.stock > 0 && !shop.pause && <section className="lp-final" data-rv>
         {imgs[0] && <img src={imgs[0]} alt="" loading="lazy" />}
-        <div><b>{p.name}</b><span>{fmt(p.price, p.cur)} · paiement à la livraison</span></div>
-        <a href="#commander" className="lp-cta">Je commande</a>
+        <div><p className="lp-fin-t">{jour ? <LivreQuand cutoff={Number(shop.cutoff_hour)} /> : p.name}</p>
+          <span>{jour ? p.name + '. ' : ''}Vous ouvrez, vous vérifiez, puis vous payez à la livraison.</span>
+          <a href="#commander" className="lp-cta">Je commande</a></div>
       </section>}
 
       {related.length > 0 && <section className="homeblock"><div className="section-h"><h2>Vous aimerez aussi</h2></div>

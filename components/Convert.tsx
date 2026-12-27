@@ -1,7 +1,7 @@
 'use client';
 // Leviers de conversion HONNÊTES pour la page de vente : uniquement des informations vraies.
 import { I } from '@/lib/icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { fmt } from '@/lib/format';
 
@@ -43,6 +43,33 @@ export function DeliveryEta({ promise, city, cutoff }: { promise?: string | null
   return <div className={'cv-eta' + (left ? ' cut' : '')}>
     {left > 0 && left < 12 * 3600 ? <><span aria-hidden="true">{I.alarmClock}</span> Commandez dans <b className="cv-t">{hh}:{mm}:{ss}</b> pour être livré <b>{when}</b>{city ? ' à ' + city : ''}</>
       : <><span aria-hidden="true">{I.truck}</span> Commandez maintenant, livré <b>{days <= 1 ? when + ' (' + full + ')' : full}</b>{city ? ' à ' + city : ''}</>}
+  </div>;
+}
+
+// Heure de Bamako = GMT. Avant l'heure limite : livré aujourd'hui. Après : livré demain. Tout repart seul chaque jour.
+function useJour(cutoff: number) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  if (now === null) return null;
+  const c = new Date(now); c.setUTCHours(cutoff, 0, 0, 0); const today = now < c.getTime(); if (!today) c.setUTCDate(c.getUTCDate() + 1);
+  return { today, s: Math.max(0, Math.floor((c.getTime() - now) / 1000)) };
+}
+// « Livré dès aujourd'hui » ou « Livré dès demain », juste à toute heure. Avant le chargement : une phrase toujours vraie.
+export function LivreQuand({ cutoff }: { cutoff: number }) {
+  const j = useJour(cutoff);
+  return <>{!j ? 'Livré le jour même' : j.today ? 'Livré dès aujourd’hui' : 'Livré dès demain'}</>;
+}
+// Le tableau de départ : la promesse en grand, les chiffres qui basculent, et le trajet jusqu'à chez le client.
+export function DayTimer({ cutoff, city }: { cutoff: number; city: string }) {
+  const j = useJour(cutoff);
+  if (!j) return <div className="dt" aria-hidden="true" />;
+  const z = (n: number) => String(n).padStart(2, '0'); const { today, s } = j;
+  return <div className={'dt' + (today && s < 3600 ? ' hot' : '')}>
+    <p className="dt-t">Livré dès<br />{today ? 'aujourd’hui' : 'demain'}</p>
+    <p className="dt-s">{today ? <>Commandez avant <b>{cutoff} h</b> et recevez votre colis aujourd’hui à {city}. Il vous reste :</> : <>Commandez maintenant et recevez votre colis demain à {city}. Il vous reste :</>}</p>
+    <div className="dt-n" role="timer" aria-live="off" aria-label={(today ? 'Temps restant pour être livré aujourd’hui : ' : 'Temps restant pour être livré demain : ') + Math.floor(s / 3600) + ' heures et ' + Math.floor((s % 3600) / 60) + ' minutes'}>
+      {([[Math.floor(s / 3600), 'heures'], [Math.floor((s % 3600) / 60), 'minutes'], [s % 60, 'secondes']] as [number, string][]).map(([n, l]) => <span key={l} aria-hidden="true"><i>{z(n).split('').map((d, k) => <b key={k + d}>{d}</b>)}</i><small>{l}</small></span>)}</div>
+    <ol className="dt-r" aria-label="Les étapes"><li>Commande</li><li>Appel</li><li>Chez vous</li></ol>
   </div>;
 }
 
@@ -154,9 +181,25 @@ export function StickyBar({ image, name, price }: { image?: string | null; name:
   const [show, setShow] = useState(false);
   useEffect(() => {
     const f = document.getElementById('commander'); if (!f) return;
-    const io = new IntersectionObserver(([e]) => setShow(!e.isIntersecting && e.boundingClientRect.top < 0 ? true : !e.isIntersecting && window.scrollY > 600), { threshold: 0 });
+    const io = new IntersectionObserver(([e]) => setShow(!e.isIntersecting), { threshold: 0 });
     io.observe(f); return () => io.disconnect();
   }, []);
   if (!show) return null;
-  return <div className="cv-bar">{image && <img src={image} alt="" />}<div><b>{name}</b><span>{price} · payé à la livraison</span></div><a href="#commander">Commander</a></div>;
+  return <div className="cv-bar">{image && <img src={image} alt="" />}<div><b>{name}</b><span>{price} à la livraison</span></div><a href="#commander">Commander</a></div>;
+}
+
+// Grandes tuiles d'offres : la quantité touchée est choisie dans le bloc de commande.
+export function OfferTiles({ tiles }: { tiles: { q: number; price: string; note: string; hot: boolean }[] }) {
+  return <div className="ot">{tiles.map((t) => <button type="button" key={t.q} className={t.hot ? 'hot' : ''} onClick={() => { window.dispatchEvent(new CustomEvent('zv-qty', { detail: t.q })); document.getElementById('commander')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }}>
+    <span className="ot-q">{t.q}</span><span className="ot-t"><b>{t.price}</b><small>{t.note}</small></span>{t.hot && <em>Meilleure offre</em>}</button>)}</div>;
+}
+// Montant qui roule vers sa nouvelle valeur quand le client change d'offre.
+export function RollNum({ value }: { value: number }) {
+  const [v, setV] = useState(value); const at = useRef(value);
+  useEffect(() => {
+    const a = at.current; if (a === value || matchMedia('(prefers-reduced-motion: reduce)').matches) { at.current = value; setV(value); return; }
+    const t0 = performance.now(); let r = 0; const f = (t: number) => { const k = Math.min(1, Math.max(0, (t - t0) / 380)); const x = k < 1 ? Math.round((a + (value - a) * (1 - Math.pow(1 - k, 3))) / 100) * 100 : value; at.current = x; setV(x); if (k < 1) r = requestAnimationFrame(f); };
+    r = requestAnimationFrame(f); return () => cancelAnimationFrame(r);
+  }, [value]);
+  return <>{fmt(v)}</>;
 }

@@ -13,6 +13,24 @@ export default function LandingFx({ auto, image }: { auto: boolean; image?: stri
     els.forEach((e) => io.observe(e));
     return () => io.disconnect();
   }, []);
+  // Le texte d'ouverture s'allume mot à mot pendant la lecture ; sur ordinateur, la photo suit un peu la souris.
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const root = document.querySelector<HTMLElement>('.lp'); if (!root) return; const lit = Array.from(root.querySelectorAll<HTMLElement>('.lp-lit')); root.classList.add('fx');
+    let raf = 0; const draw = () => { raf = 0; const H = innerHeight; for (const p of lit) { const b = p.getBoundingClientRect(); if (b.bottom < -80 || b.top > H + 80) continue; const w = p.children; const k = Math.min(1, Math.max(0, (H * 0.86 - b.top) / (H * 0.42 + b.height * 0.5))); const n = k * w.length; for (let i = 0; i < w.length; i++) w[i].classList.toggle('on', i < n); } };
+    const on = () => { if (!raf) raf = requestAnimationFrame(draw); }; draw(); addEventListener('scroll', on, { passive: true }); addEventListener('resize', on);
+    const box = root.querySelector<HTMLElement>('.lp-gal .gal-box'); const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const mv = (e: PointerEvent) => { const b = box!.getBoundingClientRect(); box!.style.setProperty('--rx', (((e.clientY - b.top) / b.height - 0.5) * -5).toFixed(2) + 'deg'); box!.style.setProperty('--ry', (((e.clientX - b.left) / b.width - 0.5) * 7).toFixed(2) + 'deg'); };
+    const out = () => { box!.style.setProperty('--rx', '0deg'); box!.style.setProperty('--ry', '0deg'); };
+    if (box && fine) { box.addEventListener('pointermove', mv); box.addEventListener('pointerleave', out); }
+    return () => { cancelAnimationFrame(raf); removeEventListener('scroll', on); removeEventListener('resize', on); if (box) { box.removeEventListener('pointermove', mv); box.removeEventListener('pointerleave', out); } };
+  }, []);
+  // Rien ne passe devant le bloc de commande : les petits messages se cachent tant qu'il est à l'écran.
+  useEffect(() => {
+    const el = document.getElementById('commander'); if (!el || !('IntersectionObserver' in window)) return;
+    const io = new IntersectionObserver((x) => document.documentElement.classList.toggle('zv-ordering', x[x.length - 1].isIntersecting)); io.observe(el);
+    return () => { io.disconnect(); document.documentElement.classList.remove('zv-ordering'); };
+  }, []);
   useEffect(() => {
     if (!auto || !image) return;
     let off = false;

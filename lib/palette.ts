@@ -1,6 +1,6 @@
 // Palette harmonieuse d'une page produit, à partir d'une seule couleur (choisie ou tirée de la photo).
 // accent : boutons et titres ; deep : texte foncé teinté ; soft / soft2 : fonds de bandes ; ink : texte lisible sur l'accent.
-export type Palette = { accent: string; deep: string; soft: string; soft2: string; ink: string; glow: string };
+export type Palette = { accent: string; deep: string; soft: string; soft2: string; ink: string; glow: string; go: string; goInk: string };
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 export function hexToHsl(hex: string): [number, number, number] {
@@ -27,14 +27,18 @@ export function paletteFrom(hex?: string | null): Palette | null {
   // L'accent garde la teinte mais devient assez foncé pour porter un texte blanc lisible (contraste ≥ 4,5).
   let l = 46; let accent = hslToHex(h, s, l);
   while (l > 22 && (1.05 / (lum(accent) + 0.05)) < 4.5) { l -= 2; accent = hslToHex(h, s, l); }
+  // Couleur vive du bloc de commande : jaunes et orangés avec un texte noir, le reste assez foncé pour du blanc.
+  const warm = !grey && h >= 28 && h <= 95; let gl = warm ? 54 : 48; let go = grey ? '#F5B324' : hslToHex(h, warm ? 94 : 80, gl);
+  while (!warm && !grey && gl > 20 && 1.05 / (lum(go) + 0.05) < 4.6) { gl -= 2; go = hslToHex(h, 80, gl); }
   return {
+    go, goInk: warm || grey ? '#14100A' : '#FFFFFF',
     accent, deep: hslToHex(h, grey ? 12 : clamp(s, 30, 60), 16),
     soft: hslToHex(h, grey ? 8 : clamp(s, 40, 70), 96), soft2: hslToHex(h, grey ? 8 : clamp(s, 35, 60), 90),
     ink: '#FFFFFF', glow: hslToHex(h, s, 62),
   };
 }
 
-export const paletteCss = (p: Palette) => `--pa:${p.accent};--pa-deep:${p.deep};--pa-soft:${p.soft};--pa-soft2:${p.soft2};--pa-ink:${p.ink};--pa-glow:${p.glow}`;
+export const paletteCss = (p: Palette) => `--pa:${p.accent};--pa-deep:${p.deep};--pa-soft:${p.soft};--pa-soft2:${p.soft2};--pa-ink:${p.ink};--pa-glow:${p.glow};--go:${p.go};--go-ink:${p.goInk}`;
 
 // Couleur dominante « vivante » d'une image (navigateur seulement). Ignore le blanc, le noir et les gris du fond.
 export async function dominantColor(url: string): Promise<string | null> {
