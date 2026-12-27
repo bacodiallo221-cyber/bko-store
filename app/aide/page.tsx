@@ -44,7 +44,7 @@ export default async function Aide() {
               <td><strong>{z.city === 'Bamako' ? 'Bamako · ' + z.label : z.label}</strong></td>
               <td>{z.mode === 'bus' ? 'Par car' + (z.carrier ? ' (' + z.carrier + ')' : '') + ', retrait à la gare' : 'Livreur à domicile'}</td>
               <td>{z.delay_days <= 1 ? 'Moins de 24 h' : z.delay_days + ' jours'}</td>
-              <td className="mono" style={{ textAlign: 'right' }}>{fmt(z.fee)}</td></tr>)}</tbody>
+              <td className="mono" style={{ textAlign: 'right' }}>{z.mode === 'bus' && !(z.fee_official && z.fee != null) ? 'Frais du car' : fmt(z.fee)}</td></tr>)}</tbody>
           </table></div>}
         <p className="muted" style={{ marginTop: 8 }}>Certains packs ont la livraison offerte : c’est indiqué sur la page du produit.</p>
       </section>
