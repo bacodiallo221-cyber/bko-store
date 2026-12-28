@@ -45,7 +45,7 @@ function Track() {
           {res.by_bus && res.handed_at && <div className="tk-bus">
             <b>{I.bus} Votre colis est dans le car</b>
             <span>{res.company || 'Compagnie de transport'}{res.ticket ? ' · ticket n° ' + res.ticket : ''}</span>
-            {res.bus_fee != null && <span>Frais du car payés par notre livreur : <b>{fmt(res.bus_fee)}</b>{res.bus_fee_after ? ', ajoutés au total à payer au retrait' : ''}</span>}{res.bus_fee_after && res.bus_fee == null && <span>Les frais du car seront ajoutés au total après l’envoi, avec la photo du reçu.</span>}
+            {res.bus_fee != null && <span>Envoi payé à la compagnie : <b>{fmt(res.bus_fee)}</b>{res.bus_course ? <> · déplacement du livreur : <b>{fmt(res.bus_course)}</b></> : ''}{res.bus_fee_after ? ', compris dans le total' : ''}</span>}{res.bus_fee_after && res.bus_fee == null && <span>Les frais d’envoi seront ajoutés au total, avec la preuve.</span>}
             {res.receipt && <a href={res.receipt} target="_blank" rel="noopener"><img src={res.receipt} alt={res.no_receipt ? 'Votre colis' : 'Reçu de la compagnie'} /><small>{res.no_receipt ? 'Voir le colis' : 'Voir le reçu'}</small></a>}
             <span className="muted">Passez à la gare {res.company || 'de la compagnie'} de votre ville {res.no_receipt ? <>et demandez le colis à votre nom. Agent au départ : {res.contact}.</> : 'avec ce numéro de ticket.'}</span>
           </div>}

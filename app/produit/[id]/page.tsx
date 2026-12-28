@@ -107,7 +107,7 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
         { id: 'liv', label: 'Livraison et questions', body: <>
           <div className="z-dl">
             <div><b>{promesse(shop).titre} à {shop.city_label || 'Bamako'}</b><p>{shop.cutoff_hour != null ? promesse(shop).phrase + ' ' : ''}Le livreur vous appelle et vient chez vous. Le prix dépend de la distance et s’affiche quand vous tapez votre quartier.</p></div>
-            <div><b>Régions · 48 à 72 h</b><p>Envoi par car avec la compagnie de votre choix. {shop.region_payment === 'avance' ? 'Paiement avant l’envoi : nous vous expliquons au téléphone.' : 'Vous récupérez et payez votre colis à la gare.'}</p></div>
+            <div><b>Régions · 48 à 72 h</b><p>Envoi par car avec la compagnie de votre choix. {shop.region_payment === 'avance' ? 'Paiement avant l’envoi : nous vous expliquons au téléphone.' : 'Nous envoyons le colis, vous recevez la preuve, puis vous payez par Orange Money ou Wave.'}</p></div>
             <div><b>Paiement</b><p>En espèces, à la réception, après avoir vu votre colis.</p></div>
             <div><b>Retour</b><p>Satisfait ou remboursé sous {shop.refund_days || 2} jours.</p></div>
           </div>

@@ -37,8 +37,18 @@ export default function Admin() {
     return () => data.subscription.unsubscribe();
   }, []);
   if (session === undefined) return <main className="wrap"><p className="muted" style={{ marginTop: 40 }}>Chargement…</p></main>;
-  if (!session || session.user?.is_anonymous) return <Login />;
+  if (session?.user?.is_anonymous) return <TeamGate />;
+  if (!session) return <Login />;
   return <Dashboard session={session} />;
+}
+
+// Icône « Zelvo » ouverte par un livreur ou un closeur déjà connecté : on l'amène directement dans son espace.
+export function TeamGate({ after }: { after?: string }) {
+  const [no, setNo] = useState(false);
+  useEffect(() => { let stop = false; const boss = new URLSearchParams(location.search).get('vendeur') === '1'; if (boss) { setNo(true); return; }
+    const go = async (n: number): Promise<void> => { const { data, error } = await sb().rpc('driver_me'); if (stop) return; if (data) return location.replace('/equipe'); if (error && n < 3) { await new Promise((r) => setTimeout(r, 1500)); return go(n + 1); } if (error) return location.replace('/equipe'); setNo(true); };
+    go(0); return () => { stop = true; }; }, []);
+  return no ? <Login after={after} /> : <main className="wrap"><p className="muted" style={{ marginTop: 40 }}>Ouverture de votre espace…</p></main>;
 }
 
 // Connexion en une étape : choix du rôle, puis e-mail + mot de passe (vendeur) ou numéro + code (équipe).

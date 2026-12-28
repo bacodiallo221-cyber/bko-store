@@ -20,7 +20,7 @@ import { METHODS, methodLabel, accountText, addWorkdays, frDate } from '@/lib/pa
 
 type Me = { id: string; shop_id: string; name: string; phone: string; area: string | null; shop: string; slug: string; logo: string | null; accent: string | null; shop_phone: string | null; pay_orange?: string[]; pay_wave?: string[]; boss_phones?: string[]; kind?: 'livreur' | 'closeur' | 'agence'; services?: string[]; closers_on?: boolean; country?: string; home?: boolean; cash_mode?: boolean; position_required?: boolean; receipts?: boolean; guide?: any; currency?: string; city?: string | null; district?: string | null; also_closer?: boolean; closer_rate?: number; address?: string | null; contract_version?: number; contract_extra?: string | null; contract_ok?: boolean; contract_at?: string | null };
 type Call = { order_id: string; number: number; customer_name: string; customer_phone: string; city: string; zone_label: string; landmark: string; items: { name: string; option: string; quantity: number }[] | null; amount: number; status: string; call_attempts: number; scheduled_for: string | null; by_bus: boolean; created_at: string };
-type Del = { order_id: string; number: number; customer_name: string; customer_phone: string | null; city: string; zone_label: string; landmark: string; items: { name: string; option: string; quantity: number }[] | null; amount_due: number; status: string; is_new: boolean; unreachable_count: number; created_at: string; by_bus: boolean; depot_company: string | null; depot_label: string | null; depot_lat: number | null; depot_lng: number | null; at_depot: boolean; handed: boolean; earning: number; course: number; bus_fee_paid: number | null; has_receipt: boolean; closed_at: string | null; bus_fee_after?: boolean; order_amount?: number };
+type Del = { order_id: string; number: number; customer_name: string; customer_phone: string | null; city: string; zone_label: string; landmark: string; items: { name: string; option: string; quantity: number }[] | null; amount_due: number; status: string; is_new: boolean; unreachable_count: number; created_at: string; by_bus: boolean; depot_company: string | null; depot_label: string | null; depot_lat: number | null; depot_lng: number | null; at_depot: boolean; handed: boolean; earning: number; course: number; bus_fee_paid: number | null; has_receipt: boolean; closed_at: string | null; bus_fee_after?: boolean; order_amount?: number; scheduled_for?: string | null; bus_place?: string | null };
 
 const ERR: Record<string, string> = {
   POS_DENIED: 'Autorisez la position pour vous connecter.', POS_FAILED: 'Position introuvable : activez la localisation (GPS) du téléphone, puis réessayez.', POSITION_REQUIRED: 'Partagez votre position pour continuer.',
@@ -30,6 +30,7 @@ const ERR: Record<string, string> = {
   NOT_CLOSER: 'L’espace closeur n’est pas activé par la boutique.', PROFILE_REQUIRED: 'Remplissez d’abord vos infos de paiement.', ALREADY_PENDING: 'Une demande est déjà en attente.', MONTH_LIMIT: 'Déjà 2 demandes ce mois-ci : la boutique vous paiera en fin de mois.', NOTHING_TO_PAY: 'Rien à recevoir pour le moment.', BAD_EMAIL: 'Adresse e-mail invalide.', BAD_ACCOUNT: 'Numéro ou compte invalide.', NAME_REQUIRED: 'Indiquez le nom du titulaire du compte.', BAD_METHOD: 'Choisissez un moyen de paiement.', BAD_DISCOUNT: 'Réduction par paliers de 500 F.', DISCOUNT_TOO_HIGH: 'Réduction trop forte pour cette commande. Demandez au responsable.', NOT_YOUR_ORDER: 'Cette commande n’est plus dans votre liste. Actualisez.',
   DRIVER_NOT_ACTIVE: 'Ce livreur n’est pas encore connecté à l’application.', DRIVER_NOT_ALLOWED: 'Ce livreur n’est pas autorisé pour ces produits.',
   NOT_YOUR_CALL: 'Ce client n’est plus dans votre liste. Actualisez.', NOT_YOUR_DELIVERY: 'Ce colis n’est plus dans votre liste. Actualisez.',
+  COMPANY_REQUIRED: 'Choisissez la compagnie ou le moyen d’envoi.', PLACE_REQUIRED: 'Indiquez le quartier où vous avez déposé le colis.', NOT_EDITABLE: 'Cette commande ne peut plus être modifiée.',
   TICKET_REQUIRED: 'Entrez le numéro du ticket du car.', FEE_REQUIRED: 'Entrez le montant payé à la compagnie.', REASON_REQUIRED: 'Choisissez ce qui s’est passé.', ALREADY_TODAY: 'Déjà noté aujourd’hui pour ce colis.', BAD_DATE: 'Choisissez une date et une heure.', BUS_ORDER: 'Pour un envoi par car, la boutique confirme le retrait à l’arrivée.',
 };
 const msg = (e: any) => { const t = String(e?.message || e || ''); const k = Object.keys(ERR).find((x) => t.includes(x)); if (k) return ERR[k]; if (/anonymous/i.test(t)) return 'La connexion des livreurs n’est pas encore activée par la boutique.'; if (/fetch|network/i.test(t)) return 'Pas de connexion internet. Réessayez.'; return 'Une erreur est survenue. Réessayez.'; };
@@ -39,17 +40,21 @@ const first = (n: string) => (n || '').trim().split(/\s+/)[0];
 const maps = (q: string) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
 
 export default function DriverApp() {
-  const [state, setState] = useState<'load' | 'login' | 'owner' | 'app'>('load');
+  const [state, setState] = useState<'load' | 'login' | 'owner' | 'app' | 'slow'>('load');
   const [me, setMe] = useState<Me | null>(null);
   const boot = useCallback(async () => {
     const { data: { session } } = await sb().auth.getSession();
     if (!session) return setState('login');
-    const { data } = await sb().rpc('driver_me');
+    // Réseau lent à l'ouverture : on réessaie, on ne redemande jamais le code pour ça.
+    let data: any = null, error: any = null;
+    for (let i = 0; i < 4; i++) { const r = await sb().rpc('driver_me'); data = r.data; error = r.error; if (data || !error) break; await new Promise((ok) => setTimeout(ok, 1200 * (i + 1))); }
     if (data) { setMe(data); setState('app'); return; }
+    if (error) return setState('slow');
     setState(session.user?.is_anonymous ? 'login' : 'owner');
   }, []);
   useEffect(() => { boot(); }, [boot]);
   if (state === 'load') return <div className="lv lv-center"><i className="lv-spin" /></div>;
+  if (state === 'slow') return <div className="lv lv-center"><div className="lv-card lv-narrow"><h1>Connexion internet faible</h1><p className="lv-mute">Vous êtes toujours connecté. Vérifiez le réseau, puis réessayez.</p><button type="button" className="lv-btn ink" onClick={() => { setState('load'); boot(); }}>Réessayer</button></div></div>;
   if (state === 'owner') return <div className="lv lv-center"><div className="lv-card lv-narrow"><h1>Espace livreur</h1><p className="lv-mute">Ce téléphone est connecté comme vendeur. Ouvrez cette page sur le téléphone du livreur.</p><a className="lv-btn ink" href="/admin">Aller à l’espace vendeur</a><button type="button" className="lv-btn ghost" onClick={async () => { await sb().auth.signOut(); setState('login'); }}>Se déconnecter et entrer comme livreur</button></div></div>;
   if (state === 'login') return <Login onDone={boot} />;
   const out = async () => { await sb().auth.signOut(); setMe(null); setState('login'); };
@@ -92,7 +97,7 @@ function ContractGate({ me, onDone, onOut }: { me: Me; onDone: () => void; onOut
   return <div className="lv lv-center"><div className="lv-card lv-narrow lv-contract">
     <span className="lv-mute sm">{me.shop} · {me.contract_at ? 'Le contrat a été modifié par la boutique' : 'Avant de commencer'}</span>
     <h1>Votre engagement</h1>
-    <p className="lv-mute">À lire en entier : votre travail, votre paie et les règles en cas de problème.</p>
+    <p className="lv-mute">2 minutes de lecture : votre travail, votre paie et les règles.</p>
     <div className="lv-ctext" tabIndex={0} onScroll={(e) => { const t = e.currentTarget; if (t.scrollTop + t.clientHeight >= t.scrollHeight - 24) setRead(true); }}>{body}</div>
     {!read && <p className="lv-mute sm">↓ Faites défiler jusqu’en bas pour continuer.</p>}
     <label className="lv-cok"><input type="checkbox" checked={ok} disabled={!read} onChange={(e) => setOk(e.target.checked)} /> J’ai lu, compris et j’accepte cet engagement.</label>
@@ -134,7 +139,7 @@ function Login({ onDone }: { onDone: () => void }) {
         <h1>Connexion</h1>
         <p className="lv-mute">Votre rôle, votre numéro et le code à 6 chiffres de la boutique. Une seule fois.</p>
         <div className="lv-roles" role="radiogroup" aria-label="Je suis">
-          <a role="radio" aria-checked="false" href="/connexion"><span>{I.store}</span>Vendeur</a>
+          <a role="radio" aria-checked="false" href="/connexion?vendeur=1"><span>{I.store}</span>Vendeur</a>
           {(['livreur', 'closeur', 'agence'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => { setKind(k); setErr(''); }}><span>{k === 'livreur' ? I.bike : k === 'closeur' ? I.phone : I.building2}</span>{k === 'livreur' ? 'Livreur' : k === 'closeur' ? 'Closeur' : 'Agence'}</button>)}
         </div>
         <label className="lv-f"><span>Votre numéro</span><div className="lv-ph"><em>+223</em><input id="lv-phone" inputMode="tel" autoComplete="tel" placeholder="76 45 12 30" value={phone} onChange={(e) => setPhone(e.target.value)} /></div></label>
@@ -176,13 +181,14 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       if (ids.length) { const r = await sb().rpc('driver_call_pay', { p_orders: ids }); if (!r.error) setCp(Object.fromEntries((r.data || []).map((x: any) => [x.order_id, x]))); }
     }
     if (!g.error) setDg(Object.fromEntries((g.data || []).map((x: any) => [x.order_id, x])));
-    if (a.error && b.error) say(msg(a.error));
+    if (a.error || b.error) say(msg(b.error || a.error));
   }, []);
   useEffect(() => { load(); const t = setInterval(load, 30000); const f = () => document.visibilityState === 'visible' && load(); const g = () => load(); document.addEventListener('visibilitychange', f); window.addEventListener('zelvo-refresh', g); return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); window.removeEventListener('zelvo-refresh', g); }; }, [load]);
   useEffect(() => { if (me.accent) document.documentElement.style.setProperty('--lv-acc', me.accent); }, [me.accent]);
 
-  const active = (dels || []).filter((d) => d.status === 'en_route' && !d.handed);
-  const done = (dels || []).filter((d) => !(d.status === 'en_route' && !d.handed));
+  const open = (d: Del) => (d.status === 'en_route' || d.status === 'confirmee') && !d.handed;
+  const active = (dels || []).filter(open);
+  const done = (dels || []).filter((d) => !open(d));
   const will = active.reduce((a, d) => a + (d.course || 0) + (cp[d.order_id]?.call_pay || 0), 0);
   const toGive = done.filter((d) => d.status === 'livree' && !d.by_bus).reduce((a, d) => a + d.amount_due, 0);
   const isToday = (t: string | null) => !!t && new Date(t).toDateString() === new Date().toDateString();
@@ -199,9 +205,10 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
     const { data, error } = await sb().rpc('driver_call', { p_order: o.order_id, p_result: r, p_when: extra.when || null, p_reason: extra.reason || null, p_note: extra.note || null });
     if (error) return say(msg(error));
     setSheet(null);
-    say(r === 'confirme' ? (data === 'en_route' ? 'Confirmé : le colis est dans « À livrer »' : 'Confirmé : la boutique prépare l’envoi par car') : r === 'pas_reponse' ? (data === 'annulee' ? '3e essai sans réponse : commande annulée' : 'Noté : pas de réponse') : r === 'annule' ? 'Commande annulée' : 'Noté');
-    load();
+    say(r === 'confirme' ? 'Confirmé : le colis est dans « À livrer »' : r === 'pas_reponse' ? (data === 'annulee' ? '3e essai sans réponse : commande annulée' : 'Noté : pas de réponse') : r === 'annule' ? 'Commande annulée' : r === 'programme' ? 'Programmé : le colis est dans « À livrer », avec sa date' : 'Noté');
+    await load(); if (r === 'confirme' || r === 'programme') { setTab('livrer'); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   }
+  async function start(o: Del) { const { error } = await sb().rpc('driver_start', { p_order: o.order_id }); if (error) return say(msg(error)); say('C’est parti'); load(); }
   async function report(o: Del, r: string, ticket?: string, fee?: number, receipt?: string | null) {
     const { error } = await sb().rpc('driver_report', { p_order: o.order_id, p_result: r, p_ticket: ticket || null, p_fee: fee ?? null, p_receipt: receipt || null });
     if (error) { say(msg(error)); return false; }
@@ -229,7 +236,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       {tab === 'appeler' && (calls === null ? <Skel /> : !calls.length ? <Empty t="Aucun client à appeler" s="Quand la boutique vous confie des appels, ils arrivent ici." /> :
         <div className="lv-list">{calls.map((c) => {
           const later = c.scheduled_for && new Date(c.scheduled_for) > new Date(Date.now() + 30 * 60000);
-          const wa = waLink(c.customer_phone, `Bonjour ${first(c.customer_name)}, c’est ${first(me.name)} de ${me.shop}. Je vous contacte pour votre commande n° ${c.number} (${items(c.items)}) de ${num(c.amount)} F, à payer à la livraison. Êtes-vous disponible pour la recevoir ?`);
+          const wa = waLink(c.customer_phone, `Bonjour ${first(c.customer_name)}, c’est ${first(me.name)} de ${me.shop}. Je vous contacte pour votre commande n° ${c.number} (${items(c.items)}) de ${num(c.amount)} F${c.by_bus ? ', plus les frais d’envoi. Nous envoyons d’abord le colis et la preuve, puis vous payez par Orange Money ou Wave. Vous confirmez ?' : ', à payer à la livraison. Êtes-vous disponible pour la recevoir ?'}`);
           return (
             <article key={c.order_id} className={'lv-item' + (later ? ' later' : '')}>
               <div className="lv-ih"><span className="lv-no">#{c.number}</span>{c.status === 'pas_reponse' && <span className="lv-pill warn">{c.call_attempts} essai{c.call_attempts > 1 ? 's' : ''} sans réponse</span>}{c.status === 'a_rappeler' && c.scheduled_for && <span className="lv-pill vio">Rappeler {hm(c.scheduled_for)}</span>}{c.by_bus && <span className="lv-pill info">Envoi par car</span>}<b className="lv-amt">{num(c.amount)} F</b></div>
@@ -263,16 +270,20 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
           <button type="button" className="lv-btn acc big" onClick={() => setSheet({ k: 'errand', o: x })}>✓ Produits récupérés</button>
         </article>))}</div>}
       {tab === 'livrer' && (dels === null ? <Skel /> : !active.length ? (errs.some((x) => x.status === 'a_faire') ? null : <Empty t="Aucun colis à livrer" s="Les colis confirmés et ceux que la boutique vous confie arrivent ici." />) :
-        <div className="lv-list">{paid && <div className="lv-will"><span>À gagner si tout est livré<small>{active.length} colis · la boutique vous paie la course même si le client a la livraison gratuite</small></span><b>{num(will)} F</b></div>}{active.map((d) => (
+        <div className="lv-list">{paid && <div className="lv-will"><span>À gagner si tout est livré<small>{active.length} colis · la boutique vous paie, même si la livraison est offerte au client</small></span><b>{num(will)} F</b></div>}{active.map((d) => (
           <article key={d.order_id} className={'lv-item' + (d.is_new ? ' new' : '')}>
-            <div className="lv-ih"><span className="lv-no">#{d.number}</span>{d.is_new && <span className="lv-pill acc">Nouveau</span>}{d.unreachable_count > 0 && <span className="lv-pill warn">Injoignable × {d.unreachable_count}</span>}{d.by_bus ? <span className="lv-pill info">À déposer à la gare</span> : <b className="lv-amt">{num(d.amount_due)} F</b>}</div>
+            <div className="lv-ih"><span className="lv-no">#{d.number}</span>{d.is_new && <span className="lv-pill acc">Nouveau</span>}{d.status === 'confirmee' && <span className="lv-pill vio">{d.scheduled_for ? 'Prévu ' + hm(d.scheduled_for) : 'Confirmé'}</span>}{d.unreachable_count > 0 && <span className="lv-pill warn">Injoignable × {d.unreachable_count}</span>}{d.by_bus ? <span className="lv-pill info">À déposer à la gare</span> : <b className="lv-amt">{num(d.amount_due)} F</b>}</div>
             <h3>{d.customer_name}</h3>
             <p className="lv-place">{d.zone_label === 'Prix unique' ? d.landmark : (d.city === 'Bamako' ? d.zone_label : d.city) + ' · ' + d.landmark}</p>
             <p className="lv-prod">{items(d.items)}</p>
             {!(me.cash_mode || me.kind === 'agence') && <p className="lv-earn">Votre course : <b>{num(d.course)} F</b>{d.by_bus ? ' + frais du car remboursés' : ' · si refus après votre appel : ' + num(Math.floor(d.course / 2)) + ' F'}{cp[d.order_id] ? <> · appel confirmé : <b>+{num(cp[d.order_id].call_pay)} F</b></> : null}</p>}
-            {d.by_bus ? <>
-              <div className="lv-bus"><b>{d.depot_company}</b><span>{d.depot_label}</span>{d.depot_lat && d.depot_lng ? <a className="lv-btn ghost" href={maps(d.depot_lat + ',' + d.depot_lng)} target="_blank" rel="noopener">{I.navigation} Aller à la gare</a> : null}</div>
-              <button type="button" className="lv-btn acc big" onClick={() => setSheet({ k: 'ticket', o: d })}>Colis remis au car</button>
+            {d.status === 'confirmee' ? <>
+              <button type="button" className="lv-btn acc big" onClick={() => start(d)}>{d.by_bus ? 'Partir déposer le colis' : 'Partir livrer'}</button>
+              <div className="lv-acts">{d.customer_phone && <a className="lv-btn ghost" href={telHref(d.customer_phone)} onClick={() => call(d, 'appel')}>{I.phone} Appeler</a>}<button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'edit', o: d })}>{I.pencil} Modifier la commande</button></div>
+            </> : d.by_bus ? <>
+              <div className="lv-bus"><b>{d.depot_company === 'Autre compagnie' ? (d.landmark || '').split(' · ')[1] || 'Compagnie à choisir avec le client' : d.depot_company}</b><span>{d.depot_company === 'Autre compagnie' ? d.landmark : d.depot_label}</span>{d.depot_lat && d.depot_lng ? <a className="lv-btn ghost" href={maps(d.depot_lat + ',' + d.depot_lng)} target="_blank" rel="noopener">{I.navigation} Aller à la gare</a> : null}</div>
+              <button type="button" className="lv-btn acc big" onClick={() => setSheet({ k: 'ticket', o: d })}>Colis déposé pour l’envoi</button>
+              {d.customer_phone && <div className="lv-acts"><a className="lv-btn ghost" href={telHref(d.customer_phone)} onClick={() => call(d, 'appel')}>{I.phone} Appeler le client</a></div>}
               <button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'busfail', o: d })}>Envoi impossible aujourd’hui</button>
               <a className="lv-inv" href={'/livreur/facture/' + d.order_id}>{I.receiptText} Facture</a>
             </> : <>
@@ -285,6 +296,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
                 <button type="button" onClick={() => report(d, 'injoignable')}>Injoignable</button>
                 <button type="button" className="bad" onClick={() => setSheet({ k: 'refuse', o: d })}>Refusé</button>
               </div>
+              <button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'edit', o: d })}>{I.mapPin} Le client change de quartier</button>
               <div className="lv-foot"><a className="lv-inv" href={'/livreur/facture/' + d.order_id}>{I.receiptText} Facture</a><button type="button" className="lv-ask" onClick={() => setSheet({ k: 'remise', o: d })}>{I.messageCircle} Le client demande une réduction ?</button></div>
             </>}
           </article>))}</div>)}
@@ -315,7 +327,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       {sheet?.k === 'cancel' && <CancelSheet o={sheet.o} onClose={() => setSheet(null)} onOk={(reason, note) => result(sheet.o, 'annule', { reason, note })} />}
       {sheet?.k === 'paid' && <Confirm title={'Livré à ' + first(sheet.o.customer_name)} text={'Vous avez encaissé ' + num(sheet.o.amount_due) + ' F ? Cet argent sera à remettre à la boutique.'} ok="Oui, livré et encaissé" onClose={() => setSheet(null)} onOk={() => report(sheet.o, 'livree')} />}
       {sheet?.k === 'refuse' && <Confirm title="Refusé à la porte" text={'Le client ' + first(sheet.o.customer_name) + ' refuse le colis. Rapportez-le à la boutique.'} ok="Confirmer le refus" danger onClose={() => setSheet(null)} onOk={() => report(sheet.o, 'refusee')} />}
-      {sheet?.k === 'ticket' && <TicketSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (t, fee, url, who) => { const o = sheet.o; if (who) { const { error } = await sb().rpc('driver_no_receipt', { p_order: o.order_id, p_contact: who }); if (error) return say(msg(error)); } const ok = await report(o, 'remis', t, fee, url); if (ok && o.customer_phone) setSheet({ k: 'tell', o: { ...o, ticket: who ? '' : t, who, fee, url } }); }} />}
+      {sheet?.k === 'ticket' && <TicketSheet o={sheet.o} me={me} px={px} onClose={() => setSheet(null)} onOk={async (t, fee, url, who, co, place) => { const o = sheet.o; if (who) { const { error } = await sb().rpc('driver_no_receipt', { p_order: o.order_id, p_contact: who }); if (error) return say(msg(error)); } const r = await sb().rpc('driver_bus_sent', { p_order: o.order_id, p_company: co, p_place: place, p_ticket: t, p_fee: fee, p_receipt: url }); if (r.error) return say(msg(r.error)); say('Envoi noté : votre course est de ' + num((r.data as any).course) + ' F'); await load(); setSheet(o.customer_phone ? { k: 'tell', o: { ...o, depot_company: co, ticket: who ? '' : t, who, fee, url, course: (r.data as any).course, pay: (r.data as any).total } } : null); }} />}
       {sheet?.k === 'errand' && <ErrandSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onOk={async (spent, url, note, qty) => { const { error } = await sb().rpc('driver_errand_done', { p_id: sheet.o.id, p_spent: spent, p_receipt: url, p_note: note, ...(qty != null ? { p_qty: qty } : {}) }); if (error) return say(msg(error)); setSheet(null); say('Course enregistrée : +' + num(sheet.o.fee) + ' F'); load(); }} />}
       {sheet?.k === 'delegate' && <DelegateSheet o={sheet.o} me={me} cur={dg[sheet.o.order_id]} onClose={() => setSheet(null)} onChanged={load} say={say} />}
       {sheet?.k === 'remise' && <DiscountSheet o={sheet.o} me={me} onClose={() => setSheet(null)} onRefresh={async () => { await load(); setSheet(null); say('Montant actualisé'); }} onDone={async (t, v) => { await load(); setSheet(null); say(v ? 'Réduction de ' + num(v) + ' F : encaissez ' + num(t) + ' F' : 'Réduction retirée'); }} />}
@@ -380,13 +392,20 @@ function GareProof({ none, setNone, who, setWho }: { none: boolean; setNone: (v:
       <label className="lv-f"><span>Téléphone de l’agent</span><input id="lv-agent" inputMode="tel" value={who} onChange={(e) => setWho(e.target.value)} placeholder="76 00 00 00" /></label></>}</>;
 }
 const okTel = (v: string) => v.replace(/\D/g, '').length >= 8;
-function TicketSheet({ o, me, onClose, onOk }: { o: Del; me: Me; onClose: () => void; onOk: (t: string, fee: number, url: string | null, who: string | null) => void }) {
+function TicketSheet({ o, me, px, onClose, onOk }: { o: Del; me: Me; px: { base: number; areas: any[] } | null; onClose: () => void; onOk: (t: string, fee: number, url: string | null, who: string | null, co: string, place: string) => void }) {
   const [t, setT] = useState(''); const [fee, setFee] = useState(''); const [url, setUrl] = useState(''); const [none, setNone] = useState(false); const [who, setWho] = useState('');
-  return <Sheet title={'Remis au car · ' + (o.depot_company || '')} onClose={onClose}>
+  const [co, setCo] = useState(o.depot_company && o.depot_company !== 'Autre compagnie' ? o.depot_company : (o.landmark || '').split(' · ')[1] || ''); const [place, setPlace] = useState(''); const [pl, setPl] = useState<string[]>([]);
+  useEffect(() => { import('@/lib/bamako').then((m) => setPl(m.PLACES.map((x) => x.n)), () => {}); }, []);
+  const k = px && place.trim().length > 1 ? areaCourse(px.areas, place) : null; const course = px && place.trim().length > 1 ? (k ? k.p : px.base) : null;
+  return <Sheet title={'Colis déposé · n° ' + o.number} onClose={onClose}>
+    <label className="lv-f"><span>Compagnie ou moyen d’envoi</span><input id="lv-co" value={co} maxLength={60} onChange={(e) => setCo(e.target.value)} placeholder="Ex. Diarra Transport, Sotrama, un voyageur" /></label>
+    <label className="lv-f"><span>Quartier où vous avez déposé le colis</span><input id="lv-pl" list="lv-pll" autoComplete="off" value={place} maxLength={80} onChange={(e) => setPlace(e.target.value)} placeholder="Ex. Sogoniko" /><datalist id="lv-pll">{pl.map((x) => <option key={x} value={x} />)}</datalist></label>
+    {course != null && <p className="lv-earn">Votre course : <b>{num(course)} F</b>{k ? ' · ' + k.n : ' · prix de base'}</p>}
     <GareProof none={none} setNone={setNone} who={who} setWho={setWho} />
     {!none && <label className="lv-f"><span>N° du ticket</span><input id="lv-ticket" value={t} onChange={(e) => setT(e.target.value)} placeholder="Ex. 004512" /></label>}
-    <ReceiptFields me={me} fee={fee} setFee={setFee} url={url} setUrl={setUrl} photo={none ? 'Photo du colis avec le prix écrit' : 'Photo du reçu'} />
-    <button type="button" className="lv-btn acc big" disabled={fee === '' || (none ? !okTel(who) || !url : t.trim().length < 2)} onClick={() => onOk(none ? 'sans ticket' : t.trim(), Number(fee), url || null, none ? who : null)}>Confirmer la remise</button>
+    <ReceiptFields me={me} fee={fee} setFee={setFee} url={url} setUrl={setUrl} label="Frais d’envoi payés à la compagnie (F)" photo={none ? 'Photo du colis avec le prix écrit' : 'Photo du reçu'} />
+    {o.bus_fee_after && course != null && fee !== '' && <p className="lv-msg">Le client paiera : produits {num(o.order_amount || 0)} F + envoi {num(Number(fee))} F + déplacement {num(course)} F = <b>{num((o.order_amount || 0) + Number(fee) + course)} F</b></p>}
+    <button type="button" className="lv-btn acc big" disabled={fee === '' || co.trim().length < 2 || place.trim().length < 2 || (none ? !okTel(who) || !url : t.trim().length < 2)} onClick={() => onOk(none ? 'sans ticket' : t.trim(), Number(fee), url || null, none ? who : null, co.trim(), place.trim())}>Confirmer l’envoi</button>
   </Sheet>;
 }
 function ReceiptSheet({ o, me, onClose, onOk }: { o: Del; me: Me; onClose: () => void; onOk: (fee: number, url: string | null, who: string | null) => void }) {
@@ -427,7 +446,9 @@ function DelegateSheet({ o, me, cur, onClose, onChanged, say }: { o: Del; me: Me
 }
 function TellSheet({ o, me, onClose }: { o: any; me: Me; onClose: () => void }) {
   const base = typeof location !== 'undefined' ? location.origin : '';
-  const text = `Bonjour ${first(o.customer_name)}, ici ${first(me.name)}, livreur de ${me.shop}. Votre colis n° ${o.number} est parti avec ${o.depot_company || 'le car'}${o.ticket ? ', ticket n° ' + o.ticket : ''}. ${o.bus_fee_after ? `Frais du car : ${num(o.fee)} F, ajoutés au prix du produit. Total à payer au retrait : ${num((o.order_amount || 0) + o.fee)} F.` : `Frais du car payés : ${num(o.fee)} F.`}${o.url ? (o.who ? ' Photo du colis : ' : ' Photo du reçu : ') + o.url : ''} Suivez votre colis ici : ${base}/suivi (n° ${o.number} + votre numéro). Passez à la gare ${o.depot_company || 'de la compagnie'}${o.city && o.city !== 'Bamako' ? ' de ' + o.city : ''} ${o.who ? 'et demandez le colis à votre nom (agent au départ : ' + o.who + ')' : 'avec ce numéro de ticket'} pour récupérer votre colis.`;
+  const pays = [(me.pay_orange || [])[0] ? 'Orange Money ' + fmtPhone(me.pay_orange![0]) : '', (me.pay_wave || [])[0] ? 'Wave ' + fmtPhone(me.pay_wave![0]) : ''].filter(Boolean).join(' ou ');
+  const due = o.pay ?? (o.order_amount || 0);
+  const text = `Bonjour ${first(o.customer_name)}, ici ${first(me.name)}, livreur de ${me.shop}. Votre colis n° ${o.number} est parti avec ${o.depot_company || 'le car'}${o.ticket ? ', ticket n° ' + o.ticket : ''}.${o.url ? (o.who ? ' Photo du colis : ' : ' Photo du reçu : ') + o.url : ''} ${o.bus_fee_after ? `Total à payer maintenant : ${num(due)} F (envoi ${num(o.fee)} F et déplacement du livreur ${num(o.course)} F compris)` : `Total à payer maintenant : ${num(due)} F`}${pays ? ', par ' + pays : ''}. Envoyez-nous la preuve de votre paiement. Suivi : ${base}/suivi (n° ${o.number} + votre numéro). À l’arrivée, récupérez le colis ${o.who ? 'à votre nom (agent au départ : ' + o.who + ')' : 'avec ce numéro de ticket'}.`;
   const full = text;
   const wa = waLink(o.customer_phone, full); const sms = smsLink(o.customer_phone, full);
   return <Sheet title="Prévenir le client" onClose={onClose}>
@@ -536,7 +557,7 @@ function CloserHome({ me, onOut }: { me: Me; onOut: () => void }) {
       {tab === 'appeler' && (list === null ? <Skel /> : !calls.length ? <Empty t="Aucun client à appeler" s="Les nouvelles commandes du site arrivent ici en premier." /> :
         <div className="lv-list">{calls.map((c) => {
           const later = c.scheduled_for && new Date(c.scheduled_for) > new Date(Date.now() + 30 * 60000);
-          const wa = waLink(c.customer_phone, `Bonjour ${first(c.customer_name)}, c’est ${first(me.name)} de ${me.shop}. Je vous contacte pour votre commande n° ${c.number} (${items(c.items)}) de ${num(c.amount)} F${c.bus_fee_after ? ' + frais du car' : ''}, à payer à la livraison. Êtes-vous disponible pour la recevoir ?`);
+          const wa = waLink(c.customer_phone, `Bonjour ${first(c.customer_name)}, c’est ${first(me.name)} de ${me.shop}. Je vous contacte pour votre commande n° ${c.number} (${items(c.items)}) de ${num(c.amount)} F${c.bus_fee_after ? ', plus les frais d’envoi. Nous envoyons d’abord le colis et la preuve, puis vous payez par Orange Money ou Wave. Vous confirmez ?' : ', à payer à la livraison. Êtes-vous disponible pour la recevoir ?'}`);
           return (
             <article key={c.order_id} className={'lv-item' + (later ? ' later' : '')}>
               <div className="lv-ih"><span className="lv-no">#{c.number}</span>
@@ -573,9 +594,9 @@ function CloserHome({ me, onOut }: { me: Me; onOut: () => void }) {
             {c.closer_discount > 0 && <p className="cl-disc">{I.tag} Réduction accordée : −{num(c.closer_discount)} F</p>}
             <p className="lv-place">{c.city === 'Bamako' ? c.zone_label : c.city} · {c.landmark}</p>
             <p className="lv-prod">{items(c.items)}</p>
-            {c.by_bus && <p className="lv-earn">Le livreur dépose le colis à la gare{c.depot_company ? ' ' + c.depot_company : ''}. {c.bus_fee_after ? 'Les frais du car seront ajoutés au total après l’envoi.' : ''}</p>}
+            {c.by_bus && <p className="lv-earn">Le livreur dépose le colis à la gare{c.depot_company ? ' ' + c.depot_company : ''}. {c.bus_fee_after ? 'Les frais du car et le déplacement du livreur s’ajoutent au total après l’envoi.' : ''}</p>}
             <button type="button" className="lv-btn acc big" onClick={() => setSheet({ k: 'ship', o: c })}>{I.bike} Envoyer à un livreur</button>
-            <div className="lv-acts"><a className="lv-btn ghost" href={telHref(c.customer_phone)} onClick={() => log(c, 'appel')}>{I.phone} Rappeler le client</a><button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'disc', o: c })}>{I.tag} Réduction</button><a className="lv-btn ghost" href={'/livreur/facture/' + c.order_id}>{I.receiptText} Facture</a></div>
+            <div className="lv-acts"><a className="lv-btn ghost" href={telHref(c.customer_phone)} onClick={() => log(c, 'appel')}>{I.phone} Rappeler le client</a><button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'edit', o: c })}>{I.pencil} Modifier</button><button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'disc', o: c })}>{I.tag} Réduction</button><a className="lv-btn ghost" href={'/livreur/facture/' + c.order_id}>{I.receiptText} Facture</a></div>
           </article>))}</div>)}
 
       {tab === 'suivi' && (sent === null ? <Skel /> : !sent.length ? <Empty t="Aucun envoi ces 3 derniers jours" s="Les commandes que vous envoyez aux livreurs s’affichent ici avec leur résultat." /> :
@@ -587,6 +608,7 @@ function CloserHome({ me, onOut }: { me: Me; onOut: () => void }) {
               <h3>{d.customer_name}</h3>
               <p className="lv-place">{d.city === 'Bamako' ? d.zone_label : d.city} · {items(d.items)}</p>
               <p className="lv-earn">{I.bike} {d.driver_name || '—'} · envoyée {hm(d.sent_at)}</p>
+              {d.status === 'en_route' && !d.handed && <button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'edit', o: d })}>{I.mapPin} Le client change de quartier</button>}
               {!['refusee', 'annulee'].includes(d.status) && <a className="lv-inv" href={'/livreur/facture/' + d.order_id}>{I.receiptText} Facture</a>}
             </article>);
         })}</div>)}

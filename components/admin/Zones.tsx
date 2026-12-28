@@ -120,12 +120,12 @@ export default function Zones({ shop, toast, onSaved }: { shop: any; toast: (m: 
       <div className="toolbar" style={{ marginTop: 24 }}><h2 style={{ fontSize: 16 }}>{I.bus} Envois par car : compagnies par ville</h2>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button className="btn" onClick={suggestLines}>Préremplir les lignes habituelles</button><button className="btn primary" onClick={() => setEditZ({ mode: 'bus' })}>+ Ligne</button></span></div>
       <p className="muted">Le client tape sa ville et choisit sa compagnie.</p>
-      <p className="info-line t-info">Les compagnies ne publient pas leurs tarifs colis en ligne. Par défaut, le client ne voit <b>aucun montant</b> : la compagnie, et des frais de car payés au retrait. Un prix s’affiche seulement s’il est officiel.</p>
+      <p className="info-line t-info">Les compagnies ne publient pas leurs tarifs colis en ligne. Par défaut, le client ne voit <b>aucun montant</b> : la compagnie, et des frais d’envoi donnés avec la preuve. Un prix s’affiche seulement s’il est officiel.</p>
       {!zones ? <p className="muted">Chargement…</p> : !bus.length ? <p className="empty" style={{ marginTop: 12 }}>Aucune ligne. Utilisez « Préremplir les lignes habituelles ».</p> :
         hubs.map((h) => (
           <div key={h} style={{ marginTop: 12 }}><strong style={{ fontSize: 14 }}>{h}</strong>
             <ul className="rows">{bus.filter((z) => z.city === h).map((z) => (
-              <li key={z.id}><div className="grow"><strong>{z.label}</strong><span className="muted">{z.fee_official ? fmt(z.fee) + ' (officiel)' : 'Frais du car après l’envoi'} · {z.delay_days <= 1 ? '24 h' : z.delay_days + ' j'}{z.depot_id ? ' · gare ' + (depots.find((d) => d.id === z.depot_id)?.label || '') : ' · gare non liée'}{z.active ? '' : ' · désactivée'}</span></div>
+              <li key={z.id}><div className="grow"><strong>{z.label}</strong><span className="muted">{z.fee_official ? fmt(z.fee) + ' (officiel)' : 'Montant avec la preuve'} · {z.delay_days <= 1 ? '24 h' : z.delay_days + ' j'}{z.depot_id ? ' · gare ' + (depots.find((d) => d.id === z.depot_id)?.label || '') : ' · gare non liée'}{z.active ? '' : ' · désactivée'}</span></div>
                 <button className="btn sm" onClick={() => setEditZ(z)}>Modifier</button></li>))}</ul></div>))}
 
       {editZ && <LineForm shop={shop} z={editZ} depots={depots} onClose={() => setEditZ(null)} onSaved={() => { setEditZ(null); load(); toast('Ligne enregistrée'); }} />}
@@ -191,7 +191,7 @@ function BaseForm({ shop, onClose, onSaved }: any) {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{tiers.length < 8 && <button type="button" className="btn sm" onClick={() => { const n = tiers.length - 1, prev = tiers[n - 1] || ['0', '0', '0']; setTiers([...tiers.slice(0, n), [String((Number(prev[0]) || 0) + 5), prev[1], prev[2]], tiers[n]]); }}>+ Palier</button>}{tiers.length > 2 && <button type="button" className="btn sm" onClick={() => setTiers([...tiers.slice(0, -2), tiers[tiers.length - 1]])}>− Palier</button>}</div>
         {tiers.some((t) => Number(t[2]) > Number(t[1])) && <p className="info-line t-warn">Attention : sur une distance, le livreur vous coûte plus que ce que paie le client.</p>}
         <label className="check"><input type="checkbox" checked={freeBus} onChange={(e) => setFreeBus(e.target.checked)} /><span>« Livraison offerte » des packs aussi pour les envois par car</span></label>
-        <div className="field"><label htmlFor="rp">Paiement des clients en région</label><select id="rp" value={pay} onChange={(e) => setPay(e.target.value)}><option value="gare">À la réception, à la gare</option><option value="avance">Avant l’envoi (Orange Money, Moov, Wave)</option></select></div>
+        <div className="field"><label htmlFor="rp">Paiement des clients en région</label><select id="rp" value={pay} onChange={(e) => setPay(e.target.value)}><option value="gare">Après l’envoi, avec la preuve (Orange Money, Wave)</option><option value="avance">Avant l’envoi (Orange Money, Moov, Wave)</option></select></div>
         {err && <p className="err">{err}</p>}
         <div style={{ marginTop: 14 }}><button className="btn primary wide">Enregistrer</button></div>
       </form>
@@ -223,7 +223,7 @@ function LineForm({ shop, z, depots, onClose, onSaved }: any) {
         <label className="check"><input type="checkbox" checked={f.fee_official} onChange={set('fee_official')} /><span>Tarif officiel vérifié (publié par la compagnie)</span></label>
         {f.fee_official ? <div className="two"><div className="field"><label htmlFor="lf">Prix officiel d’un colis (FCFA)</label><input id="lf" inputMode="numeric" value={f.fee} onChange={set('fee')} /></div>
           <div className="field"><label htmlFor="ls">Lien de la page officielle</label><input id="ls" type="url" value={f.fee_source} onChange={set('fee_source')} placeholder="https://…" /></div></div>
-          : <p className="muted" style={{ marginTop: 6 }}>Sans tarif officiel, le client paie les frais au retrait.</p>}
+          : <p className="muted" style={{ marginTop: 6 }}>Sans tarif officiel, le client paie l’envoi et le déplacement du livreur, avec la preuve.</p>}
         <div className="field"><label htmlFor="lg">Gare de départ à Bamako</label><select id="lg" value={f.depot_id} onChange={set('depot_id')}><option value="">Automatique (même compagnie)</option>{depots.map((d: any) => <option key={d.id} value={d.id}>{d.company} · {d.label}</option>)}</select></div>
         <label className="check"><input type="checkbox" checked={f.active} onChange={set('active')} /><span>Proposée aux clients</span></label>
         {err && <p className="err">{err}</p>}

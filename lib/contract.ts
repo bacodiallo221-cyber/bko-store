@@ -20,43 +20,33 @@ function mission(p: ContractInput) {
   return 'livrer les colis que la boutique lui confie et encaisser exactement le montant indiqué dans l’application.';
 }
 
+// Version courte : une règle par ligne, des mots simples. Les détails propres à la boutique vont dans ses clauses.
 export function contractText(p: ContractInput): string {
-  const c = country(p.country);
-  const pays = c.name;
-  const role = roleLabel(p);
-  const pay = p.kind === 'closeur'
-    ? 'une commission par commande, selon le tarif affiché dans l’application'
-    : p.kind === 'agence'
-      ? 'les tarifs convenus avec la boutique et affichés dans son relevé'
-      : p.also_closer
-        ? 'le prix de chaque course réussie, plus une commission pour chaque commande qu’il confirme lui-même' + (p.closer_rate ? ' (' + p.closer_rate + ' F à ce jour)' : '') + ', selon les tarifs affichés dans l’application'
-        : 'le prix de chaque course réussie, selon le tarif affiché dans l’application';
-  const lines = [
-    'ENGAGEMENT DE COLLABORATION',
-    '',
-    'Entre la boutique « ' + p.shop + ' »' + (p.address ? ' (' + p.address + ')' : '') + ', représentée par son propriétaire, ci-après « la boutique »,',
-    'et ' + p.name + ', téléphone ' + p.phone + ', en qualité de ' + role + ', ci-après « le membre ».',
-    '',
-    '1. Mission. Le membre s’engage à ' + mission(p),
-    '',
-    '2. Argent encaissé. Tout l’argent encaissé auprès des clients appartient à la boutique. Le membre le remet en totalité, uniquement sur les numéros affichés dans l’application ou en main propre au propriétaire, dans les délais demandés par la boutique. Il ne garde, ne prête et n’utilise jamais cet argent.',
-    '',
-    '3. Marchandise. Les produits confiés restent la propriété de la boutique. Le membre en est responsable jusqu’à leur livraison au client ou leur retour à la boutique. Tout produit manquant ou abîmé par sa faute lui est demandé.',
-    '',
-    '4. Prix et ventes. Le membre ne change aucun prix, ne fait aucune remise sans l’accord de la boutique (les montants que l’application lui propose valent accord ; toute remise doit y être enregistrée et le client paie exactement le total affiché), et ne vend jamais les produits de la boutique ni des produits semblables pour son propre compte auprès de ses clients.',
-    '',
-    '5. Clients. Les noms, numéros et adresses des clients sont confidentiels. Le membre ne les garde pas, ne les partage pas et ne les contacte que pour le travail de la boutique.',
-    '',
-    '6. Rémunération. Le membre reçoit ' + pay + '. Les montants et les paiements sont visibles dans l’application.',
-    '',
-    '7. Suivi. Le membre accepte que l’application enregistre ses actions (appels, statuts des commandes, encaissements' + (p.kind === 'closeur' ? '' : ', position pendant le travail si la boutique la demande') + ') afin que la boutique puisse contrôler le travail.',
-    '',
-    '8. Vol, détournement et litiges. En cas de vol, de détournement d’argent ou de marchandise, d’abus de confiance ou de fraude, la boutique peut mettre fin immédiatement à la collaboration, réclamer le remboursement de tout ce qui manque et porter plainte auprès des autorités. Le membre reconnaît que les lois de ' + (pays === 'Mali' ? 'la République du Mali' : pays) + ', où il exerce, s’appliquent, y compris les sanctions prévues contre le vol et l’abus de confiance. Tout litige est d’abord réglé à l’amiable ; à défaut, il est porté devant les juridictions compétentes de ce pays.',
-    '',
-    '9. Fin de la collaboration. Chacun peut y mettre fin à tout moment. Le membre rend alors immédiatement l’argent, la marchandise et tout ce qui appartient à la boutique.',
+  const c = country(p.country); const loi = c.name === 'Mali' ? 'au Mali' : 'dans le pays où il travaille (' + c.name + ')';
+  const livre = p.kind !== 'closeur'; const appelle = p.kind === 'closeur' || !!p.also_closer;
+  const prime = (p.closer_rate ? p.closer_rate + ' F' : 'le montant affiché dans l’application') + ' par commande confirmée, selon la règle affichée dans l’application';
+  const pay = p.kind === 'closeur' ? prime
+    : p.kind === 'agence' ? 'les tarifs convenus avec la boutique, visibles dans son relevé'
+      : 'le prix de la course affiché dans l’application pour chaque colis livré. Si le client refuse après l’appel : la moitié de la course' + (p.also_closer ? '. En plus : ' + prime : '');
+  const art: [string, string][] = [
+    ['Travail', 'Le membre s’engage à ' + mission(p)],
+    ['Paie', 'Il reçoit ' + pay + '. Pas de salaire fixe.'],
+    ['Argent des clients', livre
+      ? 'Tout l’argent encaissé appartient à la boutique. Il le remet en entier, dans le délai demandé, en main propre au propriétaire ou sur les numéros affichés dans l’application. Il ne le garde pas, ne le prête pas et ne l’utilise pas.'
+      : 'Il n’encaisse rien. Le client paie le livreur ou les numéros affichés dans l’application, jamais un autre numéro.'],
+    ...(livre ? [['Colis', 'Les colis appartiennent à la boutique. Il en est responsable jusqu’à la livraison ou au retour. Il rembourse ce qui est perdu ou abîmé par sa faute.'] as [string, string]] : []),
+    ['Prix', 'Il ne change aucun prix. Une réduction est permise seulement si l’application la propose ou si la boutique est d’accord. Le client paie exactement le total affiché.'],
+    ['Clients', 'Les noms, numéros et adresses restent secrets. Il les utilise seulement pour le travail de la boutique et ne vend rien à ces clients pour son propre compte.'],
+    ['Suivi', 'L’application enregistre ses ' + (appelle ? (livre ? 'appels, ses ' : 'appels et ses ') : '') + 'actions sur les commandes' + (livre ? ', l’argent encaissé et sa position pendant le travail' : '') + '. Il est d’accord.'],
+    ['Vol ou fraude', 'La boutique peut arrêter le travail tout de suite, demander le remboursement et porter plainte. La loi en vigueur ' + loi + ' s’applique.'],
+    ['Désaccord et fin', 'En cas de désaccord, on cherche d’abord une solution ensemble, puis on va devant le tribunal compétent. Chacun peut arrêter la collaboration ; le membre rend alors tout de suite l’argent, les colis et le matériel.'],
   ];
+  const lines = ['CONTRAT DE COLLABORATION', '',
+    'La boutique : ' + p.shop + (p.address ? ', ' + p.address : ''),
+    'Le membre : ' + p.name + ', ' + p.phone + ', ' + roleLabel(p).toLowerCase()];
+  art.forEach(([t, x], i) => lines.push('', (i + 1) + '. ' + t + '. ' + x));
   const extra = (p.extra || '').trim();
-  if (extra) lines.push('', '10. Clauses ajoutées par la boutique.', extra);
-  lines.push('', 'Acceptation. En tapant son nom complet et en touchant « J’accepte et je m’engage », le membre déclare avoir lu, compris et accepté cet engagement. La date, l’heure, son numéro et sa position sont enregistrés comme preuve.' + (p.version ? ' (Version ' + p.version + ')' : ''));
-  return lines.join('\n');
+  if (extra) lines.push('', (art.length + 1) + '. Règles de la boutique', extra);
+  lines.push('', 'Signature. En écrivant son nom et en touchant « J’accepte et je m’engage », le membre confirme qu’il a lu, compris et accepté ce contrat. La date, l’heure, son numéro et sa position sont gardés comme preuve.' + (p.version ? ' (Version ' + p.version + ')' : ''));
+  return lines.join('\n').replace(/ ([:;!?»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
 }

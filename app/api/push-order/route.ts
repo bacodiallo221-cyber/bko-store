@@ -20,6 +20,12 @@ async function rpc(name: string, body: any, auth = 'Bearer ' + KEY) {
 }
 const money = (n: number, cur: string) => Math.round(n).toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0') + '\u00a0' + (cur === 'XOF' || cur === 'XAF' ? 'F' : cur);
 
+// Nom court et lisible sur l'écran verrouillé : « Lampe Flamme Rétro solaire et rechargeable × 1 » devient « Lampe Flamme Rétro solaire × 1 ».
+const brief = (l: string) => {
+  const m = /^(.*?)( × \d+)?$/.exec(l) || [l, l, '']; let n = (m[1] || '').trim();
+  if (n.length > 32) { const cut = n.slice(0, 33); n = cut.slice(0, Math.max(cut.lastIndexOf(' '), 12)).trim().replace(/(\s+(et|de|du|des|à|au|aux|la|le|les|avec|pour|en|sur|[-–,&+]))+$/i, ''); }
+  return n + (m[2] || '');
+};
 const isTg = (t: any) => String(t.endpoint).startsWith(PRE);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Sur un téléphone relié à Telegram, on voit une seule alerte : celle de Zelvo, muette. Telegram joue le son au même moment, puis son message s'efface.
@@ -41,10 +47,10 @@ async function ring(slug: string, number: number, pub: string, round: number) {
   if (!targets?.length) return { sent: 0, total: 0, clean: async (_: number) => {} };
   const key = await signer(pub);
   const x = await sendAll(targets, (t) => {
-    const boss = t.who === 'vendeur'; const what = t.label ? t.label + ' · n° ' + number : 'Commande n° ' + number;
-    const m = round ? { title: 'Commande en attente', body: what + '. Le client attend votre appel.' }
-      : boss && t.amount ? { title: 'Nouvelle commande · ' + money(t.amount, t.currency), body: what }
-      : { title: 'Nouvelle commande à appeler', body: what };
+    const boss = t.who === 'vendeur'; const what = t.label ? brief(t.label) + '\n' : '';
+    const m = round ? { title: 'Commande n° ' + number + ' en attente', body: what + 'Le client attend votre appel.' }
+      : boss && t.amount ? { title: 'Nouvelle commande · ' + money(t.amount, t.currency), body: t.label ? brief(t.label) : 'Commande n° ' + number }
+      : { title: 'Commande n° ' + number + ' à appeler', body: what + 'Appelez le client maintenant.' };
     return { ...m, tag: 'zelvo-' + number, url: boss ? '/admin#orders' : '/equipe', order: number };
   }, pub, key);
   return { ...x, total: targets.length };
@@ -61,7 +67,7 @@ export async function POST(req: Request) {
       const auth = req.headers.get('authorization') || ''; if (!auth.startsWith('Bearer ')) return Response.json({ sent: 0, reason: 'AUTH' }, { status: 401 });
       const mine: any[] = await rpc('my_push_targets', {}, auth); if (!mine.length) return Response.json({ sent: 0, reason: 'none' });
       const key = await signer(pub); await new Promise((r) => setTimeout(r, 6000));
-      const x = await sendAll(mine, () => ({ title: 'Nouvelle commande · 25 000 F', body: 'Test réussi : vos alertes marchent.', tag: 'zelvo-test', url: '/', test: true }), pub, key);
+      const x = await sendAll(mine, () => ({ title: 'Alertes activées', body: 'Chaque nouvelle commande s’affichera ici.', tag: 'zelvo-test', url: '/', test: true }), pub, key);
       after(() => x.clean(8000)); return Response.json({ sent: x.sent, total: mine.length });
     }
     const first = await ring(slug, number, pub, 0);

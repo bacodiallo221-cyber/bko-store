@@ -36,7 +36,7 @@ export default function OrderAlarm({ onOpen, onNew }: { onOpen?: () => void; onN
   if (!o) return null;
   return <div className="oa" role="alertdialog" aria-label="Nouvelle commande">
     <i className="oa-logo" aria-hidden="true"><img src="/icon-192.png" alt="" /></i>
-    <div className="oa-tx"><b>{count > 1 ? count + ' nouvelles commandes' : o.test ? 'Alerte de test' : 'Nouvelle commande'}</b><span>{o.body || (o.n ? 'N° ' + o.n : '')}</span></div>
+    <div className="oa-tx"><b>{count > 1 ? count + ' nouvelles commandes' : o.test ? 'Alertes activées' : o.n ? 'Commande n° ' + o.n : 'Nouvelle commande'}</b><span>{o.body || 'Appelez le client pour confirmer.'}</span></div>
     <button type="button" className="oa-go" autoFocus onClick={() => { stop(); if (!o.test) onOpen?.(); }}>{o.test ? 'OK' : 'Voir'}</button>
     {!o.test && <button type="button" className="oa-no" aria-label="Plus tard" onClick={stop}>✕</button>}
   </div>;

@@ -1,10 +1,11 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
-import { Login } from '@/components/admin/Admin';
+import { Login, TeamGate } from '@/components/admin/Admin';
 
-// Porte d'entrée unique : vendeur, livreur ou closeur.
+// Porte d'entrée unique : vendeur, livreur ou closeur. Une personne déjà connectée retrouve son espace.
 export default function Connexion() {
-  useEffect(() => { sb().auth.getSession().then(({ data }: any) => { if (data.session && !data.session.user?.is_anonymous) location.replace('/admin'); }); }, []);
-  return <Login after="/admin" />;
+  const [team, setTeam] = useState(false);
+  useEffect(() => { sb().auth.getSession().then(({ data }: any) => { if (!data.session) return; if (data.session.user?.is_anonymous) setTeam(true); else location.replace('/admin'); }); }, []);
+  return team ? <TeamGate after="/admin" /> : <Login after="/admin" />;
 }

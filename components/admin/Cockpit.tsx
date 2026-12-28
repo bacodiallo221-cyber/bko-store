@@ -51,7 +51,7 @@ function Delta({ cur, old, invert = false, unit = '%' }: { cur: number; old?: nu
 // Grande courbe : cette période (aire lumineuse) et la précédente (pointillés), réticule au survol.
 function Curve({ days, prev }: { days: any[]; prev: any[] }) {
   const box = useRef<HTMLDivElement>(null); const [i, setI] = useState<number | null>(null);
-  const W = 1000, H = 240, pl = 8, pr = 8, pt = 16, pb = 26;
+  const W = 1000, H = 240, pl = 8, pr = 8, pt = 16, pb = 44;
   const c = days.map((d) => d.revenue), p = days.map((_, k) => prev[k]?.revenue ?? 0); const n = c.length;
   const mx = Math.max(1, ...c, ...p); const top = mx * 1.12;
   const x = (k: number) => pl + (W - pl - pr) * (n <= 1 ? 0.5 : k / (n - 1)); const y = (v: number) => pt + (H - pt - pb) * (1 - v / top);
@@ -67,7 +67,7 @@ function Curve({ days, prev }: { days: any[]; prev: any[] }) {
         <polygon points={`${x(0)},${H - pb} ${pts(c)} ${x(n - 1)},${H - pb}`} fill="url(#cpg)" className="cp-area" />
         <polyline points={pts(p)} fill="none" stroke="var(--muted)" strokeOpacity=".7" strokeWidth="2" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
         <polyline points={pts(c)} fill="none" stroke="var(--cp-acc)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" className="cp-line" />
-        {days.map((d, k) => k % every === 0 && <text key={k} x={x(k)} y={H - 6} textAnchor="middle" className="cp-ax">{dayLabel(d.day)}</text>)}
+        {days.map((d, k) => k % every === 0 && <text key={k} x={x(k)} y={H - 8} textAnchor="middle" className="cp-ax">{dayLabel(d.day)}</text>)}
         {i !== null && <><line x1={x(i)} x2={x(i)} y1={pt} y2={H - pb} stroke="var(--fg)" strokeOpacity=".3" /><circle cx={x(i)} cy={y(c[i])} r="6" fill="var(--cp-acc)" stroke="var(--surface)" strokeWidth="2" /></>}
         <rect x="0" y="0" width={W} height={H} fill="transparent" tabIndex={0} aria-label="Détail par jour"
           onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setI(null)} onBlur={() => setI(null)} onFocus={() => setI(n - 1)}
@@ -129,7 +129,7 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
         <div className="cp-hero-top">
           <div><div className="cp-lab">Argent encaissé {label[2]}</div>
             <div className="cp-big"><b><Count v={d.revenue} /></b><small>FCFA</small><Delta cur={d.revenue} old={pv?.revenue} /></div>
-            <div className="cp-meta"><span><b>{d.delivered}</b> colis livrés</span><span><b className={k.net < 0 ? 'neg' : ''}>{num(k.net)} F</b> de bénéfice</span><span><b>{num(d.ads)} F</b> de pub</span>{d.pipeline > 0 && <span><b>{num(d.pipeline)} F</b> en route</span>}</div></div>
+            <div className="cp-meta"><span><b>{d.delivered}</b> colis livré{d.delivered > 1 ? 's' : ''}</span><span><b className={k.net < 0 ? 'neg' : ''}>{num(k.net)} F</b> de bénéfice</span><span><b>{num(d.ads)} F</b> de pub</span>{d.pipeline > 0 && <span><b>{num(d.pipeline)} F</b> en route</span>}</div></div>
           <div className="cp-goal">
             {editGoal ? <form onSubmit={saveGoal}><label htmlFor="cpg-in">Bénéfice visé ce mois (F)</label><input id="cpg-in" name="g" inputMode="numeric" defaultValue={goal || ''} placeholder="1 000 000" autoFocus /><button className="cp-btn">OK</button></form>
               : goal > 0 ? <button type="button" className="cp-ring" onClick={() => setEditGoal(true)} aria-label="Modifier l’objectif du mois">

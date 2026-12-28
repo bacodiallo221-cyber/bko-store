@@ -16,11 +16,11 @@ export default async function Aide() {
   const bamako = zones.filter((z: any) => z.city === 'Bamako'), others = zones.filter((z: any) => z.city !== 'Bamako');
   const days = s.refund_days || 2;
   const faq: [string, string][] = [
-    ['Comment commander ?', 'Choisissez votre produit, remplissez quatre champs (nom, téléphone, quartier, repère) et validez. Aucun paiement en ligne, aucun compte à créer.'],
-    ['Quand est-ce que je paie ?', 'Seulement à la livraison, en espèces, après avoir vérifié votre colis. Vous ne payez rien à l’avance.'],
+    ['Comment commander ?', 'Choisissez votre produit, donnez votre nom, votre téléphone et votre quartier (ou votre ville) et validez. Aucun paiement en ligne, aucun compte à créer.'],
+    ['Quand est-ce que je paie ?', 'À Bamako : à la livraison, après avoir vérifié votre colis. Dans une autre ville : nous envoyons d’abord le colis et la preuve d’envoi, puis vous payez par Orange Money ou Wave.'],
     ['Est-ce que vous m’appelez ?', 'Oui : nous vous appelons pour confirmer la commande et le lieu de livraison, au créneau que vous avez choisi. Gardez votre téléphone allumé.'],
     ['Combien de temps pour être livré ?', store.market ? 'À ' + store.market.city + ' : le livreur vous apporte le colis après notre appel. Dans les autres villes, le colis est envoyé par une compagnie de transport : la compagnie et le montant du transfert vous sont donnés lors de l’appel.'
-      : promesse(s).phrase + ' Dans les régions, le colis voyage par car et vous le récupérez à la gare de la compagnie dans votre ville, avec le numéro de ticket que nous vous envoyons.'],
+      : promesse(s).phrase + ' Dans les régions, le colis voyage par car et vous le récupérez à la gare de la compagnie dans votre ville, avec le numéro de ticket que nous vous envoyons. Vous payez par Orange Money ou Wave dès que vous recevez la preuve d’envoi.'],
     ['Comment suivre ma commande ?', 'Avec votre numéro de commande et votre téléphone, sur la page « Suivre ma commande ».'],
     ['Je peux modifier ou annuler ?', 'Oui, tant que le colis n’est pas parti : écrivez-nous sur WhatsApp avec votre numéro de commande.'],
   ];
@@ -32,7 +32,7 @@ export default async function Aide() {
       <ol className="how">
         <li><b>1</b><strong>Vous commandez</strong><span>En 1 minute, sans payer.</span></li>
         <li><b>2</b><strong>On vous appelle</strong><span>Pour confirmer l’adresse.</span></li>
-        <li><b>3</b><strong>Vous payez à la livraison</strong><span>Après avoir vérifié le colis.</span></li>
+        <li><b>3</b><strong>Vous payez</strong><span>Après avoir vérifié le colis.</span></li>
       </ol>
       <section className="b-faq" style={{ maxWidth: 760 }}><h2 className="b-title">Questions fréquentes</h2>
         {faq.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</section>
@@ -58,7 +58,7 @@ export default async function Aide() {
         </div>
       </section>
       <div className="panel" style={{ marginTop: 24, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
-        <span><strong>Vous ne trouvez pas votre réponse ?</strong><span className="muted">Nous répondons vite, tous les jours.</span></span>
+        <span><strong>Vous ne trouvez pas votre réponse ?</strong><span className="muted">Écrivez-nous, nous vous répondons vite.</span></span>
         <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{wa && <a className="btn wa" href={wa} target="_blank" rel="noopener">WhatsApp</a>}<Link className="btn" href={B + '/contact'}>Tous nos contacts</Link></span>
       </div>
       <Footer shop={s} />

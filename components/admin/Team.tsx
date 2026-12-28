@@ -707,7 +707,7 @@ function ContractPanel({ shop, toast, cver, onSaved }: any) {
     setSaved(extra.trim()); onSaved(data); toast(data !== cver ? 'Contrat enregistré : chaque membre devra l’accepter de nouveau à sa prochaine ouverture' : 'Aucun changement');
   }
   return <details className="panel tm-rights" style={{ marginTop: 16 }}><summary>{I.fileText} Contrat d’engagement de l’équipe (version {cver})</summary>
-    <p className="muted" style={{ margin: '6px 0 10px' }}>Chacun signe ce contrat à sa première connexion. Modifié ? Il est signé de nouveau. Faites-le relire par un juriste. {I.signature} Contrat accepté le … » sur sa ligne, avec le texte exact signé. Si vous modifiez vos clauses, tout le monde doit l’accepter de nouveau. Ce modèle ne remplace pas l’avis d’un juriste : faites-le relire si vous voulez l’utiliser devant un tribunal.</p>
+    <p className="muted" style={{ margin: '6px 0 10px' }}>Chaque membre le signe à sa première connexion. Si vous changez vos clauses, il le signe de nouveau. Le texte signé reste visible sur sa ligne. Ce modèle ne remplace pas l’avis d’un juriste.</p>
     <div className="field"><label htmlFor="ct-x">Vos clauses en plus (facultatif)</label>
       <textarea id="ct-x" rows={4} maxLength={4000} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="Ex. L’argent encaissé est remis chaque soir avant 21 h. Le livreur garde son téléphone chargé et allumé pendant le travail." /></div>
     <button className="btn primary" disabled={busy || extra.trim() === saved.trim()} onClick={save}>{busy ? '…' : 'Enregistrer (nouvelle signature demandée)'}</button>

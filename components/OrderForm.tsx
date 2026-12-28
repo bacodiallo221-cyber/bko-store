@@ -34,12 +34,12 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const [opt, setOpt] = useState(product.options?.[0] || 'Standard');
   const [name, setName] = useState(''); const [phone, setPhone] = useState('');
   const [mode, setMode] = useState<'bko' | 'bus'>(distZone || legacyBko.length ? 'bko' : 'bus');
-  const [rep, setRep] = useState(''); const [places, setPlaces] = useState<{ n: string; k: string[] }[]>([]); const [psug, setPsug] = useState<string[]>([]); const [known, setKnown] = useState(false);
+  const [places, setPlaces] = useState<{ n: string; k: string[] }[]>([]); const [psug, setPsug] = useState<string[]>([]); const [known, setKnown] = useState(false);
   const [quart, setQuart] = useState(''); const [hit, setHit] = useState<Pt | null>(null); const [sug, setSug] = useState<any[]>([]);
   const [legacyId, setLegacyId] = useState(legacyBko[0]?.id || '');
   const [gps, setGps] = useState<[number, number] | null>(null); const [gpsMsg, setGpsMsg] = useState(''); const [gpsSt, setGpsSt] = useState<'idle' | 'wait' | 'ok' | 'no'>('idle'); const [gpsAcc, setGpsAcc] = useState<number | null>(null);
   const [city, setCity] = useState(''); const [town, setTown] = useState<{ name: string; hub: string; region: string } | null>(null); const [csug, setCsug] = useState<any[]>([]);
-  const [co, setCo] = useState(0);
+  const [co, setCo] = useState(0); const [other, setOther] = useState(false); const [otherTxt, setOtherTxt] = useState(''); const [pickCo, setPickCo] = useState('');
   const [slot, setSlot] = useState('indifferent'); const [ready, setReady] = useState(false);
   const [errs, setErrs] = useState<Record<string, string>>({}); const [fails, setFails] = useState(0);
   const [busy, setBusy] = useState(false); const [serverErr, setServerErr] = useState(''); const [down, setDown] = useState(false);
@@ -66,7 +66,10 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const itemsPrice = offer ? offer.bundle_price : product.price * qty;
   const hubCompanies = town ? busZones.filter((z) => norm(z.city) === norm(HUBS[town.hub] || '')) : [];
   const otherCity = busZones.find((z) => norm(z.city) === 'autreville' || norm(z.city) === 'autre');
-  const busZone = hubCompanies[co] || hubCompanies[0] || null;
+  const busZone = other ? null : hubCompanies[co] || hubCompanies[0] || null;
+  // Ville sans compagnie enregistrée : on propose les compagnies de la boutique, ou un autre moyen d'envoi.
+  const carriers = Array.from(new Set(busZones.map((z) => String(z.carrier || '').trim()).filter((x) => x && x !== 'Autre compagnie')));
+  const via = mode !== 'bus' || busZone ? '' : other ? (otherTxt.trim() || 'autre compagnie, à confirmer par appel') : pickCo || 'compagnie à confirmer par appel';
   const dest: Pt | null = gps ? { name: hit?.name || 'Votre position', lat: gps[0], lng: gps[1] } : hit;
   const dist = mode === 'bko' && distZone && dest ? km(base, dest) : null;
   // Car : la plupart des compagnies ne publient pas leurs tarifs colis. Sans tarif officiel vérifié, aucun montant n'est affiché.
@@ -75,7 +78,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   const free = (!!product.free_delivery || (product.offers || []).some((o: any) => o.free_shipping && (o.quantity === qty || (!offer && o.quantity < qty)))) && (mode === 'bko' || !!shop.free_shipping_bus);
   const fee = free ? 0 : zoneFee || 0;
   const busAfter = mode === 'bus' && !free && zoneFee == null;
-  const plusCar = busAfter ? ' + frais du car' : '';
+  const plusCar = busAfter ? ' + frais d’envoi' : '';
   const total = itemsPrice + fee;
   const shopPhone = mlPhone(shop.whatsapp || '').digits;
   const loyalty = Number(shop.loyalty_percent) || 0;
@@ -96,11 +99,11 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     setPsug(q.length < 2 ? [] : places.filter((p) => p.k.some((x) => x.startsWith(q))).concat(places.filter((p) => !p.k.some((x) => x.startsWith(q)) && p.k.some((x) => x.includes(q)))).slice(0, 6).map((p) => p.n).filter((n, _, a) => !(a.length === 1 && norm(n) === q))); }
   function pickQuart(n: string) { const x = Q.find((q) => q[0] === n)!; setQuart(n); setHit({ name: x[0], lat: x[1], lng: x[2] }); setSug([]); setErrs((e) => ({ ...e, lm: '' })); }
   function onCity(v: string) {
-    setCity(v); setCo(0); const r = find(T as any[], v); const exact = r.find((x) => x[0] === 100);
+    setCity(v); setCo(0); setOther(false); setPickCo(''); const r = find(T as any[], v); const exact = r.find((x) => x[0] === 100);
     setTown(exact ? { name: exact[1][0], hub: exact[1][1], region: exact[1][2] } : null);
     setCsug(exact && r.length === 1 ? [] : r.slice(0, 6));
   }
-  function pickCity(n: string) { const x = T.find((t) => t[0] === n)!; setCity(n); setTown({ name: x[0], hub: x[1], region: x[2] }); setCsug([]); setCo(0); setErrs((e) => ({ ...e, city: '' })); }
+  function pickCity(n: string) { const x = T.find((t) => t[0] === n)!; setCity(n); setTown({ name: x[0], hub: x[1], region: x[2] }); setCsug([]); setCo(0); setOther(false); setPickCo(''); setErrs((e) => ({ ...e, city: '' })); }
   // Ville détectée automatiquement (connexion du client) : si c'est une autre ville du Mali, on prépare l'envoi.
   useEffect(() => {
     const gc = String(shop.geo_city || '').trim(); if (!gc || done) return;
@@ -157,7 +160,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     if (!ready) { setErrs((e) => ({ ...e, ready: 'Cochez cette case pour confirmer.' })); return; }
     const ph = mlPhone(phone);
     const zoneId = mode === 'bus' ? (busZone || otherCity || busZones[0])?.id : (distZone?.id || legacyId);
-    const where = mode === 'bus' ? (town?.name || city.trim()) : ([quart.trim(), flat && !distZone ? rep.trim() : ''].filter(Boolean).join(', ') || 'Position partagée');
+    const where = mode === 'bus' ? (town?.name || city.trim()) + (via ? ' · ' + via : '') : (quart.trim() || 'Position partagée');
     setBusy(true);
     const { data, error } = await sb().rpc('place_order', {
       p_slug: SLUG, p_product: product.id, p_quantity: qty, p_option: opt, p_name: name.trim(), p_phone: ph.digits,
@@ -212,12 +215,12 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           </div>)}
         <div className="ck-recap ty-recap">
           {done.items.map((t: string) => <div className="ln" key={t}><span>{t}</span></div>)}
-          <div className="tot"><span>{done.bus_fee_after ? 'Produits · + frais du car après l’envoi' : 'À payer à la livraison'}</span><b>{fmt(done.total)}</b></div>
+          <div className="tot"><span>{done.bus_fee_after ? 'Produits, + frais d’envoi' : mode === 'bus' ? 'À payer après la preuve d’envoi' : 'À payer à la livraison'}</span><b>{fmt(done.total)}</b></div>
         </div>
         <ol className="ty-steps" aria-label="La suite">
           <li><i>1</i><span><b>{late ? 'On vous appelle ' + pro.quand + ' matin pour confirmer' : 'On vous appelle aujourd’hui pour confirmer'}</b><em>{shopPhone ? <>Depuis le <b className="mono">{showPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
-          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part ' + pro.quand + ', après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + (done.bus_fee_after ? 'Nous vous envoyons la preuve d’envoi : les frais du car se paient au retrait.' : 'Nous vous envoyons le ticket et le reçu du car.') : late ? Quand + ' avant ' + cut + ' h, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
-          <li><i>3</i><span><b>Vous payez à la réception</b><em>Après avoir vu le colis.</em></span></li>
+          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part ' + pro.quand + ', après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + 'Nous vous envoyons la preuve d’envoi avec le montant exact.' : late ? Quand + ' avant ' + cut + ' h, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
+          <li><i>3</i><span><b>{mode === 'bus' ? 'Vous payez par Orange Money ou Wave' : 'Vous payez à la réception'}</b><em>{mode === 'bus' ? 'Dès que vous avez reçu la preuve d’envoi, sur nos numéros officiels.' : 'Après avoir vu le colis.'}</em></span></li>
         </ol>
         <p className="ty-hours">{I.clock} Avant {cut} h : appel et livraison le jour même. Après {cut} h : appel et livraison le lendemain, avant {cut} h. Pas de livraison le dimanche.</p>
         {shopPhone && shop.save_contact_on !== false && (!shop.country || shop.country === 'ML') && <SaveContact shop={shop} phone={shopPhone} />}
@@ -228,11 +231,11 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   }
 
   function waOrder(where: string) {
-    return waLink(shop.whatsapp || shop.phone2 || shop.phone3, 'Bonjour ' + (shop.name || '') + ', je veux commander :\n' + qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : '') + '\nTotal : ' + num(total) + ' F' + (busAfter ? ' + frais du car' : '') + '\nNom : ' + name.trim() + '\nTéléphone : ' + (mlPhone(phone).digits || phone) + '\nLivraison : ' + where);
+    return waLink(shop.whatsapp || shop.phone2 || shop.phone3, 'Bonjour ' + (shop.name || '') + ', je veux commander :\n' + qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : '') + '\nTotal : ' + num(total) + ' F' + (busAfter ? ' + frais d’envoi' : '') + '\nNom : ' + name.trim() + '\nTéléphone : ' + (mlPhone(phone).digits || phone) + '\nLivraison : ' + where);
   }
   const help = fails >= 2 ? waLink(shop.whatsapp, 'Bonjour, je veux commander ' + product.name + ' mais mon numéro n’est pas accepté sur le site. Pouvez-vous m’aider ?') : null;
   const saveOf = (k: any) => (product.compare_price ? product.compare_price * k.quantity - k.bundle_price : product.price * k.quantity - k.bundle_price);
-  const whereTxt = mode === 'bus' ? (town ? town.name + ' · ' + (busZone ? busZone.label : 'compagnie à confirmer') + ' (car)' : (city || '—') + ' · compagnie à confirmer') : (dest ? dest.name : [quart.trim(), flat && !distZone ? rep.trim() : ''].filter(Boolean).join(', ') || '—');
+  const whereTxt = mode === 'bus' ? (town?.name || city || '—') + ' · ' + (busZone ? busZone.carrier || busZone.label : via) : (dest ? dest.name : quart.trim() || '—');
 
   return (
     <div className="ck" ref={top}>
@@ -275,7 +278,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
       {step === 1 && (
         <section className="ck-step">
           <h3>Où livrer votre colis ?</h3>
-          <p className="ck-sub">{mode === 'bus' ? (I.bus + ' Envoi par car : tapez votre ville et choisissez la compagnie.') : (I.truck + ' ') + (shop.cutoff_hour != null ? 'À domicile. ' + promesse(shop).phrase.replace(/\.$/, '') : 'À domicile en ' + (shop.delivery_promise || 'moins de 24 h')) + (flat ? '. Même prix partout dans la ville.' : '. Le prix s’affiche selon votre quartier.')}</p>
+          <p className="ck-sub">{mode === 'bus' ? (I.bus + ' Tapez votre ville et choisissez comment envoyer le colis.') : (I.truck + ' ') + (shop.cutoff_hour != null ? 'À domicile. ' + promesse(shop).phrase.replace(/\.$/, '') : 'À domicile en ' + (shop.delivery_promise || 'moins de 24 h')) + (flat ? '. Même prix partout dans la ville.' : '. Le prix s’affiche selon votre quartier.')}</p>
           <div className="ck-fld"><label className="ck-lbl" htmlFor="ck-name">{I.user} Nom et prénom</label>
             <div className={'ck-box' + (errs.name ? ' bad' : name.trim().length >= 3 ? ' ok' : '')}><span className="ic">{I.user}</span><input id="ck-name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Awa Traoré" /></div>
             {errs.name && <p className="err">{errs.name}</p>}</div>
@@ -304,7 +307,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                   <span className="ck-loc-t"><b>{gpsSt === 'wait' ? 'Recherche de votre position…' : 'Partager ma position'}</b><small>{gpsSt === 'wait' ? 'Acceptez la demande de votre téléphone' : 'Prix de livraison exact et livreur directement chez vous · facultatif'}</small></span>
                   {gpsSt !== 'wait' && <span className="ck-loc-go" aria-hidden="true">›</span>}
                 </button>}
-                {gpsSt === 'no' && <p className="ck-loc-help">{gpsMsg} Facultatif : votre quartier et votre repère suffisent.</p>}
+                {gpsSt === 'no' && <p className="ck-loc-help">{gpsMsg} Facultatif : votre quartier suffit.</p>}
               </div>
               {dest ? (
                 <div className="ck-route"><div className="rt-top"><div><div className="rt-l">Trajet du livreur</div><div className="rt-d">≈ {dist!.toFixed(1).replace('.', ',')} km{gps ? ' · position exacte' : ''}</div></div>
@@ -320,8 +323,6 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                 <div style={{ position: 'relative' }}><div className={'ck-box' + (errs.lm ? ' bad' : known || quart.trim().length >= 4 ? ' ok' : '')}><span className="ic">{I.mapPin}</span><input id="ck-q1" autoComplete="off" value={quart} onFocus={() => { loadPlaces(); if (quart && !known) flatQuart(quart); }} onChange={(e) => flatQuart(e.target.value)} onBlur={() => setTimeout(() => setPsug([]), 350)} placeholder="Tapez : Badalabougou, Sébénikoro…" /></div>
                 {psug.length > 0 && <div className="ck-sug">{psug.map((n) => <button type="button" key={n} {...tap(() => { setQuart(n); setKnown(true); setPsug([]); setErrs((e) => ({ ...e, lm: '' })); })}>{n}</button>)}</div>}</div>
                 {errs.lm && <p className="err">{errs.lm}</p>}
-                <label className="ck-lbl" htmlFor="ck-r1" style={{ marginTop: 14 }}>Un repère près de chez vous</label>
-                <div className="ck-box"><span className="ic">{I.navigation}</span><input id="ck-r1" autoComplete="off" value={rep} maxLength={90} onChange={(e) => setRep(e.target.value)} placeholder="Ex. près de la pharmacie, portail bleu" /></div>
                 <div className="ck-flat"><span><b>Livraison à domicile</b><small>Partout à {shop.city_label || 'Bamako'} · le livreur vous appelle avant de venir</small></span><b>{free || !zoneFee ? ('Offerte ' + I.gift) : fmt(zoneFee)}</b></div></div>
             ) : (
             <div className="ck-fld"><label className="ck-lbl" htmlFor="ck-z">{I.house} Commune / quartier</label>
@@ -335,16 +336,18 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
                 <div className={'ck-box' + (errs.city ? ' bad' : town ? ' ok' : '')}><span className="ic">{I.building}</span><input id="ck-c" autoComplete="off" value={city} onChange={(e) => onCity(e.target.value)} onFocus={() => city && !town && onCity(city)} onBlur={() => setTimeout(() => { if (!town && csug[0] && (csug.length === 1 || csug[0][0] > csug[1][0])) pickCity(csug[0][1][0]); setCsug([]); }, 350)} placeholder="Tapez votre ville : Kéniéba, Douentza…" /></div>
                 {csug.length > 0 && <div className="ck-sug">{csug.map(([sc, x]: any) => <button type="button" key={x[0]} {...tap(() => pickCity(x[0]))}>{x[0]}{sc < 60 && <em> vouliez-vous dire ?</em>}<small>Région de {x[2]}</small></button>)}</div>}
                 {errs.city && <p className="err">{errs.city}</p>}</div>
-              <div className="ck-fld"><span className="ck-lbl">{I.bus} Compagnie de transport</span>
-                {town && hubCompanies.length ? <div className="ck-cos">{hubCompanies.map((z, i) => (
-                  <button type="button" key={z.id} className={'ck-co' + (i === co ? ' on' : '')} onClick={() => setCo(i)}>
+              <div className="ck-fld"><span className="ck-lbl">{I.bus} Compagnie ou moyen d’envoi</span>
+                {city.trim().length >= 3 && (town || !csug.length) ? <><div className="ck-cos">{hubCompanies.map((z, i) => (
+                  <button type="button" key={z.id} className={'ck-co' + (!other && i === co ? ' on' : '')} onClick={() => { setCo(i); setOther(false); }}>
                     <span className="lg" style={{ background: COLORS[i % COLORS.length] }}>{initials(z.carrier || z.label)}</span>
                     <span><b>{z.carrier || z.label}</b><small>{I.package} Colis pour {town.name}{norm(town.name) !== norm(z.city) ? ' (via ' + z.city + ')' : ''}</small></span>
-                    <span className="p">{z.fee_official && z.fee != null ? num(z.fee) + ' F' : <em className="ck-after">Frais après l’envoi</em>}<small>{I.timer} {z.delay_days <= 1 ? '24 h' : z.delay_days + ' jours'}</small></span></button>))}</div>
-                  : city.trim().length >= 3 && (town || !csug.length) ? <div className="ck-unk"><b>{town ? 'Pas encore de compagnie enregistrée pour ' + town.name : 'Ville hors de notre liste'}</b> Nous vous appelons pour choisir la compagnie et vous donner le prix.</div>
-                  : <p className="ck-hint">Tapez votre ville pour voir les compagnies qui la desservent.</p>}
-                {busAfter ? <div className="ck-busnote" role="note"><b>{I.package} Frais d’envoi du colis</b><span>Les frais du car s’ajoutent au prix, à payer au retrait. Nous vous envoyons la preuve du montant.</span></div>
-                  : <p className="ck-hint">Retrait à la gare de votre ville. Nous vous envoyons la preuve d’envoi.</p>}</div>
+                    <span className="p">{z.fee_official && z.fee != null ? num(z.fee) + ' F' : <em className="ck-after">Montant avec la preuve</em>}<small>{I.timer} {z.delay_days <= 1 ? '24 h' : z.delay_days + ' jours'}</small></span></button>))}
+                  {!hubCompanies.length && carriers.map((c, i) => <button type="button" key={c} className={'ck-co' + (!other && pickCo === c ? ' on' : '')} onClick={() => { setPickCo(c); setOther(false); }}><span className="lg" style={{ background: COLORS[i % COLORS.length] }}>{initials(c)}</span><span><b>{c}</b><small>{I.package} À confirmer par appel pour {town?.name || city.trim()}</small></span></button>)}
+                  <button type="button" className={'ck-co' + (other ? ' on' : '')} onClick={() => { setOther(true); setPickCo(''); }}><span className="lg" style={{ background: '#3A3A3A' }}>+</span><span><b>Autre compagnie ou moyen d’envoi</b><small>Dites-nous lequel, nous l’organisons</small></span></button></div>
+                  {other && <div className="ck-box ck-oth"><span className="ic">{I.bus}</span><input id="ck-oth" autoComplete="off" value={otherTxt} maxLength={60} onChange={(e) => setOtherTxt(e.target.value)} placeholder="Ex. Sotrama, un proche qui voyage…" /></div>}</>
+                  : <p className="ck-hint">Tapez votre ville pour voir les compagnies.</p>}
+                {busAfter ? <div className="ck-busnote" role="note"><b>{I.package} Frais d’envoi du colis</b><span>Au prix du produit s’ajoutent l’envoi par la compagnie et le déplacement du livreur jusqu’à elle. Nous envoyons le colis, vous recevez la preuve avec le montant exact, puis vous payez par Orange Money ou Wave.</span></div>
+                  : <p className="ck-hint">Nous envoyons le colis, vous recevez la preuve d’envoi, puis vous payez par Orange Money ou Wave.</p>}</div>
             </>)}
 
           <div className="ck-fld"><span className="ck-lbl">{I.clock} Quand pouvons-nous vous appeler ?</span>
@@ -354,21 +357,21 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
       {step === 2 && (
         <section className="ck-step">
           <h3>Vérifiez et confirmez</h3>
-          <p className="ck-sub">Dernière étape. Vous ne payez qu’à la réception.</p>
+          <p className="ck-sub">{mode === 'bus' ? 'Dernière étape. Vous payez après avoir reçu la preuve d’envoi.' : 'Dernière étape. Vous ne payez qu’à la réception.'}</p>
           <div className="ck-recap">
             <div className="ln"><span>{qty} × {product.name}{product.options?.length > 1 ? ' (' + opt + ')' : ''}</span><b>{fmt(itemsPrice)}</b></div>
-            <div className="ln"><span>Livraison · {whereTxt}</span><b>{free ? ('Offerte ' + I.gift) : zoneFee != null ? fmt(zoneFee) : busAfter ? 'Frais du car après l’envoi' : 'Confirmée par appel'}</b></div>
+            <div className="ln"><span>Livraison · {whereTxt}</span><b>{free ? ('Offerte ' + I.gift) : zoneFee != null ? fmt(zoneFee) : busAfter ? 'Montant donné avec la preuve' : 'Confirmée par appel'}</b></div>
             <div className="who"><span>{I.user} {name || '—'} · {I.phone} +223 {fmtPhone(mlPhone(phone).digits || '') || '—'}</span>
-              <span>{mode === 'bus' ? (I.bus + ' Retrait à la gare') : (I.mapPin + ' ') + whereTxt + (gps ? ' · position partagée' : '')} · {I.clock} {SLOTS.find((s) => s[0] === slot)?.[1]}</span>
+              <span>{mode === 'bus' ? (I.bus + ' Envoi par compagnie') : (I.mapPin + ' ') + whereTxt + (gps ? ' · position partagée' : '')} · {I.clock} {SLOTS.find((s) => s[0] === slot)?.[1]}</span>
               <button type="button" className="link" onClick={() => go(1)}>{I.pencil} Modifier mes informations</button></div>
             {loyalty > 0 && <div className="ln loy"><span>{I.gift} Déjà client ? −{loyalty} % appliqués automatiquement si votre numéro a déjà commandé</span></div>}
             {product.bump && <label className={'ck-bump' + (bump ? ' on' : '')}><input type="checkbox" checked={bump} onChange={(e) => setBump(e.target.checked)} />
               {product.bump.image && <img src={product.bump.image} alt="" />}<span><b>Ajouter {product.bump.name}</b><small>{product.bump.regular > product.bump.price && <s>{num(product.bump.regular)} F</s>} {num(product.bump.price)} F seulement avec cette commande · même colis</small></span></label>}
             {exitOff > 0 && <div className="ln loy"><span>{I.gift} Offre de bienvenue</span><b>−{fmt(exitOff)}</b></div>}
-            <div className="tot"><span>{busAfter ? 'Total produits, + frais du car à payer après l’envoi' : 'Total à payer à la livraison'}</span><b>{fmt(total + (bump && product.bump ? product.bump.price : 0) - exitOff)}</b></div>
+            <div className="tot"><span>{busAfter ? 'Produits, + frais d’envoi' : mode === 'bus' ? 'Total à payer après la preuve d’envoi' : 'Total à payer à la livraison'}</span><b>{fmt(total + (bump && product.bump ? product.bump.price : 0) - exitOff)}</b></div>
           </div>
           <div className="ck-warn" role="note"><b>{I.triangleAlert} Commande sérieuse uniquement</b>Répondez à notre appel et préparez le montant. Les faux numéros et refus sans raison sont bloqués.</div>
-          <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => { setReady(e.target.checked); setErrs((x) => ({ ...x, ready: '' })); }} /><span>{I.circleCheck} J’ai compris. Je suis disponible et je paierai <b>{fmt(total)}{plusCar}</b> {busAfter ? 'au retrait du colis' : 'à la livraison'}.</span></label>
+          <label className={'ck-ready' + (ready ? ' on' : '') + (errs.ready ? ' bad' : '')}><input type="checkbox" checked={ready} onChange={(e) => { setReady(e.target.checked); setErrs((x) => ({ ...x, ready: '' })); }} /><span>{I.circleCheck} J’ai compris. Je suis disponible et je paierai <b>{fmt(total)}{plusCar}</b> {mode === 'bus' ? 'dès que je reçois la preuve d’envoi' : 'à la livraison'}.</span></label>
           {errs.ready && <p className="err">{errs.ready}</p>}
           {serverErr && <p className="err" role="alert">{serverErr}</p>}
           {down && <div className="ck-sos" role="alert"><b>Le site a un petit souci. Votre commande n’est pas perdue.</b><span>Envoyez-la sur WhatsApp : tout est déjà écrit.</span><a className="btn primary wide" href={waOrder(whereTxt) || '#'} target="_blank" rel="noopener">Envoyer ma commande sur WhatsApp</a><small>Ou réessayez dans un instant.</small></div>}
@@ -376,7 +379,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
         </section>)}
 
       <div className="ck-dock">
-        <div className="row"><span>{qty} pièce{qty > 1 ? 's' : ''}{free ? ', livraison offerte' : zoneFee != null && step > 0 ? ', livraison ' + num(zoneFee) + ' F' : busAfter && step > 0 ? ', plus frais du car' : ', plus livraison'}</span><b><RollNum value={total} /></b></div>
+        <div className="row"><span>{qty} pièce{qty > 1 ? 's' : ''}{free ? ', livraison offerte' : zoneFee != null && step > 0 ? ', livraison ' + num(zoneFee) + ' F' : busAfter && step > 0 ? ', plus frais d’envoi' : ', plus livraison'}</span><b><RollNum value={total} /></b></div>
         <div className="btns">
           {step > 0 && <button type="button" className="back" aria-label="Retour" onClick={() => go(step - 1)}>←</button>}
           {step < 2 ? <button type="button" className="go" onClick={() => go(step + 1)}>{step === 0 ? 'Continuer →' : 'Vérifier ma commande →'}</button>

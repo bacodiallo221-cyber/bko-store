@@ -8,7 +8,7 @@ export function promise(z: any) {
   return 'Livré sous ' + (z.delay_days === 2 ? '24 à 48 h' : '48 à 72 h');
 }
 
-export const zoneName = (z: any) => (z ? (z.city === 'Bamako' ? 'Bamako, ' + z.label : z.label) : '');
+export const zoneName = (z: any) => (z ? (z.city === 'Bamako' ? (z.label === 'Prix unique' ? 'Bamako' : 'Bamako, ' + z.label) : z.label) : '');
 
 // Codes d'erreur renvoyés par la base -> message pour le client
 const ERR: Record<string, string> = {
