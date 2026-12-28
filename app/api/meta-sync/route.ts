@@ -1,6 +1,7 @@
 // Synchronise les dépenses Meta Ads (par publicité et par jour) et les rattache aux produits
 // d'après le lien de chaque publicité (…/produit/<id>). Le jeton reste côté serveur pendant l'appel
 // et n'est lu qu'avec la session du vendeur (règles RLS de Supabase).
+import { adProductId } from '@/lib/seo';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
@@ -8,7 +9,6 @@ export const dynamic = 'force-dynamic';
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
 const GRAPH = 'https://graph.facebook.com/v23.0';
-const UUID = /\/produit\/(?:[a-z0-9-]*?-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
 // Pagination Meta, avec réduction automatique de la taille des pages si Meta demande « moins de données ».
 async function graphAll(url: string, limit = 25, max = 60) {
@@ -41,7 +41,9 @@ export async function POST(req: Request) {
   const tok = encodeURIComponent(integ.meta_token), act = 'act_' + integ.meta_account;
 
   try {
-    const { data: prods } = await db.from('products').select('id,name').eq('shop_id', shopId);
+    const { data: prods } = await db.from('products').select('id,name,active,created_at').eq('shop_id', shopId);
+    const { data: sh } = await db.from('shops').select('slug').eq('id', shopId).maybeSingle();
+    const hosts = ['zelvoafrique.com', 'zelvo-afrique.netlify.app', 'zelvo-afrique.vercel.app', new URL(req.url).host, req.headers.get('x-forwarded-host') || ''].map((h) => h.toLowerCase().replace(/^www\./, '')).filter(Boolean);
     const mine = new Set((prods || []).map((p: any) => p.id));
     const acc = await (await fetch(`${GRAPH}/${act}?fields=currency,name&access_token=${tok}`, { cache: 'no-store' })).json();
     if (acc.error) throw new Error(acc.error.message);
@@ -49,7 +51,7 @@ export async function POST(req: Request) {
 
     const ads = await graphAll(`${GRAPH}/${act}/ads?fields=id,effective_status,creative{link_url,object_url,object_story_spec{link_data{link},video_data{call_to_action{value{link}}},template_data{link}},asset_feed_spec{link_urls{website_url}}}&access_token=${tok}`, 25);
     const adProduct = new Map<string, string | null>();
-    for (const a of ads) { const m = JSON.stringify(a.creative || {}).replace(/\\\//g, '/').match(UUID); adProduct.set(a.id, m && mine.has(m[1].toLowerCase()) ? m[1].toLowerCase() : null); }
+    for (const a of ads) { adProduct.set(a.id, adProductId(JSON.stringify(a.creative || {}), prods || [], sh?.slug || '', hosts)); }
     // Produits en pub en ce moment (statut ACTIVE chez Meta) : visible par les closeurs.
     const st = new Map<string, { a: number; n: number }>(); for (const id of mine) st.set(id as string, { a: 0, n: 0 });
     for (const a of ads) { const pid = adProduct.get(a.id); if (!pid) continue; const x = st.get(pid)!; x.n++; if (a.effective_status === 'ACTIVE') x.a++; }

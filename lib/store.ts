@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import { headers } from 'next/headers';
 import { readStore, SHOP_SLUG, SLUG_RE, shopBase } from './supabase';
+import { withLinks } from './seo';
 import { country, HOME, mergeGuide } from './countries';
 
 // Serveur uniquement : quelle boutique (/b/<slug>) et quel pays (?pays=SN, cookie, ou pays du visiteur) afficher.
@@ -69,8 +70,9 @@ async function fetchStore(slug: string) {
 }
 
 export const getStore = cache(async () => {
-  const st = await fetchStore(await currentSlug());
-  if (!st) return st;
+  const raw = await fetchStore(await currentSlug());
+  if (!raw) return raw;
+  const st = { ...raw, products: withLinks(raw.products || []) };
   const v = viewFor(st, await wantedMarket()); const g = await geo();
   const served = !!g.country && v.choices.some((m: any) => m.country === g.country);
   // La ville détectée sert à préremplir la livraison, seulement si le visiteur est dans le pays affiché.

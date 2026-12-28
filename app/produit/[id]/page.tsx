@@ -2,7 +2,7 @@ import { promesse } from '@/lib/livraison';
 import Pixels from '@/components/Pixels';
 import { base } from '@/lib/store';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { getStore } from '@/lib/store';
 import { fmt, num } from '@/lib/format';
 import { Header, Footer, NotReady } from '@/components/Shell';
@@ -15,14 +15,14 @@ import { ProductCard } from '@/components/Showcase';
 import ProductLanding from '@/components/ProductLanding';
 import { getPreview } from '@/lib/supabase';
 import { siteUrl } from '@/lib/store';
-import { cut, productId, productPath, seoDesc, seoTitle } from '@/lib/seo';
+import { cut, findByLink, productId, productPath, seoDesc, seoTitle } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(props: { params: Promise<{ id: string }>; searchParams: Promise<{ apercu?: string }> }) {
-  const params = { id: productId((await props.params).id) }, searchParams = await props.searchParams;
+  const seg = (await props.params).id, params = { id: productId(seg) }, searchParams = await props.searchParams;
   if (searchParams?.apercu) return { title: 'Aperçu', robots: { index: false, follow: false } };
-  const store = await getStore(); const p = store?.products.find((x: any) => x.id === params.id);
+  const store = await getStore(); const p: any = store && findByLink(store.products as any[], seg);
   if (!p) return {};
   // Google : titre et description calculés depuis la fiche. WhatsApp et Facebook : le nom, le prix et « paiement à la livraison ».
   const city = store.shop.city_label || 'Bamako'; const url = (await base()) + productPath(p);
@@ -31,12 +31,17 @@ export async function generateMetadata(props: { params: Promise<{ id: string }>;
 }
 
 export default async function ProductPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ apercu?: string }> }) {
-  const params = { id: productId((await props.params).id) }, searchParams = await props.searchParams;
+  const seg = (await props.params).id, params = { id: productId(seg) }, searchParams = await props.searchParams;
   const B = await base();
   const store = await getStore();
   if (!store) return <NotReady />;
   const { shop } = store;
-  let p = store.products.find((x: any) => x.id === params.id);
+  let p: any = findByLink(store.products as any[], seg);
+  // Ancien lien ou nom changé : le client arrive sur l'adresse courte, avec le suivi de la pub intact.
+  if (p && !searchParams?.apercu && p.link && seg !== p.link) {
+    const q = new URLSearchParams(); for (const [k, v] of Object.entries(searchParams || {})) for (const x of Array.isArray(v) ? v : [v]) if (x != null) q.append(k, String(x));
+    redirect(B + '/' + p.link + (q.size ? '?' + q : ''));
+  }
   // Aperçu du vendeur : la page d'un brouillon, avec le lien secret (formulaire désactivé).
   let preview = false;
   if (searchParams?.apercu) {

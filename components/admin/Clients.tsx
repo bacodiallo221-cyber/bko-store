@@ -2,7 +2,7 @@
 import { I } from '@/lib/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sb, shopBase } from '@/lib/supabase';
-import { productPath } from '@/lib/seo';
+import { productPath, withLinks } from '@/lib/seo';
 import { fmt, num, errText } from '@/lib/format';
 import { fmtPhone, waLink, showPhone } from '@/lib/phone';
 
@@ -35,7 +35,7 @@ export default function Clients({ shop, toast, onSaved }: { shop: any; toast: (m
   useEffect(() => { load(); }, [load]);
   useEffect(() => { try { setSent(JSON.parse(localStorage.getItem('zelvo-relance-' + pid) || '{}')); } catch { setSent({}); } }, [pid]);
 
-  const prod = products.find((x) => x.id === pid);
+  const prod = withLinks(products).find((x) => x.id === pid);
   const loyalty = Number(shop.loyalty_percent) || 0;
   const list = useMemo(() => (clients || []).filter((c) => (seg === 'tous' || c.delivered > 0) && !stops.includes(c.phone)
     && (!q || (c.name + c.phone).toLowerCase().includes(q.toLowerCase()))), [clients, seg, stops, q]);

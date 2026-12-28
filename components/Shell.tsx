@@ -1,3 +1,4 @@
+import ShopLogo from './ShopLogo';
 import GeoBanner from './GeoBanner';
 import { country } from '@/lib/countries';
 import { base } from '@/lib/store';
@@ -19,7 +20,7 @@ export async function Header({ shop, categories = [], active = '' }: { shop: any
   const B = await base();
   const wa = waLink(shop?.whatsapp, 'Bonjour, j’ai une question.');
   const st: any = await getStore(); const am = shopAmbiance(shop); const cats = new Map((st?.categories || []).map((c: any) => [c.id, c.name]));
-  const items = (st?.products || []).map((p: any) => ({ id: p.id, name: p.name, price: p.price, cur: p.cur, img: p.images?.[0], cat: cats.get(p.category_id) as string, out: p.stock <= 0 }));
+  const items = (st?.products || []).map((p: any) => ({ id: p.id, name: p.name, link: p.link, price: p.price, cur: p.cur, img: p.images?.[0], cat: cats.get(p.category_id) as string, out: p.stock <= 0 }));
   const band = [am?.banner, shop?.announcement].filter(Boolean);
   return (
     <>
@@ -30,7 +31,7 @@ export async function Header({ shop, categories = [], active = '' }: { shop: any
         <ShopTheme theme={shop?.theme} color={shop?.accent} />
         <div className="bar2-top">
           <Link href={B || '/'} className="brand" aria-label={(shop?.name || 'Boutique') + ' — accueil'}>
-            {shop?.logo_url ? <img className="shoplogo" src={shop.logo_url} alt={shop?.name || ''} /> : <><span className="mark" aria-hidden="true" />{shop?.name || 'Boutique'}</>}
+            {shop?.logo_url ? <ShopLogo src={shop.logo_url} name={shop?.name || ''} /> : <><span className="mark" aria-hidden="true" />{shop?.name || 'Boutique'}</>}
           </Link>
           <div className="right">
             {shop?.choices?.length > 1 && <details className="mk-pick"><summary aria-label="Choisir votre pays">{country(shop.country).flag}<span>{country(shop.country).code}</span></summary>
@@ -60,7 +61,7 @@ export async function Footer({ shop }: { shop: any }) {
   return (
     <footer className="foot2">
       <div className="fcol">
-        {shop?.logo_url ? <img className="shoplogo" src={shop.logo_url} alt={shop?.name || ''} /> : <strong>{shop?.name}</strong>}
+        {shop?.logo_url ? <span className="brand"><ShopLogo src={shop.logo_url} name={shop?.name || ''} /></span> : <strong>{shop?.name}</strong>}
         <p>Commandez en ligne, payez à la livraison. Satisfait ou remboursé sous {shop?.refund_days || 2} jours.</p>
       </div>
       <div className="fcol"><b>Boutique</b><Link href={B + '/produits'}>Tous les produits</Link><Link href={B + '/catalogue'}>Catalogue</Link><Link href={B + '/suivi'}>Suivre ma commande</Link><Link href={B + '/aide#livraison'}>Tarifs de livraison</Link></div>

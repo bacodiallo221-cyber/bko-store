@@ -9,7 +9,7 @@ import { GuideBox } from './Markets';
 import { sb, shopBase } from '@/lib/supabase';
 import { fmt, errText } from '@/lib/format';
 import { Sheet, copy, uploadFile } from './ui';
-import { productPath } from '@/lib/seo';
+import { productPath, shortLinks } from '@/lib/seo';
 import SeoPanel from './SeoPanel';
 import { loadCoach, PriceChip, PriceLine, PackLine, PriceSheet, BuyCalc, useAutoPrice, type Coach } from './PriceCoach';
 import { costsOf, netOf } from '@/lib/pricing';
@@ -54,7 +54,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
               <button className="btn sm" aria-label="Retirer une unité" onClick={() => stock(p, -1)} disabled={p.stock <= 0}>−</button>
               <strong className="mono" style={{ minWidth: 34, textAlign: 'center' }}>{p.stock}</strong>
               <button className="btn sm" aria-label="Ajouter une unité" onClick={() => stock(p, 1)}>+</button></span>
-            <button className="btn sm" onClick={() => setAdLink(p)}>Lien pub</button>
+            <button className="btn sm" onClick={() => setAdLink({ ...p, link: shortLinks((list || []).filter((x: any) => x.active)).get(p.id) })}>Lien pub</button>
             <button className="btn sm" onClick={() => setReviews(p)}>Avis</button>
             <button className="btn sm" onClick={() => setEdit({ ...p, id: undefined, preview_token: null, name: p.name + ' (copie)', active: false, stock: 0, promo_ends_at: null })}>Dupliquer</button>
             <button className="btn sm primary" onClick={() => setEdit(p)}>Modifier</button>

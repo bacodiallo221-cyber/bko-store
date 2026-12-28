@@ -144,14 +144,15 @@ export function Viewers({ productId }: { productId: string }) {
 }
 
 // Prix qui « défile » jusqu'à sa valeur à l'affichage.
-export function AnimatedPrice({ value, cur }: { value: number; cur?: string }) {
+export function AnimatedPrice({ value, cur, from }: { value: number; cur?: string; from?: number | null }) {
+  const a = from && from > value ? from : value;
   const [v, setV] = useState(value);
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const t0 = performance.now(); let r = 0;
-    const f = (t: number) => { const k = Math.min(1, (t - t0) / 900); setV(Math.round(value * (1 - Math.pow(1 - k, 3)))); if (k < 1) r = requestAnimationFrame(f); };
-    setV(0); r = requestAnimationFrame(f); return () => cancelAnimationFrame(r);
-  }, [value]);
+    const f = (t: number) => { const k = Math.min(1, (t - t0) / 900); setV(k < 1 ? Math.round((a + (value - a) * (1 - Math.pow(1 - k, 3))) / 100) * 100 : value); if (k < 1) r = requestAnimationFrame(f); };
+    r = requestAnimationFrame(f); return () => cancelAnimationFrame(r);
+  }, [value, a]);
   return <>{fmt(v, cur)}</>;
 }
 

@@ -1,5 +1,6 @@
 // Synchronise les dépenses TikTok Ads (par publicité et par jour) et les rattache aux produits
 // d'après le lien de chaque publicité (…/produit/<id>). Le jeton reste côté serveur, lu avec la session du vendeur.
+import { adProductId } from '@/lib/seo';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
@@ -8,7 +9,6 @@ export const maxDuration = 60;
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
 const TT = 'https://business-api.tiktok.com/open_api/v1.3';
-const UUID = /\/produit\/(?:[a-z0-9-]*?-)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
 
 async function tt(path: string, token: string, params: Record<string, any>) {
   const q = Object.entries(params).map(([k, v]) => k + '=' + encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v))).join('&');
@@ -37,14 +37,16 @@ export async function POST(req: Request) {
   if (!integ?.tiktok_advertiser || !integ?.tiktok_token) return NextResponse.json({ error: 'NOT_CONNECTED' }, { status: 400 });
   const tok = integ.tiktok_token, adv = integ.tiktok_advertiser;
   try {
-    const { data: prods } = await db.from('products').select('id').eq('shop_id', shopId);
+    const { data: prods } = await db.from('products').select('id,name,active,created_at').eq('shop_id', shopId);
+    const { data: sh } = await db.from('shops').select('slug').eq('id', shopId).maybeSingle();
+    const hosts = ['zelvoafrique.com', 'zelvo-afrique.netlify.app', 'zelvo-afrique.vercel.app', new URL(req.url).host, req.headers.get('x-forwarded-host') || ''].map((h) => h.toLowerCase().replace(/^www\./, '')).filter(Boolean);
     const mine = new Set((prods || []).map((p: any) => p.id));
     const info = await tt('/advertiser/info/', tok, { advertiser_ids: [adv], fields: ['currency', 'name'] });
     const cur = info.list?.[0]?.currency || 'USD';
     const fx = cur === 'XOF' ? 1 : cur === 'EUR' ? 655.957 : Number(integ.fx_rate) || 600;
     const ads = await all('/ad/get/', tok, { advertiser_id: adv, fields: ['ad_id', 'ad_name', 'landing_page_url', 'landing_page_urls', 'operation_status', 'secondary_status'] });
     const adProduct = new Map<string, string | null>();
-    for (const a of ads) { const m = JSON.stringify(a).replace(/\\\//g, '/').match(UUID); adProduct.set(String(a.ad_id), m && mine.has(m[1].toLowerCase()) ? m[1].toLowerCase() : null); }
+    for (const a of ads) { adProduct.set(String(a.ad_id), adProductId(JSON.stringify(a), prods || [], sh?.slug || '', hosts)); }
     // Produits en pub en ce moment (diffusion en cours chez TikTok) : visible par les closeurs.
     const st = new Map<string, { a: number; n: number }>(); for (const id of mine) st.set(id as string, { a: 0, n: 0 });
     for (const a of ads) { const pid = adProduct.get(String(a.ad_id)); if (!pid) continue; const x = st.get(pid)!; x.n++; if (a.secondary_status === 'AD_STATUS_DELIVERY_OK' || (!a.secondary_status && a.operation_status === 'ENABLE')) x.a++; }

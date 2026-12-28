@@ -100,7 +100,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
           <SocialProof productId={p.id} />
           <Viewers productId={p.id} />
           {reviews.length > 0 && <a href="#avis" className="lp-stars"><span aria-hidden="true">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5 - Math.round(avg))}</span> {avg.toFixed(1).replace('.', ',')} · {reviews.length} avis client{reviews.length > 1 ? 's' : ''}</a>}
-          <div className="lp-price"><b>{p.compare_price ? <AnimatedPrice value={p.price} cur={p.cur} /> : fmt(p.price, p.cur)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}{off >= 5 && <span className="lp-off">−{off} %</span>}</div>
+          <div className="lp-price"><b>{p.compare_price ? <AnimatedPrice value={p.price} cur={p.cur} from={p.compare_price} /> : fmt(p.price, p.cur)}</b>{p.compare_price && <s>{num(p.compare_price)}</s>}{off >= 5 && <span className="lp-off">−{off} %</span>}</div>
           {p.compare_price && <p className="lp-save">Vous économisez {fmt(p.compare_price - p.price, p.cur)}</p>}
           {p.promo_ends_at && <Countdown until={p.promo_ends_at} daily={!!p.promo_daily} after={'le prix repasse à ' + fmt(p.compare_price, p.cur) + (p.promo_daily ? ' jusqu’à demain ' + p.promo_daily.f + ' h' : '')} />}
           {showStock && <div className="stockline"><span className="dotlive" />{p.stock <= (p.low_stock_at || 10) ? <>Plus que <b>{p.stock} pièce{p.stock > 1 ? 's' : ''}</b> en stock</> : <>En stock : <b>{p.stock} pièces</b></>}</div>}

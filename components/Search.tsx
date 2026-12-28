@@ -8,7 +8,7 @@ import { fmt } from '@/lib/format';
 import { I } from '@/lib/icons';
 
 const N = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-export type SP = { id: string; name: string; price: number; cur?: string; img?: string; cat?: string; out?: boolean };
+export type SP = { id: string; name: string; link?: string; price: number; cur?: string; img?: string; cat?: string; out?: boolean };
 export default function Search({ items, base }: { items: SP[]; base: string }) {
   const [open, setOpen] = useState(false); const [q, setQ] = useState(''); const inp = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!open) return; inp.current?.focus(); const k = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false); document.addEventListener('keydown', k); document.body.style.overflow = 'hidden'; return () => { document.removeEventListener('keydown', k); document.body.style.overflow = ''; }; }, [open]);
