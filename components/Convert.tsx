@@ -57,19 +57,27 @@ function useJour(cutoff: number) {
 // « Livré dès aujourd'hui » ou « Livré dès demain », juste à toute heure. Avant le chargement : une phrase toujours vraie.
 export function LivreQuand({ cutoff }: { cutoff: number }) {
   const j = useJour(cutoff);
-  return <>{!j ? 'Livré le jour même' : j.today ? 'Livré dès aujourd’hui' : 'Livré dès demain'}</>;
+  return <>{!j ? 'Livré le jour même' : j.today ? 'Livré dès aujourd’hui' : 'Livré dès demain avant ' + cutoff + ' h'}</>;
 }
 // Bandeau court : la promesse et les chiffres qui basculent. La place est laissée aux offres.
 export function DayTimer({ cutoff, city }: { cutoff: number; city: string }) {
   const j = useJour(cutoff);
   if (!j) return <div className="dt" aria-hidden="true" />;
   const z = (n: number) => String(n).padStart(2, '0'); const { today, s } = j;
-  return <div className={'dt' + (today && s < 3600 ? ' hot' : '')} title={'Livraison à ' + city}>
-    <p className="dt-t">Livré dès<br />{today ? 'aujourd’hui' : 'demain'}</p>
-    <p className="dt-s"><span aria-hidden="true">{I.truck}</span>{today ? <span>Commandez avant <b>{cutoff} h</b>, livraison à {city}</span> : <span>Commandez maintenant, livraison à {city}</span>}</p>
-    <i className="dt-b" aria-hidden="true"><i style={{ transform: 'scaleX(' + Math.min(1, s / 86400).toFixed(4) + ')' }} /></i>
-    <div className="dt-n" role="timer" aria-live="off" aria-label={(today ? 'Temps restant pour être livré aujourd’hui : ' : 'Temps restant pour être livré demain : ') + Math.floor(s / 3600) + ' heures et ' + Math.floor((s % 3600) / 60) + ' minutes'}>
+  // Après l'heure limite, plus de compte à rebours : le client voit la date où il est livré.
+  if (!today) { const d = new Date(Date.now()); d.setUTCDate(d.getUTCDate() + 1); const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('fr-FR', { ...o, timeZone: 'UTC' });
+    return <div className="dt nuit">
+      <p className="dt-t">Livré dès demain<br />avant {cutoff} h</p>
+      <p className="dt-d"><small>{f({ weekday: 'long' })}</small><b>{f({ day: 'numeric' })}</b><small>{f({ month: 'long' })}</small></p>
+      <p className="dt-s"><span aria-hidden="true">{I.truck}</span><span>Commandez maintenant, livraison à {city}</span></p>
+    </div>; }
+  return <div className={'dt' + (s < 3600 ? ' hot' : '')}>
+    <p className="dt-t">Livré dès<br />aujourd’hui</p>
+    <div className="dt-n" role="timer" aria-live="off" aria-label={'Il vous reste ' + Math.floor(s / 3600) + ' heures et ' + Math.floor((s % 3600) / 60) + ' minutes pour être livré aujourd’hui'}>
+      <em aria-hidden="true">Il vous reste</em>
       {([[Math.floor(s / 3600), 'heures'], [Math.floor((s % 3600) / 60), 'min'], [s % 60, 'sec']] as [number, string][]).map(([n, l]) => <span key={l} aria-hidden="true"><i>{z(n).split('').map((d, k) => <b key={k + d}>{d}</b>)}</i><small>{l}</small></span>)}</div>
+    <p className="dt-s"><span aria-hidden="true">{I.truck}</span><span>Commandez avant <b>{cutoff} h</b>, livraison à {city}</span></p>
+    <i className="dt-b" aria-hidden="true"><i style={{ transform: 'scaleX(' + Math.min(1, s / 86400).toFixed(4) + ')' }} /></i>
   </div>;
 }
 

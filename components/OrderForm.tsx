@@ -216,10 +216,10 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
         </div>
         <ol className="ty-steps" aria-label="La suite">
           <li><i>1</i><span><b>{late ? 'On vous appelle demain matin pour confirmer' : 'On vous appelle aujourd’hui pour confirmer'}</b><em>{shopPhone ? <>Depuis le <b className="mono">{showPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
-          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part demain, après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + (done.bus_fee_after ? 'Nous vous envoyons la preuve d’envoi : les frais du car se paient au retrait.' : 'Nous vous envoyons le ticket et le reçu du car.') : late ? 'Demain, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
+          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part demain, après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + (done.bus_fee_after ? 'Nous vous envoyons la preuve d’envoi : les frais du car se paient au retrait.' : 'Nous vous envoyons le ticket et le reçu du car.') : late ? 'Demain avant ' + cut + ' h, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
           <li><i>3</i><span><b>Vous payez à la réception</b><em>Après avoir vu le colis.</em></span></li>
         </ol>
-        <p className="ty-hours">{I.clock} Avant {cut} h : appel et livraison le jour même. Après {cut} h : appel et livraison le lendemain.</p>
+        <p className="ty-hours">{I.clock} Avant {cut} h : appel et livraison le jour même. Après {cut} h : appel et livraison le lendemain, avant {cut} h.</p>
         {shopPhone && shop.save_contact_on !== false && (!shop.country || shop.country === 'ML') && <SaveContact shop={shop} phone={shopPhone} />}
         <PayNotice p={{ orange: shop.pay_orange, wave: shop.pay_wave, boss: shop.boss_phones }} compact />
         <Link className="btn primary wide" href={B + '/suivi?n=' + done.number}>Suivre ma commande</Link>
