@@ -35,9 +35,9 @@ function sections(blocks: any[]) {
     if (b.type === 'text') {
       const t = String(b.text || '').trim(); const k = (pending || '').toLowerCase();
       if (!pending && !out.intro) out.intro = t;
-      else if (/🎁|cadeau|offert/.test(k)) out.gift = t;
+      else if (/🎁|offert/.test(k) || (/cadeau/.test(k) && !/id[ée]al|parfait/.test(k))) out.gift = t;
       else if (/✅|garantie/.test(k)) out.guarantee = t;
-      else if (/comment|utilis|mode d/.test(k)) out.how = t;
+      else if (/^comment|mode d|utilisation/.test(k) && !out.how) out.how = t;
       else out.extra.push({ title: pending || '', text: t });
       pending = null; continue;
     }

@@ -11,6 +11,7 @@ import { fmt, errText } from '@/lib/format';
 import { Sheet, copy, uploadFile } from './ui';
 import { productPath, shortLinks } from '@/lib/seo';
 import SeoPanel from './SeoPanel';
+import ImportYouCan from './ImportYouCan';
 import { loadCoach, PriceChip, PriceLine, PackLine, PriceSheet, BuyCalc, useAutoPrice, type Coach } from './PriceCoach';
 import { costsOf, netOf } from '@/lib/pricing';
 import { candidateColors, paletteFrom } from '@/lib/palette';
@@ -18,7 +19,7 @@ import { candidateColors, paletteFrom } from '@/lib/palette';
 export default function Products({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [list, setList] = useState<any[] | null>(null); const [edit, setEdit] = useState<any>(null);
   const [reviews, setReviews] = useState<any>(null); const [adLink, setAdLink] = useState<any>(null);
-  const [cats, setCats] = useState<any[]>([]); const [catEdit, setCatEdit] = useState(false); const [filter, setFilter] = useState('');
+  const [cats, setCats] = useState<any[]>([]); const [catEdit, setCatEdit] = useState(false); const [imp, setImp] = useState(false); const [filter, setFilter] = useState('');
   const load = useCallback(async () => {
     const [{ data, error }, c] = await Promise.all([
       sb().from('products').select('*, product_offers(*)').eq('shop_id', shop.id).order('created_at', { ascending: false }),
@@ -39,7 +40,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
   return (
     <>
       <div className="toolbar"><span className="muted">{list ? list.length + ' produit(s)' : ''}</span>
-        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{co && <button className="btn" onClick={() => setCalc(true)}>{I.shoppingCart} Calculette d’achat</button>}<button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
+        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{co && <button className="btn" onClick={() => setCalc(true)}>{I.shoppingCart} Calculette d’achat</button>}<button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button><button className="btn" onClick={() => setImp(true)}>{I.download} Importer de YouCan</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
       {cats.length > 0 && <div className="cat-chips"><a href="#" className={!filter ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(''); }}>Tous</a>{cats.map((c) => <a key={c.id} href="#" className={filter === c.id ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(c.id); }}>{c.name}</a>)}</div>}
       {!list ? <p className="muted">Chargement…</p> : !list.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun produit. Ajoutez le premier.</p> :
         <ul className="rows">{list.filter((p) => !filter || p.category_id === filter).map((p) => (
@@ -59,6 +60,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
             <button className="btn sm" onClick={() => setEdit({ ...p, id: undefined, preview_token: null, name: p.name + ' (copie)', active: false, stock: 0, promo_ends_at: null })}>Dupliquer</button>
             <button className="btn sm primary" onClick={() => setEdit(p)}>Modifier</button>
           </li>))}</ul>}
+      {imp && <ImportYouCan shop={shop} all={list || []} toast={toast} onClose={() => { setImp(false); refresh(); }} />}
       {catEdit && <CategoriesSheet shop={shop} cats={cats} toast={toast} onClose={() => setCatEdit(false)} onChanged={load} />}
       {edit && <ProductForm shop={shop} p={edit} co={co} all={list || []} cats={cats} onCats={load} onClose={() => setEdit(null)} onSaved={async (id: string, check: boolean) => { setEdit(null); load(); toast('Produit enregistré'); const c = await loadCo(); if (check && c?.facts.products.some((x) => x.id === id)) setPriceId(id); }} />}
       {calc && co && <BuyCalc co={co} onClose={() => setCalc(false)} />}
