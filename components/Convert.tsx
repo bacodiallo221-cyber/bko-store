@@ -3,7 +3,7 @@
 import { prochaineLivraison } from '@/lib/livraison';
 import { I } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
-import { sb } from '@/lib/supabase';
+import { pub } from '@/lib/env';
 import { fmt } from '@/lib/format';
 
 const ago = (iso: string) => {
@@ -15,7 +15,7 @@ const ago = (iso: string) => {
 // Vraies commandes : « 12 commandes cette semaine » et « dernière commande il y a 2 h · Bamako ». Rien si trop peu.
 export function SocialProof({ productId }: { productId: string }) {
   const [s, setS] = useState<any>(null);
-  useEffect(() => { sb().rpc('product_social', { p_product: productId }).then(({ data }) => setS(data || null), () => {}); }, [productId]);
+  useEffect(() => { pub('product_social', { p_product: productId }).then(({ data }) => setS(data || null), () => {}); }, [productId]);
   if (!s) return null;
   const week = Number(s.week) || 0; const recent = s.last_at && Date.now() - new Date(s.last_at).getTime() < 48 * 3600e3;
   if (week < 3 && !recent) return null;
@@ -115,7 +115,7 @@ export function ExitNudge({ price, offer }: { price: string; offer?: number }) {
 // Petites notifications des VRAIES dernières commandes (prénom, ville, il y a combien). Rien si pas de commande récente.
 export function LiveToasts({ slug }: { slug: string }) {
   const [list, setList] = useState<any[]>([]); const [i, setI] = useState(-1);
-  useEffect(() => { sb().rpc('recent_orders', { p_slug: slug }).then(({ data }) => setList(Array.isArray(data) ? data.filter((x: any) => x.first_name) : []), () => {}); }, [slug]);
+  useEffect(() => { pub('recent_orders', { p_slug: slug }).then(({ data }) => setList(Array.isArray(data) ? data.filter((x: any) => x.first_name) : []), () => {}); }, [slug]);
   useEffect(() => {
     if (!list.length) return;
     let k = 0; const show = () => { setI(k % list.length); k++; setTimeout(() => setI(-1), 5500); };
@@ -134,11 +134,16 @@ export function LiveToasts({ slug }: { slug: string }) {
 export function Viewers({ productId }: { productId: string }) {
   const [n, setN] = useState(0);
   useEffect(() => {
-    const me = Math.random().toString(36).slice(2);
-    const ch = sb().channel('pv:' + productId, { config: { presence: { key: me } } });
-    ch.on('presence', { event: 'sync' }, () => setN(Object.keys(ch.presenceState()).length))
-      .subscribe((st: string) => { if (st === 'SUBSCRIBED') ch.track({ at: Date.now() }); });
-    return () => { sb().removeChannel(ch); };
+    // Compteur en direct : chargé après la page, pour ne jamais la ralentir.
+    let stop = () => {}; let off = false;
+    const w = setTimeout(async () => {
+      const { sb } = await import('@/lib/supabase'); if (off) return; const me = Math.random().toString(36).slice(2);
+      const ch = sb().channel('pv:' + productId, { config: { presence: { key: me } } });
+      ch.on('presence', { event: 'sync' }, () => setN(Object.keys(ch.presenceState()).length))
+        .subscribe((st: string) => { if (st === 'SUBSCRIBED') ch.track({ at: Date.now() }); });
+      stop = () => sb().removeChannel(ch);
+    }, 6000);
+    return () => { off = true; clearTimeout(w); stop(); };
   }, [productId]);
   if (n < 3) return null;
   return <span className="cv-live"><i className="cv-dot" aria-hidden="true" /><b>{n}</b> personnes regardent ce produit</span>;

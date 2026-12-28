@@ -53,7 +53,7 @@ export default function Ads({ shop, toast, onStudio }: { shop: any; toast: (m: s
     rows.forEach((r) => {
       const s = SRC[r.source].n;
       if (r.spend2 >= 5000 && r.orders2 === 0) out.push({ lvl: 0, e: I.scissors, bg: 'bad', t: r.name + ' sur ' + s + ' : à couper ou à changer', d: num(r.spend2) + ' F dépensés ces 2 derniers jours sans aucune commande.' });
-      if (r.orders >= 5 && r.delivered / r.orders < 0.4) out.push({ lvl: 1, e: I.phone, bg: 'warn', t: r.name + ' (' + s + ') : beaucoup de commandes perdues', d: 'Seulement ' + r.delivered + ' livrées sur ' + r.orders + '. Appelez plus vite et confirmez l’adresse : la pub n’est pas le problème.' });
+      const end = r.delivered + (r.lost ?? r.orders - r.delivered); if (end >= 5 && r.delivered / end < 0.4) out.push({ lvl: 1, e: I.phone, bg: 'warn', t: r.name + ' (' + s + ') : beaucoup de commandes perdues', d: 'Seulement ' + r.delivered + ' livrées sur ' + end + ' terminées. Appelez plus vite et confirmez l’adresse : la pub n’est pas le problème.' });
       if (r.clicks >= 300 && r.orders / r.clicks < 0.006) out.push({ lvl: 1, e: I.palette, bg: 'warn', t: r.name + ' (' + s + ') : beaucoup de clics, peu de commandes', d: num(r.clicks) + ' clics pour ' + r.orders + ' commande(s). Changez l’affiche ou l’accroche de la page produit.', a: 'Ouvrir le Studio', go: onStudio });
       const pr = r.revenue - r.goods - r.spend; if (r.spend > 0 && r.delivered >= 2 && pr < 0) out.push({ lvl: 0, e: I.triangleAlert, bg: 'bad', t: r.name + ' perd de l’argent sur ' + s, d: 'Marge après pub : ' + num(pr) + ' F. Montez le prix, faites un pack ou baissez le budget.' });
     });

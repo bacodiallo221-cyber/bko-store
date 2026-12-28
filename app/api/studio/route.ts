@@ -75,9 +75,11 @@ export async function POST(req: Request) {
       const ip = imgPart(b.image); if (!ip) return err('BAD_IMAGE');
       const style = STYLES[b.style] ? b.style : 'promo';
       const ratio = ['1:1', '4:5', '9:16', '3:4', '16:9'].includes(b.ratio) ? b.ratio : style === 'story' ? '9:16' : '4:5';
-      const j = await gemini('image', integ.gemini_key, [ip, { text: STYLES[style](p) }], { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: ratio } });
+      const j = await gemini('image', integ.gemini_key, [ip, { text: STYLES[style](p) }], { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: ratio, ...(b.size === '2K' ? { imageSize: '2K' } : {}) } });
       const part = (j.candidates?.[0]?.content?.parts || []).find((x: any) => x.inlineData || x.inline_data);
       const d = part?.inlineData || part?.inline_data; if (!d) return err('NO_IMAGE', 502, j.candidates?.[0]?.finishReason || '');
+      // Envoi direct de l'image, par morceaux : une photo 2K est trop lourde pour une réponse ordinaire.
+      if (b.raw) { const buf = Buffer.from(d.data, 'base64'); let at = 0; return new Response(new ReadableStream({ pull(c) { if (at >= buf.length) return c.close(); c.enqueue(new Uint8Array(buf.subarray(at, at + 65536))); at += 65536; } }), { headers: { 'content-type': d.mimeType || d.mime_type || 'image/png', 'cache-control': 'no-store' } }); }
       return NextResponse.json({ image: 'data:' + (d.mimeType || d.mime_type || 'image/png') + ';base64,' + d.data });
     }
     const ip = imgPart(b.image);

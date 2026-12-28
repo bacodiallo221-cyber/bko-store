@@ -1,9 +1,29 @@
 // Zelvo : notifications même quand l'app est fermée, avec l'icône Zelvo.
 // Le contenu arrive chiffré (produit et montant, jamais les données du client). Sans contenu : texte par défaut.
-// Sans réseau, une page claire remplace l'erreur du navigateur. Aucune donnée n'est gardée en cache.
-self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open('zelvo-1').then((c) => c.addAll(['/hors-ligne.html'])).catch(() => {})); });
-self.addEventListener('fetch', (e) => { if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).catch(async () => (await caches.match('/hors-ligne.html')) || Response.error())); });
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// Ouverture instantanée : l'habillage de l'app (page vide, programmes, polices) est gardé dans le téléphone. Aucune donnée de commande.
+const FIXE = 'zelvo-fixe-1', PAGE = 'zelvo-page-1';
+self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(PAGE).then((c) => c.addAll(['/hors-ligne.html'])).catch(() => {})); });
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k !== FIXE && k !== PAGE) await caches.delete(k);
+  const c = await caches.open(FIXE), l = await c.keys(); for (const r of l.slice(0, Math.max(0, l.length - 160))) await c.delete(r);
+  await self.clients.claim();
+})()));
+self.addEventListener('fetch', (e) => {
+  const q = e.request; if (q.method !== 'GET') return; const u = new URL(q.url); if (u.origin !== self.location.origin) return;
+  // Programmes et polices : leur nom change à chaque version, la copie du téléphone est donc toujours bonne.
+  if (u.pathname.startsWith('/_next/static/') || /^\/(titre|texte)\.woff2$/.test(u.pathname)) {
+    e.respondWith((async () => { const c = await caches.open(FIXE); const m = await c.match(q); if (m) return m; const r = await fetch(q); if (r.ok) c.put(q, r.clone()); return r; })()); return;
+  }
+  if (q.mode !== 'navigate') return;
+  const app = /^\/(admin|equipe|livreur)\/?$/.test(u.pathname);
+  e.respondWith((async () => {
+    const c = await caches.open(PAGE); const net = fetch(q).then((r) => { if (app && r.ok && !r.redirected) c.put(u.pathname, r.clone()); return r; });
+    const old = app ? await c.match(u.pathname) : null;
+    if (!old) return net.catch(async () => (await c.match('/hors-ligne.html')) || Response.error());
+    // Réseau rapide : la page du jour. Réseau lent ou coupé : la copie, sans attendre.
+    net.catch(() => {}); return Promise.race([net.catch(() => old), new Promise((ok) => setTimeout(() => ok(old), 500))]);
+  })());
+});
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (_) { d = {}; }

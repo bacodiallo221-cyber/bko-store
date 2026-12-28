@@ -7,8 +7,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { country, curLabel, curShort, HOME, money, pageTemplate } from '@/lib/countries';
 import { GuideBox } from './Markets';
 import { sb, shopBase } from '@/lib/supabase';
-import { fmt, errText } from '@/lib/format';
-import { Sheet, copy, uploadFile } from './ui';
+import { fmt, errText, num } from '@/lib/format';
+import { Sheet, copy, uploadFile, preparePhotos } from './ui';
 import { productPath, shortLinks } from '@/lib/seo';
 import SeoPanel from './SeoPanel';
 import ImportYouCan from './ImportYouCan';
@@ -28,6 +28,8 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
   }, [shop.id, toast]);
   useEffect(() => { load(); }, [load]);
   const [co, setCo] = useState<Coach | null>(null); const [calc, setCalc] = useState(false); const [priceId, setPriceId] = useState<string | null>(null);
+  const [slim, setSlim] = useState('');
+  async function lighten() { if (slim) return; setSlim('Lecture des photos…'); try { const r = await preparePhotos(sb(), shop, list || [], setSlim); toast((r.n ? r.n + ' grande' + (r.n > 1 ? 's' : '') + ' photo' + (r.n > 1 ? 's' : '') + ' prête' + (r.n > 1 ? 's' : '') + ' : nettes et plus rapides' : 'Vos photos sont déjà prêtes') + (r.small ? '. ' + r.small + ' photo' + (r.small > 1 ? 's' : '') + ' de petite taille : utilisez « Améliorer avec l’IA »' : '')); load(); } catch (e: any) { toast(errText(e)); } setSlim(''); }
   const loadCo = useCallback(async () => { const c = await loadCoach(shop.id); setCo(c); return c; }, [shop.id]);
   const refresh = useCallback(() => { load(); loadCo(); }, [load, loadCo]);
   useEffect(() => { loadCo(); }, [loadCo]);
@@ -40,7 +42,7 @@ export default function Products({ shop, toast }: { shop: any; toast: (m: string
   return (
     <>
       <div className="toolbar"><span className="muted">{list ? list.length + ' produit(s)' : ''}</span>
-        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{co && <button className="btn" onClick={() => setCalc(true)}>{I.shoppingCart} Calculette d’achat</button>}<button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button><button className="btn" onClick={() => setImp(true)}>{I.download} Importer de YouCan</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
+        <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{co && <button className="btn" onClick={() => setCalc(true)}>{I.shoppingCart} Calculette d’achat</button>}<button className="btn" onClick={() => setCatEdit(true)}>Catégories ({cats.length})</button>{!!list?.length && <button className="btn" disabled={!!slim} onClick={lighten}>{slim || 'Préparer les photos'}</button>}<button className="btn" onClick={() => setImp(true)}>{I.download} Importer de YouCan</button><button className="btn primary" onClick={() => setEdit({})}>+ Ajouter un produit</button></span></div>
       {cats.length > 0 && <div className="cat-chips"><a href="#" className={!filter ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(''); }}>Tous</a>{cats.map((c) => <a key={c.id} href="#" className={filter === c.id ? 'on' : ''} onClick={(e) => { e.preventDefault(); setFilter(c.id); }}>{c.name}</a>)}</div>}
       {!list ? <p className="muted">Chargement…</p> : !list.length ? <p className="empty" style={{ marginTop: 12 }}>Aucun produit. Ajoutez le premier.</p> :
         <ul className="rows">{list.filter((p) => !filter || p.category_id === filter).map((p) => (

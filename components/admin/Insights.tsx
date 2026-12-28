@@ -3,17 +3,23 @@
 import { useEffect, useState } from 'react';
 import { sb } from '@/lib/supabase';
 import { num } from '@/lib/format';
+import { keep, seen } from '@/lib/memo';
+import Rates from './Rates';
 import { forecast, leaksOf, rateOf, spread, type G, type Ins } from '@/lib/insights';
 
 const F = (n: number) => num(Math.round(n / 100) * 100) + ' F'; const sg = (n: number) => (n < 0 ? '−' : '+') + F(Math.abs(n)); const pc = (n: number) => Math.round(n * 100) + ' %'; const s = (n: number) => (n > 1 ? 's' : '');
 const DAY = ['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']; const H = (k: number) => k * 3 + ' h à ' + (k * 3 + 3) + ' h';
 
 export default function Insights({ shop }: { shop: any }) {
-  const [days, setDays] = useState(30); const [d, setD] = useState<Ins | null>(); const [old, setOld] = useState(false);
-  useEffect(() => { let on = true; setD(undefined); sb().rpc('shop_insights', { p_shop: shop.id, p_days: days }).then(({ data, error }: any) => { if (!on) return; setOld(!!error && /shop_insights|PGRST202/.test(error.message + error.code)); setD(error ? null : data); }); return () => { on = false; }; }, [shop.id, days]);
-  const pick = <div className="cp-pills" role="tablist" aria-label="Période">{[7, 30, 90].map((x) => <button key={x} type="button" role="tab" aria-selected={days === x} className={days === x ? 'on' : ''} onClick={() => setDays(x)}>{x} jours</button>)}</div>;
-  if (d === undefined) return <>{pick}<div className="cp-skel" /></>; if (!d) return <p className="empty">{old ? 'Lancez le dernier script Supabase : il ajoute les analyses.' : 'Impossible de lire vos commandes. Rechargez la page.'}</p>;
-  if (!d.orders) return <>{pick}<p className="empty">Aucune commande sur cette période. Les analyses commencent à la première.</p></>;
+  const [days, setDays] = useState(30); const [n, setN] = useState(0);
+  return <><div className="cp-pills" role="tablist" aria-label="Période">{[7, 30, 90].map((x) => <button key={x} type="button" role="tab" aria-selected={days === x} className={days === x ? 'on' : ''} onClick={() => setDays(x)}>{x} jours</button>)}</div>
+    <Rates shop={shop} days={days} onReset={() => setN((x) => x + 1)} /><Body key={n} shop={shop} days={days} /></>;
+}
+function Body({ shop, days }: { shop: any; days: number }) {
+  const key = 'ins' + shop.id + days; const [d, setD] = useState<Ins | null | undefined>(() => seen(key)); const [old, setOld] = useState(false);
+  useEffect(() => { let on = true; setD(seen(key)); sb().rpc('shop_insights', { p_shop: shop.id, p_days: days }).then(({ data, error }: any) => { if (!on) return; setOld(!!error && /shop_insights|PGRST202/.test(error.message + error.code)); setD(error ? null : keep(key, data)); }); return () => { on = false; }; }, [shop.id, days, key]);
+  if (d === undefined) return <div className="cp-skel" />; if (!d) return <p className="empty">{old ? 'Lancez le dernier script Supabase : il ajoute les analyses.' : 'Impossible de lire vos commandes. Rechargez la page.'}</p>;
+  if (!d.orders) return <><p className="empty">Aucune commande sur cette période. Les analyses commencent à la première.</p></>;
   const net = d.gross - d.refused_cost - d.ads; const leaks = leaksOf(d); const lost = leaks.reduce((t, x) => t + x.amount, 0); const c = forecast(d); const rate = rateOf(d); const each = d.ok ? d.gross / d.ok : 0;
   const hr = spread(d.hours), wk = spread(d.week), sr = spread(d.sources), pl = spread(d.places), dr = spread(d.drivers); const solid = d.sent >= 20; const rep = d.clients ? d.repeat.n / d.clients : 0; const top = Math.max(1, ...d.products.map((x) => Math.abs(x.net)));
   const moves: string[] = [];
@@ -23,7 +29,7 @@ export default function Insights({ shop }: { shop: any }) {
   if (pl) moves.push(`${pl.worst.k} refuse beaucoup : ${pc(1 - rateOf(pl.worst))} des colis, contre ${pc(1 - rateOf(pl.best))} à ${pl.best.k}. Demandez une double confirmation pour cette zone.`);
   if (dr) moves.push(`${dr.best.k} livre ${pc(rateOf(dr.best))} de ses colis, ${dr.worst.k} ${pc(rateOf(dr.worst))}. Comparez leurs quartiers avant de juger, puis faites partager la méthode.`);
   if (solid && rep < 0.15) moves.push(`${pc(rep)} de vos clients ont recommandé. Relancez les clients livrés : cette vente-là ne coûte pas de pub.`);
-  return <>{pick}
+  return <>
     <section className="cap-hero"><h2>{sg(net)} de bénéfice</h2><p>Sur {d.days} jours, pub et refus déduits, avant vos autres dépenses. {num(d.ok)} colis livré{s(d.ok)} sur {num(d.sent)}{d.sent ? ', soit ' + pc(rate) : ''}.</p></section>
     <section className="cap-plan"><h2>Où part votre argent</h2>{leaks.length ? <><p className="muted">Environ {F(lost)} à récupérer ou à protéger, du plus gros au plus petit.</p><ol className="stk">{leaks.map((x) => <li key={x.key}><small>{x.real ? 'Argent déjà sorti' : 'Estimation'}</small><b>{x.title} : {F(x.amount)}</b><span>{x.do}</span></li>)}</ol></> : <p>Aucune fuite importante sur cette période.</p>}</section>
     <section className="cap-plan"><h2>Les 7 prochains jours</h2>{c ? <><dl className="cap-dl" style={{ width: '100%' }}><div><dt>Commandes attendues</dt><dd>{num(c.orders)}</dd></div><div><dt>Bénéfice probable</dt><dd>{sg(c.mid)}</dd></div><div><dt>Fourchette</dt><dd>de {sg(c.low)} à {sg(c.high)}</dd></div><div><dt>Tendance</dt><dd>{Math.abs(c.trend) < 0.05 ? 'stable' : (c.trend > 0 ? '+' : '−') + pc(Math.abs(c.trend)) + ' en 7 jours'}</dd></div></dl><p className="muted">Calcul sur vos jours passés, sans fête ni rupture de stock.</p></> : <p className="muted">Il faut 14 jours d’activité et 20 colis livrés pour prévoir sans vous tromper.</p>}</section>

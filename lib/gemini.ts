@@ -21,7 +21,10 @@ export const gone = (status: number, msg: string) => status === 404 || /no longe
 // ---------------------------------------------------------------------------------------------
 const OR_URL = process.env.OPENROUTER_BASE || 'https://openrouter.ai/api/v1/chat/completions';
 export const OR_TEXT_MODELS = list(process.env.OR_TEXT_MODEL, ['google/gemini-3.5-flash-lite', 'google/gemini-3.6-flash', 'google/gemini-2.5-flash-lite']);
-export const OR_IMAGE_MODELS = list(process.env.OR_IMAGE_MODEL, ['google/gemini-3.1-flash-lite-image', 'google/gemini-3.1-flash-image-preview']);
+export const OR_IMAGE_MODELS = list(process.env.OR_IMAGE_MODEL, ['google/gemini-3.1-flash-lite-image', 'google/gemini-3.1-flash-image', 'google/gemini-3.1-flash-image-preview']);
+// Photo en 2K (2 048 px) : le modèle « lite » s'arrête à 1K, il passe donc en dernier et sans demande de taille.
+const wants2K = (b: any) => !!b?.generationConfig?.imageConfig?.imageSize; const lite = (m: string) => /lite/.test(m);
+const sorted = (l: string[], big: boolean) => (big ? [...l.filter((m) => !lite(m)), ...l.filter(lite)] : l);
 export const isOpenRouter = (key: string) => /^sk-or-/.test(String(key || '').trim());
 
 export function toOpenRouter(kind: 'text' | 'image', body: any) {
@@ -37,7 +40,7 @@ export function toOpenRouter(kind: 'text' | 'image', body: any) {
   // Recherche web (équivalent de la recherche Google) : sources renvoyées comme « url_citation ».
   if (tools.some((t) => t?.google_search || t?.googleSearch)) req.tools = [{ type: 'openrouter:web_search', parameters: { max_results: 8 } }];
   const cfg = body?.generationConfig || {};
-  if (kind === 'image') { req.modalities = ['image', 'text']; if (cfg.imageConfig?.aspectRatio) req.image_config = { aspect_ratio: cfg.imageConfig.aspectRatio }; }
+  if (kind === 'image') { req.modalities = ['image', 'text']; if (cfg.imageConfig?.aspectRatio) req.image_config = { aspect_ratio: cfg.imageConfig.aspectRatio, ...(cfg.imageConfig.imageSize ? { image_size: cfg.imageConfig.imageSize } : {}) }; }
   else if (cfg.responseMimeType === 'application/json' && !req.tools) req.response_format = { type: 'json_object' };
   return req;
 }
@@ -68,12 +71,12 @@ export function openRouterError(status: number, j: any) {
 }
 
 async function openRouterCall(kind: 'text' | 'image', key: string, body: any, signal?: AbortSignal): Promise<{ json: any; model: string }> {
-  const models = kind === 'text' ? OR_TEXT_MODELS : OR_IMAGE_MODELS; const g = 'or-' + kind;
+  const big = wants2K(body); const models = kind === 'text' ? OR_TEXT_MODELS : sorted(OR_IMAGE_MODELS, big); const g = 'or-' + kind + (big ? '2K' : '');
   const order = good[g] ? [good[g], ...models.filter((m) => m !== good[g])] : models;
   const req = toOpenRouter(kind, body);
   let last = ''; let firstQuota = '';
   for (const m of order) {
-    const r = await fetch(OR_URL, { method: 'POST', cache: 'no-store', signal, body: JSON.stringify({ ...req, model: m }),
+    const r = await fetch(OR_URL, { method: 'POST', cache: 'no-store', signal, body: JSON.stringify({ ...req, ...(big && lite(m) ? { image_config: { aspect_ratio: req.image_config.aspect_ratio } } : {}), model: m }),
       headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + key.trim(), 'HTTP-Referer': 'https://zelvo-afrique.vercel.app', 'X-Title': 'Zelvo' } });
     const j = await r.json().catch(() => ({}));
     if (r.ok && !j?.error) { good[g] = m; return { json: fromOpenRouter(j), model: m }; }
@@ -87,13 +90,14 @@ async function openRouterCall(kind: 'text' | 'image', key: string, body: any, si
 
 export async function geminiCall(kind: 'text' | 'image', key: string, body: any, signal?: AbortSignal): Promise<{ json: any; model: string }> {
   if (isOpenRouter(key)) return openRouterCall(kind, key, body, signal);
-  const models = kind === 'text' ? TEXT_MODELS : IMAGE_MODELS;
-  const order = good[kind] ? [good[kind], ...models.filter((m) => m !== good[kind])] : models;
+  const big = wants2K(body); const models = kind === 'text' ? TEXT_MODELS : sorted(IMAGE_MODELS, big); const g = kind + (big ? '2K' : '');
+  const order = good[g] ? [good[g], ...models.filter((m) => m !== good[g])] : models;
+  const small = big ? { ...body, generationConfig: { ...body.generationConfig, imageConfig: { aspectRatio: body.generationConfig.imageConfig.aspectRatio } } } : body;
   let last = ''; let firstQuota = '';
   for (const m of order) {
-    const r = await fetch(BASE + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, cache: 'no-store', body: JSON.stringify(body), signal });
+    const r = await fetch(BASE + m + ':generateContent', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, cache: 'no-store', body: JSON.stringify(lite(m) && big ? small : body), signal });
     const j = await r.json().catch(() => ({}));
-    if (r.ok) { good[kind] = m; return { json: j, model: m }; }
+    if (r.ok) { good[g] = m; return { json: j, model: m }; }
     last = j?.error?.message || 'Erreur Gemini ' + r.status;
     // Modèle retiré, ou quota épuisé sur ce modèle (chaque modèle a son propre quota gratuit) : on essaie le suivant.
     const quota = r.status === 429 || /resource_exhausted|quota/i.test(last);

@@ -8,12 +8,13 @@ import { fmt, num } from '@/lib/format';
 import { Header, Footer, NotReady } from '@/components/Shell';
 import Consent from '@/components/Consent';
 import OrderForm from '@/components/OrderForm';
-import IntlOrderForm from '@/components/IntlOrderForm';
+import IntlOrderForm from '@/components/IntlLazy';
 import Blocks from '@/components/Blocks';
 import { Countdown, StickyCta, Gallery, Tabs } from '@/components/Urgency';
 import { ProductCard } from '@/components/Showcase';
 import ProductLanding from '@/components/ProductLanding';
-import { getPreview } from '@/lib/supabase';
+import { getPreview, SHOP_SLUG } from '@/lib/supabase';
+import Fresh from '@/components/Fresh';
 import { siteUrl } from '@/lib/store';
 import { cut, findByLink, productId, productPath, seoDesc, seoTitle } from '@/lib/seo';
 
@@ -38,7 +39,7 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
   const { shop } = store;
   let p: any = findByLink(store.products as any[], seg);
   // Ancien lien ou nom changé : le client arrive sur l'adresse courte, avec le suivi de la pub intact.
-  if (p && !searchParams?.apercu && p.link && seg !== p.link) {
+  if (p && !(props as any).court && !searchParams?.apercu && p.link && seg !== p.link) {
     const q = new URLSearchParams(); for (const [k, v] of Object.entries(searchParams || {})) for (const x of Array.isArray(v) ? v : [v]) if (x != null) q.append(k, String(x));
     redirect(B + '/' + p.link + (q.size ? '?' + q : ''));
   }
@@ -70,7 +71,7 @@ export default async function ProductPage(props: { params: Promise<{ id: string 
     { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ n: store.shop.name, u: site + (B || '/') }, cat ? { n: cat.name, u: site + B + '/collection/' + cat.slug } : { n: 'Produits', u: site + B + '/produits' }, { n: p.name, u: url }].map((x, i) => ({ '@type': 'ListItem', position: i + 1, name: x.n, item: x.u })) },
     ...(qa.length ? [{ '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: qa.slice(0, 10).map((x: any) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } })) }] : [])];
   const Ld = preview ? null : <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />;
-  if (p.page_style !== 'classique' || preview) return <>{Ld}<ProductLanding store={store} p={p} B={B} cat={cat} related={related} preview={preview} /></>;
+  if (p.page_style !== 'classique' || preview) return <>{Ld}{!preview && <Fresh slug={store.shop.slug || SHOP_SLUG} sig={store.sig} />}<ProductLanding store={store} p={p} B={B} cat={cat} related={related} preview={preview} /></>;
   return (
     <main className="wrap">
       <Header shop={shop} categories={store.categories} active={cat ? 'c:' + cat.slug : 'all'} />

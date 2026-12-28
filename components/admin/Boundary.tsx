@@ -5,7 +5,10 @@ import { Component, type ReactNode } from 'react';
 export default class Boundary extends Component<{ children: ReactNode; name: string }, { err: Error | null }> {
   state = { err: null as Error | null };
   static getDerivedStateFromError(err: Error) { return { err }; }
-  componentDidCatch(err: Error, info: any) { try { console.error('[Zelvo] ' + this.props.name, err, info?.componentStack); } catch { /* rien */ } }
+  componentDidCatch(err: Error, info: any) {
+    // Nouvelle version mise en ligne pendant que l'app était ouverte : on recharge une fois.
+    if (/chunk|dynamically imported|Loading CSS/i.test(String(err?.name) + String(err?.message))) try { const t = Number(sessionStorage.getItem('zv-chunk') || 0); if (Date.now() - t > 30000) { sessionStorage.setItem('zv-chunk', String(Date.now())); location.reload(); return; } } catch { /* rien */ }
+    try { console.error('[Zelvo] ' + this.props.name, err, info?.componentStack); } catch { /* rien */ } }
   render() {
     const e = this.state.err;
     if (!e) return this.props.children;

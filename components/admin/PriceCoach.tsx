@@ -9,7 +9,7 @@ import { errText } from '@/lib/format';
 import { country } from '@/lib/countries';
 import { Sheet } from './ui';
 import { ruleOf, saveRule, type Rule } from '@/lib/rules';
-import { costsOf, decide, floorOf, maxCost, maxCpa, netOf, safeNet, tierOf, canScale, type Tier, packsOf, roomOf, stale, DEFAULT_CPA, type Facts, type PF, type Verdict } from '@/lib/pricing';
+import { costsOf, decide, floorOf, maxCost, maxCpa, netOf, safeNet, tierOf, canScale, type Tier, packsOf, roomOf, hardOf, stale, DEFAULT_CPA, type Facts, type PF, type Verdict } from '@/lib/pricing';
 
 const num = (n: number) => Math.round(n || 0).toLocaleString('fr-FR').replace(/\u202f/g, '\u00a0');
 const F = (n: number) => num(n) + ' F';
@@ -93,24 +93,24 @@ export function BuyCalc({ co, onClose }: { co: Coach; onClose: () => void }) {
 }
 
 // Jusqu'où baisser, et ce que l'équipe a le droit de donner elle-même sur ce produit. L'équipe voit seulement ses montants.
-type RR = { q: number; price: number; good: number; limit: number };
+type RR = { q: number; price: number; good: number; limit: number; hard: number };
 function StaffRule({ shopId, id, rows, safe, toast }: { shopId: string; id: string; rows: RR[]; safe: number; toast: (m: string) => void }) {
-  const [v, setV] = useState<Record<string, number> | null>(null); const [saved, setSaved] = useState('{}'); const [busy, setBusy] = useState(false); const [ready, setReady] = useState(false);
-  useEffect(() => { sb().from('products').select('staff_discount').eq('id', id).maybeSingle().then(({ data, error }: any) => { if (error) return; const x = data?.staff_discount || {}; setV(x); setSaved(JSON.stringify(x)); setReady(true); }); }, [id]);
-  const on = !!v && Object.values(v).some((x) => x > 0); const val = (k: RR) => Math.min(v?.[k.q] || 0, k.limit);
-  const clean = v ? Object.fromEntries(rows.map((k) => [k.q, val(k)])) : {}; const dirty = ready && JSON.stringify(on ? clean : {}) !== saved;
-  async function save(x: Record<string, number>) {
+  const [v, setV] = useState<Record<string, number>>({}); const [saved, setSaved] = useState('{}'); const [busy, setBusy] = useState(false); const [ready, setReady] = useState(false);
+  useEffect(() => { sb().from('products').select('staff_discount').eq('id', id).maybeSingle().then(({ data, error }: any) => { if (error) return; const { force, ...x } = data?.staff_discount || {}; setV(x); setSaved(JSON.stringify(data?.staff_discount || {})); setReady(true); }); }, [id]);
+  const on = Object.values(v).some((x) => x > 0); const val = (k: RR) => Math.min(v[k.q] || 0, k.hard); const over = (k: RR) => val(k) > k.limit;
+  const clean: any = Object.fromEntries(rows.map((k) => [k.q, val(k)])); if (rows.some(over)) clean.force = true; const dirty = ready && JSON.stringify(on ? clean : {}) !== saved;
+  async function save(x: any) {
     setBusy(true); const { error } = await sb().from('products').update({ staff_discount: x }).eq('id', id).eq('shop_id', shopId); setBusy(false);
-    if (error) return toast(errText(error)); setV(x); setSaved(JSON.stringify(x)); toast(Object.values(x).some((n) => n > 0) ? 'Votre équipe peut baisser jusqu’aux montants choisis' : 'Votre équipe ne peut plus baisser le prix de ce produit');
+    if (error) return toast(errText(error)); const { force, ...y } = x; setV(y); setSaved(JSON.stringify(x)); toast(Object.values(y).some((n: any) => n > 0) ? 'Votre équipe peut baisser jusqu’aux montants choisis' : 'Votre équipe ne peut plus baisser le prix de ce produit');
   }
-  const any = rows.some((k) => k.limit > 0);
+  const any = rows.some((k) => k.hard > 0);
   return <div className="pc-rem"><h4>Jusqu’où baisser si le client insiste</h4>
     <div className="pc-remt"><span /><small>Conseillé</small><small>Vraie limite</small></div>
     {rows.map((k) => <div className="pc-remt" key={k.q}><span>{k.q === 1 ? '1 pièce' : k.q + ' pièces'}<small>{F(k.price)}</small></span><b className="t-ok">{k.good ? '− ' + F(k.good) : 'Aucune'}</b><b>{k.limit ? '− ' + F(k.limit) : 'Aucune'}</b></div>)}
     <p className="pc-tip">Conseillé : vous gardez au moins {F(safe)}. Vraie limite : il vous reste au moins {F(Math.min(1000, safe))}. Vous seul voyez ces chiffres.</p>
-    {ready && <div className="pc-staff"><label className="pc-sw"><input type="checkbox" checked={on} disabled={busy || (!any && !on)} onChange={(e) => { if (e.target.checked) setV(Object.fromEntries(rows.map((k) => [k.q, k.good || Math.min(500, k.limit)]))); else save({}); }} /><span><b>Autoriser mon équipe à baisser</b><small>{on ? 'Closeur et livreur-closeur voient des boutons de 500 en 500, jusqu’au maximum choisi ici.' : any ? 'Désactivé : ils doivent vous appeler.' : 'Le bénéfice de ce produit est trop petit.'}</small></span></label>
-      {on && <>{rows.map((k) => <label className="pc-max" key={k.q}><span>{k.q === 1 ? '1 pièce' : k.q + ' pièces'}</span><select value={val(k)} disabled={!k.limit} onChange={(e) => setV({ ...v, [k.q]: Number(e.target.value) })}>{Array.from({ length: Math.floor(k.limit / 500) + 1 }, (_, i) => i * 500).map((x) => <option key={x} value={x}>{x ? '− ' + F(x) + (x === k.good ? ' (conseillé)' : '') : 'Interdit'}</option>)}</select></label>)}
-        <p className="pc-tip">Si le quartier coûte cher en livraison, Zelvo baisse ce maximum tout seul.</p></>}
+    {ready && <div className="pc-staff"><label className="pc-sw"><input type="checkbox" checked={on} disabled={busy || (!any && !on)} onChange={(e) => { if (e.target.checked) setV(Object.fromEntries(rows.map((k) => [k.q, k.good || Math.min(500, k.hard)]))); else save({}); }} /><span><b>Autoriser mon équipe à baisser</b><small>{on ? 'Closeur et livreur-closeur voient des boutons de 500 en 500, jusqu’au maximum choisi ici.' : any ? 'Désactivé : ils doivent vous appeler.' : 'Le prix couvre à peine l’achat et la course : montez-le d’abord.'}</small></span></label>
+      {on && <>{rows.map((k) => <label className="pc-max" key={k.q}><span>{k.q === 1 ? '1 pièce' : k.q + ' pièces'}</span><select value={val(k)} disabled={!k.hard} onChange={(e) => setV({ ...v, [k.q]: Number(e.target.value) })}>{Array.from({ length: Math.floor(k.hard / 500) + 1 }, (_, i) => i * 500).map((x) => <option key={x} value={x}>{x ? '− ' + F(x) + (x === k.good ? ' (conseillé)' : x > k.limit ? ' (risqué)' : '') : 'Interdit'}</option>)}</select></label>)}
+        {rows.some(over) ? <p className="cap-warn">Au-delà de la vraie limite, la vente peut vous coûter de l’argent une fois la pub et les refus comptés. C’est vous qui décidez.</p> : <p className="pc-tip">Si le quartier coûte cher en livraison, Zelvo baisse ce maximum tout seul.</p>}</>}
       {on && dirty && <button type="button" className="btn primary" disabled={busy} onClick={() => save(clean)}>{busy ? 'Enregistrement…' : 'Enregistrer pour mon équipe'}</button>}</div>}
   </div>;
 }
@@ -182,13 +182,13 @@ export function PriceSheet({ shop, id, co, toast, onClose, onChanged }: { shop: 
         <Row k="Livraison" n={c.fee - c.driver} note={p0.free_delivery ? 'gratuite pour le client : vous payez le livreur, compté au tarif le plus loin' : co.facts.zone ? `le client paie ${F(c.fee)}, le livreur coûte ${F(c.driver)}` : 'ajoutez une zone de livraison'} />
         {c.closer > 0 && <Row k="Appel (closeur)" n={-c.closer} />}
         <div className="pc-row"><span>Commission d’appro<small>seulement s’il achète une pièce par commande</small></span><b>− <input inputMode="numeric" aria-label="Commission d’appro" value={sup} onChange={(e) => setSup(e.target.value.replace(/\D/g, ''))} onBlur={saveSup} /> F</b></div>
-        <Row k="Colis refusés" n={-c.refus} note={`${Math.round(c.refusRate * 100)} % de refus${c.refusReal ? '' : ' (hypothèse)'}`} />
+        <Row k="Colis refusés" n={-c.refus} note={`${Math.round(c.refusRate * 100)} % de refus${c.refusReal ? '' : ' (estimation, le temps d’avoir de vrais colis)'}`} />
         <div className="pc-row"><span>Pub par vente livrée{c.cpaReal && <small>vrai chiffre des 60 derniers jours{(p0.organic || 0) > 0 ? `, dont ${p0.organic} vente${p0.organic! > 1 ? 's' : ''} sans pub` : ''}</small>}</span><b>− {c.cpaReal ? F(c.cpa) : <><input inputMode="numeric" aria-label="Pub par vente" value={cpa} onChange={(e) => setCpa(e.target.value.replace(/\D/g, ''))} onBlur={saveCpa} /> F</>}</b></div>
         <div className={'pc-row tot t-' + (v.net >= safeNet(mn, c.safe) ? 'ok' : 'bad')}><span>Bénéfice net{p.cost > 0 && <small>{TIER[tierOf(v.net, mn, c.safe)][1]} · vendu {(p.price / p.cost).toFixed(1).replace('.', ',')} fois l’achat{c.cpaReal ? ` · 1 F de pub rapporte ${(p.price / Math.max(1, c.cpa)).toFixed(1).replace('.', ',')} F de ventes` : ''}</small>}</span><b>{signed(v.net)}</b></div>
         <div className="pc-row"><span>Bénéfice visé par vente</span><b><input inputMode="numeric" aria-label="Bénéfice visé" value={minNet} onChange={(e) => setMinNet(e.target.value.replace(/\D/g, ''))} onBlur={saveMin} /> F</b></div>
         {p.cost > 0 && <p className="pc-tip">Rentable dès <b>{F(floorOf(p.cost, 1, c, safeNet(mn, c.safe)))}</b>, objectif atteint à <b>{F(v.floor)}</b>. {maxCost(target, c, mn) > 0 ? <>Vendu {F(target)}, achetez-le à <b>{F(maxCost(target, c, mn))}</b> ou moins, transport compris, pour gagner {F(mn)}.</> : null}  {maxCpa(target, p.cost, c, safeNet(mn, c.safe)) > 0 && <>Coupez une pub qui coûte plus de <b>{F(maxCpa(target, p.cost, c, safeNet(mn, c.safe)))}</b> par vente livrée.</>}</p>}
         {p.cost > 0 && p0.packs.length > 0 && <p className="pc-tip">Vos packs{p0.packs.some((k) => k.free) && c.driverMax > c.driver ? `, livraison offerte comptée à ${F(c.driverMax)} (zone la plus chère)` : ''} : {p0.packs.map((k) => { const n = netOf(k.price, p.cost, k.q, c, k.free); return <span key={k.q} className={n < safeNet(mn, c.safe) ? 'pc-low' : ''}>{k.q} pièces {F(k.price)}, net {signed(n)}. </span>; })}</p>}
-        {p.cost > 0 && <StaffRule shopId={shop.id} id={id} toast={toast} safe={safeNet(mn, c.safe)} rows={[{ q: 1, price: p.price, free: false }, ...p0.packs].map((k) => ({ q: k.q, price: k.price, ...roomOf(netOf(k.price, p.cost, k.q, c, k.free), k.price, safeNet(mn, c.safe)) }))} />}
+        {p.cost > 0 && <StaffRule shopId={shop.id} id={id} toast={toast} safe={safeNet(mn, c.safe)} rows={[{ q: 1, price: p.price, free: false }, ...p0.packs].map((k) => ({ q: k.q, price: k.price, ...roomOf(netOf(k.price, p.cost, k.q, c, k.free), k.price, safeNet(mn, c.safe)), hard: hardOf(netOf(k.price, p.cost, k.q, { ...c, cpa: 0, refus: 0, supply: 0 }, k.free), k.price) }))} />}
         {(p0.held || []).length > 0 && <p className="pc-tip">Où est le stock : {p0.held!.map((h) => `${h.name} ${h.left}`).join(' · ')} · vous {Math.max(0, p0.stock - p0.held!.reduce((a, h) => a + h.left, 0))}</p>}
         <BuyForm shopId={shop.id} id={id} buys={p0.buys || []} toast={toast} onDone={() => { onChanged(); onClose(); }} />
       </section>

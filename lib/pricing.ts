@@ -17,18 +17,21 @@ export function niceUp(x: number) {
 }
 export function niceNear(x: number) { return Math.max(500, Math.round(x / 500) * 500); }
 
-export function costsOf(f: Facts, p: Pick<PF, 'delivered' | 'refused' | 'ads'> & { organic?: number; free_delivery?: boolean; client_fees?: Fees }, cpaSet?: number | null): Costs {
+export function costsOf(f: Facts, p: Pick<PF, 'delivered' | 'refused' | 'ads'> & { pending?: number; cancelled?: number; organic?: number; free_delivery?: boolean; client_fees?: Fees }, cpaSet?: number | null): Costs {
   const z = f.zone || { fee: 0, driver: 0, label: '' };
   const out = p.delivered + p.refused, outShop = f.delivered + f.refused;
   const refusReal = out >= MIN_SALES || outShop >= MIN_SALES;
-  const rate = out >= MIN_SALES ? p.refused / out : outShop >= MIN_SALES ? f.refused / outShop : f.refus_rule != null ? f.refus_rule / 100 : DEFAULT_REFUS;
+  // Quelques refus ne font pas une vérité : l'estimation pèse comme 10 colis, puis les vrais chiffres prennent le dessus. Même calcul que « order_room » dans la base.
+  const shopRate = (f.refused + 10 * (f.refus_rule != null ? f.refus_rule / 100 : DEFAULT_REFUS)) / (outShop + 10); const rate = (p.refused + 10 * shopRate) / (out + 10);
   const rr = Math.min(0.8, rate);
   // Un colis refusé coûte une demi-course ; ce coût est porté par les colis livrés.
   const refus = Math.round((z.driver / 2) * (rr / (1 - rr)));
   // Ventes venues d'une vidéo sans pub : elles ne coûtent rien en pub et font baisser la moyenne. Aucune dépense notée et tout en organique = 0 F.
   const org = Math.min(p.organic || 0, p.delivered), paid = p.delivered - org;
   const cpaReal = p.delivered >= MIN_SALES && (p.ads > 0 || paid === 0);
-  const cpa = cpaReal ? Math.round(p.ads / p.delivered) : cpaSet != null ? cpaSet : f.cpa_rule ?? DEFAULT_CPA;
+  // La pub du jour a aussi amené des commandes encore en cours : on la partage avec la part qui aboutit d'habitude.
+  const waiting = p.delivered ? (p.pending || 0) * (p.delivered / (out + (p.cancelled || 0))) : 0;
+  const cpa = cpaReal ? Math.round(p.ads / (p.delivered + waiting)) : cpaSet != null ? cpaSet : f.cpa_rule ?? DEFAULT_CPA;
   // Livraison gratuite sur ce produit : la boutique paie la course, comptée au tarif de la zone la plus chère.
   const top = Math.max(z.driver, ('driver_max' in z && z.driver_max) || 0);
   if (p.free_delivery) return { fee: 0, driver: top, driverMax: top, closer: f.closer, supply: f.supply || 0, refus: Math.round((top / 2) * (rr / (1 - rr))), refusRate: rate, refusReal, cpa, cpaReal, cpaPaid: paid > 0 ? Math.round(p.ads / paid) : 0, safe: f.safe ?? SAFE_NET, testMax: f.test_max ?? 30000 };
@@ -118,6 +121,8 @@ export const stale = (p: Pick<PF, 'advice' | 'advice_at' | 'cost'>) => !p.advice
 
 // Réduction possible sur une vente : conseillée (il reste la sécurité, 10 % du prix au plus) et limite (il reste 1 000 F, 30 % au plus). Même calcul que order_room côté Supabase.
 export const KEEP = 1000;
+// Ce que le vendeur peut encore décider seul, au-delà du conseil : jamais sous l'achat, la course et l'appel, ni plus de 30 % du prix.
+export const hardOf = (direct: number, items: number) => Math.max(0, Math.min(Math.floor(direct / 500) * 500, Math.floor((items * 0.3) / 500) * 500));
 export function roomOf(net: number, items: number, safe: number) {
   const st = (x: number) => Math.floor(x / 500) * 500, top = st(items * 0.3);
   return { good: Math.max(0, Math.min(st(net - safe), Math.max(500, st(items / 10)), top)), limit: Math.max(0, Math.min(st(net - Math.min(KEEP, safe)), top)) };

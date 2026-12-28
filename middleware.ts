@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { PAYS } from './lib/pays';
 
 // Boutiques des vendeurs : /b/<slug>/… affiche les mêmes pages que la racine, pour la boutique <slug>.
 // Pays affiché : ?pays=SN (retenu 6 mois), sinon le choix déjà fait, sinon le pays du visiteur (Vercel).
@@ -8,11 +9,11 @@ export function middleware(req: NextRequest) {
   h.delete('x-shop'); h.delete('x-market'); h.delete('x-geo-country'); h.delete('x-geo-city'); h.delete('x-market-auto');
   // Localisation automatique du visiteur (fournie par Vercel à partir de sa connexion, sans rien lui demander).
   let geoC = (req.headers.get('x-vercel-ip-country') || '').toUpperCase();
-  let geoCity = ''; try { geoCity = decodeURIComponent(req.headers.get('x-vercel-ip-city') || ''); } catch {}
   // Netlify donne la même information autrement. Sans elle, la boutique s'affiche dans son pays d'origine.
-  if (!geoC) try { const g = JSON.parse(atob(req.headers.get('x-nf-geo') || '')); geoC = String(g?.country?.code || '').toUpperCase(); geoCity = String(g?.city || ''); } catch {}
-  if (/^[A-Z]{2}$/.test(geoC)) h.set('x-geo-country', geoC);
-  if (geoCity) h.set('x-geo-city', encodeURIComponent(geoCity.slice(0, 60)));
+  if (!geoC) try { const g = JSON.parse(atob(req.headers.get('x-nf-geo') || '')); geoC = String(g?.country?.code || '').toUpperCase(); } catch {}
+  // Pays hors de la liste : page neutre, car elle est gardée en mémoire et partagée entre ces visiteurs.
+  if (!PAYS.includes(geoC)) geoC = '';
+  if (geoC) h.set('x-geo-country', geoC);
   const q = (req.nextUrl.searchParams.get('pays') || '').toUpperCase();
   const pick = /^[A-Z]{2}$/.test(q) ? q : '';
   const chosen = pick || (req.cookies.get('mk')?.value || '').toUpperCase();
@@ -24,6 +25,7 @@ export function middleware(req: NextRequest) {
   if (m) {
     const url = req.nextUrl.clone();
     url.pathname = m[2] || '/';
+    url.searchParams.set('__b', m[1]); // chaque boutique a sa propre copie en mémoire
     h.set('x-shop', m[1]);
     res = NextResponse.rewrite(url, { request: { headers: h } });
   } else res = NextResponse.next({ request: { headers: h } });

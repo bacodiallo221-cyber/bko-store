@@ -22,15 +22,16 @@ const priceTxt = (s: string) => (fnum(s) ? num(fnum(s)) + ' F' : '');
 async function api(body: any) {
   const { data } = await sb().auth.getSession();
   const r = await fetch('/api/studio', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + data.session?.access_token }, body: JSON.stringify(body) });
+  if (r.ok && /^image\//.test(r.headers.get('content-type') || '')) { const bl = await r.blob(); return { image: await new Promise<string>((ok, ko) => { const x = new FileReader(); x.onload = () => ok(String(x.result)); x.onerror = ko; x.readAsDataURL(bl); }) } as any; }
   const j = await r.json().catch(() => ({ error: 'AI_ERROR' }));
   if (!r.ok || j.error) { if (j.error === 'AI_ERROR' && j.detail) throw new Error('IA : ' + j.detail); throw new Error((ERR[j.error] || j.detail || 'Erreur') + (/^GEMINI_(QUOTA|NO_FREE|BILLING)/.test(j.error || '') && j.detail ? ' — Google : « ' + String(j.detail).slice(0, 160) + ' »' : '')); }
   return j;
 }
 // Photo réduite (≤ 1024 px) pour l'envoyer à l'IA
-async function toDataUrl(src: string) {
+async function toDataUrl(src: string, max = 1024) {
   const img = await loadImage(src); if (!img) throw new Error('Photo illisible. Essayez une autre photo.');
-  const s = Math.min(1, 1024 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.88);
+  const s = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', max > 1024 ? 0.94 : 0.88);
 }
 function save(href: string, name: string) { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 async function dataUrlToFile(d: string, name: string) { const b = await (await fetch(d)).blob(); return new File([b], name, { type: b.type || 'image/png' }); }
@@ -60,7 +61,7 @@ export default function Studio({ shop, toast }: { shop: any; toast: (m: string) 
   async function genAI(style: string, ratio?: string) {
     if (!p.image) return toast('Choisissez d’abord une photo du produit.');
     setAiBusy(style);
-    try { const img = await toDataUrl(p.image); const j = await api({ shop: shop.id, action: 'image', style, ratio: ratio || AI_STYLES.find((s) => s[0] === style)?.[2], image: img, product: prodBody() }); setAi((a) => [{ style, image: j.image }, ...a].slice(0, 12)); return true; }
+    try { const img = await toDataUrl(p.image, 1600); const j = await api({ shop: shop.id, action: 'image', raw: true, size: '2K', style, ratio: ratio || AI_STYLES.find((s) => s[0] === style)?.[2], image: img, product: prodBody() }); setAi((a) => [{ style, image: j.image }, ...a].slice(0, 12)); return true; }
     catch (e: any) { toast(e.message); return false; } finally { setAiBusy(''); }
   }
   async function genFiche(t = tone) { const img = p.image ? await toDataUrl(p.image).catch(() => null) : null; const j = await api({ shop: shop.id, action: 'fiche', tone: t, image: img, product: prodBody() }); setFiche(j.data); if (j.data?.badge && !p.badge) setP((x) => ({ ...x, badge: j.data.badge })); return j.data; }

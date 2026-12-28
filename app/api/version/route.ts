@@ -1,5 +1,5 @@
 // Numéro de la version en ligne. Une app restée ouverte le compare au sien et se recharge quand une mise à jour est sortie.
 export const dynamic = 'force-dynamic';
 export function GET() {
-  return Response.json({ v: process.env.VERCEL_URL || process.env.ZV_BUILD || '' }, { headers: { 'Cache-Control': 'no-store' } });
+  return Response.json({ v: process.env.ZV_BUILD || '' }, { headers: { 'Cache-Control': 'no-store' } });
 }

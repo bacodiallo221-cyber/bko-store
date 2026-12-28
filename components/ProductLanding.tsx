@@ -1,5 +1,6 @@
 // Page de vente « conversion » : une seule page qui raconte le produit, rassure et pousse à commander.
 // Quatre modèles (vente, impact, luxe, doux) sur la même structure ; couleurs propres au produit.
+import { sharp, mob } from '@/lib/img';
 import { I as Ic } from '@/lib/icons';
 import Pixels from '@/components/Pixels';
 import Link from 'next/link';
@@ -7,7 +8,7 @@ import { fmt, num } from '@/lib/format';
 import { Header, Footer } from '@/components/Shell';
 import Consent from '@/components/Consent';
 import OrderForm from '@/components/OrderForm';
-import IntlOrderForm from '@/components/IntlOrderForm';
+import IntlOrderForm from '@/components/IntlLazy';
 import { Countdown, Gallery } from '@/components/Urgency';
 import { ProductCard } from '@/components/Showcase';
 import LandingFx from '@/components/LandingFx';
@@ -137,7 +138,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       {/* 3. L'histoire : le problème du client, puis la solution */}
       {intro.length > 0 && <section className="lp-story" data-rv>
         <div className="lp-story-t"><span className="lp-kicker">Pourquoi {p.name.split(' ').slice(0, 3).join(' ')} ?</span>{intro.map((x, i) => <p key={i} className={i === 0 ? 'lp-lead lp-lit' : ''}>{i === 0 ? x.split(/\s+/).map((w, k) => <span key={k}>{w} </span>) : x}</p>)}</div>
-        {imgs[1] && <figure className="lp-story-i"><img src={imgs[1]} alt={p.name} loading="lazy" /></figure>}
+        {imgs[1] && <figure className="lp-story-i"><img {...sharp(imgs[1])} alt={p.name} loading="lazy" /></figure>}
       </section>}
 
       {/* 4. Les bénéfices */}
@@ -150,12 +151,12 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
       {(S.media.length > 0 || imgs.length > 2) && <section className="lp-sec lp-media" id="lp-media" data-rv>
         {S.media.map((b, i) => {
           if (b.type === 'compare') return <BeforeAfter key={'m' + i} before={b.before} after={b.after} caption={b.caption} />;
-          if (b.type === 'image') return <figure key={'m' + i}><img src={b.url} alt={b.caption || p.name} loading="lazy" />{b.caption && <figcaption>{b.caption}</figcaption>}</figure>;
+          if (b.type === 'image') return <figure key={'m' + i}><img {...sharp(b.url)} alt={b.caption || p.name} loading="lazy" />{b.caption && <figcaption>{b.caption}</figcaption>}</figure>;
           const id = yt(b.url);
           return <figure key={'m' + i} className="lp-vid">{id ? <div className="b-yt"><iframe src={'https://www.youtube-nocookie.com/embed/' + id} title={b.caption || 'Vidéo'} loading="lazy" allow="accelerometer; encrypted-media; picture-in-picture" allowFullScreen /></div>
             : <video src={b.url} autoPlay muted loop playsInline preload="metadata" />}{b.caption && <figcaption>{b.caption}</figcaption>}</figure>;
         })}
-        {!S.media.length && imgs.slice(2, 5).map((u, i) => <figure key={'g' + i}><img src={u} alt={p.name + ' ' + (i + 3)} loading="lazy" /></figure>)}
+        {!S.media.length && imgs.slice(2, 5).map((u, i) => <figure key={'g' + i}><img {...sharp(u)} alt={p.name + ' ' + (i + 3)} loading="lazy" /></figure>)}
       </section>}
 
       {/* 6. Mode d'emploi et autres textes */}
@@ -211,7 +212,7 @@ export default function ProductLanding({ store, p, B, cat, related, preview }: {
 
       {/* 11. Dernier appel */}
       {p.stock > 0 && !shop.pause && <section className="lp-final" data-rv>
-        {imgs[0] && <img src={imgs[0]} alt="" loading="lazy" />}
+        {imgs[0] && <img src={mob(imgs[0])} alt="" loading="lazy" />}
         <div><p className="lp-fin-t">{jour ? <LivreQuand cutoff={Number(shop.cutoff_hour)} /> : p.name}</p>
           <span>{jour ? p.name + '. ' : ''}Vous ouvrez, vous vérifiez, puis vous payez à la livraison.</span>
           <a href="#commander" className="lp-cta">Je commande</a></div>

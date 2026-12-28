@@ -2,6 +2,7 @@ import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import { headers } from 'next/headers';
 import { readStore, SHOP_SLUG, SLUG_RE, shopBase } from './supabase';
+import { signature } from './fresh';
 import { withLinks } from './seo';
 import { country, HOME, mergeGuide } from './countries';
 
@@ -52,9 +53,8 @@ export function viewFor(st: any, want: string | null) {
 
 // Où est le visiteur (pays et ville détectés automatiquement) et a-t-il choisi lui-même son pays ?
 export async function geo() {
-  const h = await headers(); const c = h.get('x-geo-country'); let city = '';
-  try { city = decodeURIComponent(h.get('x-geo-city') || ''); } catch {}
-  return { country: c && /^[A-Z]{2}$/.test(c) ? c : null, city: city || null, auto: h.get('x-market-auto') === '1' };
+  const h = await headers(); const c = h.get('x-geo-country');
+  return { country: c && /^[A-Z]{2}$/.test(c) ? c : null, city: null, auto: h.get('x-market-auto') === '1' };
 }
 
 // Copie de secours : la boutique reste ouverte si la base ne répond plus. Rafraîchie toutes les 15 minutes au plus ;
@@ -72,11 +72,11 @@ async function fetchStore(slug: string) {
 export const getStore = cache(async () => {
   const raw = await fetchStore(await currentSlug());
   if (!raw) return raw;
-  const st = { ...raw, products: withLinks(raw.products || []) };
+  const st = { ...raw, sig: signature(raw), products: withLinks(raw.products || []) };
   const v = viewFor(st, await wantedMarket()); const g = await geo();
   const served = !!g.country && v.choices.some((m: any) => m.country === g.country);
-  // La ville détectée sert à préremplir la livraison, seulement si le visiteur est dans le pays affiché.
-  const city = g.country === v.country ? g.city : null;
+  // La même page sert à plusieurs visiteurs du même pays : jamais la ville de l'un dans la page de l'autre.
+  const city = null;
   return { ...v, geo: { ...g, served }, shop: { ...v.shop, geo_city: city, geo: { ...g, served } } };
 });
 

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/min';
 import { useShop } from '@/lib/shopctx';
-import { sb } from '@/lib/supabase';
+import { pub } from '@/lib/env';
 import { errText } from '@/lib/format';
 import { showPhone, waAny } from '@/lib/phone';
 import { country, guide, money } from '@/lib/countries';
@@ -65,7 +65,7 @@ export default function IntlOrderForm({ product, store }: { product: any; store:
   async function submit() {
     if (!check(2)) return; setBusy(true); setServerErr('');
     const z = where === 'in' ? zIn : zOut;
-    const { data, error } = await sb().rpc('place_order', {
+    const { data, error } = await pub('place_order', {
       p_slug: SLUG, p_product: product.id, p_quantity: qty, p_option: opt, p_name: name.trim(), p_phone: parsed!.number, p_zone: z.id,
       p_landmark: spot.trim(), p_optin: true, p_ready: true, p_lat: gps?.[0] ?? null, p_lng: gps?.[1] ?? null, p_slot: slot, p_source: source,
       p_qlat: null, p_qlng: null, p_city: where === 'in' ? mk.city : town.trim(), p_country: mk.country,

@@ -11,6 +11,7 @@ import { Sheet, copy, fullDate } from './ui';
 import { periodRange } from '@/lib/period';
 import { addWorkdays, accountText, frDate, methodLabel } from '@/lib/payout';
 import { contractText } from '@/lib/contract';
+import { TestOrders } from './Orders';
 
 export default function Team({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [list, setList] = useState<any[] | null>(null); const [products, setProducts] = useState<any[]>([]);
@@ -317,6 +318,9 @@ function Payments({ shop, toast }: { shop: any; toast: (m: string) => void }) {
     if (error) return toast(errText(error)); setRows(data || []); setCp(c.error ? {} : Object.fromEntries((c.data || []).map((x: any) => [x.member_id, x])));
   }, [shop.id, a, b, toast]);
   useEffect(() => { load(); }, [load]);
+  const [zero, setZero] = useState<any>(null);
+  // Essais d'un membre : ses 60 dernières commandes, cochées une par une avant d'effacer. Les vraies ventes restent.
+  async function reset(r: any) { const { data, error } = await sb().from('orders').select('*, order_items(*), delivery_zones(label, city, mode)').eq('shop_id', shop.id).eq('driver_id', r.member_id).order('created_at', { ascending: false }).limit(60); if (error) return toast(errText(error)); setZero({ r, orders: data || [] }); }
   const tot = (rows || []).reduce((x, r) => x + r.unpaid, 0);
   const hasCalls = Object.keys(cp).length > 0;
   const ap = !!shop.errands_on || (rows || []).some((r) => r.errands > 0);
@@ -339,11 +343,12 @@ function Payments({ shop, toast }: { shop: any; toast: (m: string) => void }) {
               {ap && <td className="n">{r.errands ? <>{r.errands}<small>{num(r.errands_pay)} F</small></> : '—'}</td>}
               <td className="n"><b>{num(r.total)} F</b></td>
               <td className="n"><b className={r.unpaid ? 't-warn' : 't-ok'}>{r.unpaid ? num(r.unpaid) + ' F' : 'Payé'}</b></td>
-              <td className="n"><button type="button" className="btn sm" onClick={() => setOpen(r)}>Détail</button></td>
+              <td className="n"><button type="button" className="btn sm" onClick={() => setOpen(r)}>Détail</button> <button type="button" className="btn sm" onClick={() => reset(r)}>Effacer les essais</button></td>
             </tr>))}</tbody>
           <tfoot><tr><td colSpan={8 + (hasCalls ? 1 : 0) + (ap ? 1 : 0) - 1}>Reste à payer sur la période</td><td className="n"><b>{num(tot)} F</b></td><td /></tr></tfoot>
         </table></div>
       </>}
+      {zero && <TestOrders shop={shop} orders={zero.orders} first={null} who={zero.r.name} onClose={() => setZero(null)} onDone={(m: string) => { setZero(null); toast(m); load(); }} />}
       {open && <PayLines r={open} from={a} to={b} toast={toast} onClose={() => setOpen(null)} onChanged={load} />}
     </section>
   );

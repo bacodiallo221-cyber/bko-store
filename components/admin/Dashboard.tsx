@@ -57,7 +57,7 @@ export default function Dashboard({ shop, toast }: { shop: any; toast: (m: strin
   const k = useMemo(() => {
     if (!d) return null;
     const net = d.revenue - d.goods - d.delivery - d.ads - (d.closers || 0) - (d.expenses || 0);
-    return { net, cpa: d.confirmed ? Math.round(d.ads / d.confirmed) : 0, roas: d.ads ? d.revenue / d.ads : 0, conf: pct(d.confirmed, d.orders), deliv: pct(d.delivered, d.confirmed), basket: d.delivered ? Math.round(d.revenue / d.delivered) : 0 };
+    return { net, cpa: d.confirmed ? Math.round(d.ads / d.confirmed) : 0, roas: d.ads ? d.revenue / d.ads : 0, conf: pct(d.confirmed, d.orders), deliv: pct(d.delivered, d.delivered + d.refused), basket: d.delivered ? Math.round(d.revenue / d.delivered) : 0 };
   }, [d]);
   const delta = (cur: number, old?: number, invert = false) => {
     if (!prev || old === undefined) return null;
@@ -88,7 +88,7 @@ export default function Dashboard({ shop, toast }: { shop: any; toast: (m: strin
           <div className="dk"><span className="l">ROAS</span><b>{d.ads ? k.roas.toFixed(1) : '—'}</b><span className="u">FCFA vendus pour 1 FCFA de pub</span></div>
           <div className="dk"><span className="l">Commandes</span><b>{d.orders}</b><span className="u">{delta(d.orders, prev?.orders)} {d.from_ads ? '· ' + d.from_ads + ' venues de la pub' : ''}</span></div>
           <div className="dk"><span className="l">Confirmées</span><b>{k.conf}<small>%</small></b><span className="u">{d.confirmed} sur {d.orders}</span></div>
-          <div className="dk"><span className="l">Livrées</span><b>{k.deliv}<small>%</small></b><span className="u">{d.delivered} livrées · {d.refused} refusées</span></div>
+          <div className="dk"><span className="l">Taux de livraison</span><b>{d.delivered + d.refused ? k.deliv : '–'}<small>%</small></b><span className="u">{d.delivered} livrées · {d.refused} refusées</span></div>
           <div className="dk"><span className="l">Coût par commande</span><b>{d.ads ? num(k.cpa) : '—'}</b><span className="u">pub ÷ commandes confirmées</span></div>
         </div>
         <div className="dash2">
@@ -116,7 +116,7 @@ export default function Dashboard({ shop, toast }: { shop: any; toast: (m: strin
               <tr key={x.id}>
                 <td><strong>{x.name}</strong><span className="muted">stock {x.stock}</span></td>
                 <td className="r mono">{x.orders}</td><td className="r mono">{x.confirmed} <small className="muted" style={{ display: 'inline' }}>{pct(x.confirmed, x.orders)}%</small></td>
-                <td className="r mono">{x.delivered}</td><td className="r mono">{num(x.revenue)}</td><td className="r mono">{num(x.ads)}</td>
+                <td className="r mono">{x.delivered} {x.delivered + (x.refused || 0) > 0 && <small className="muted" style={{ display: 'inline' }}>{pct(x.delivered, x.delivered + (x.refused || 0))}%</small>}</td><td className="r mono">{num(x.revenue)}</td><td className="r mono">{num(x.ads)}</td>
                 <td className="r mono">{x.ads && x.confirmed ? num(Math.round(x.ads / x.confirmed)) : '—'}</td>
                 <td className={'r mono ' + (x.profit < 0 ? 'neg' : 'pos')}><b>{num(x.profit)}</b></td>
                 <td className="r"><button className="btn sm" onClick={() => setSpend({ product: x.id, name: x.name, day: range[1] })}>Pub</button></td>

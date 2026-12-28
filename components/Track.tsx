@@ -2,7 +2,7 @@
 import { I } from '@/lib/icons';
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { sb } from '@/lib/supabase';
+import { pub } from '@/lib/env';
 import { useShop } from '@/lib/shopctx';
 import { anyPhoneInput } from '@/lib/phone';
 import { fmt } from '@/lib/format';
@@ -19,7 +19,7 @@ function Track() {
     e.preventDefault(); setMsg(''); setRes(null);
     const ph = anyPhoneInput(phone);
     if (!/^\d{1,6}$/.test(num.trim()) || !ph) { setMsg('Entrez le n° de commande et le téléphone utilisé pour commander (hors du Mali : avec l’indicatif, ex. +221…).'); return; }
-    const { data, error } = await sb().rpc('track_order', { p_slug: SLUG, p_number: Number(num), p_phone: ph });
+    const { data, error } = await pub('track_order', { p_slug: SLUG, p_number: Number(num), p_phone: ph });
     if (error || !data) { setMsg('Aucune commande trouvée avec ces informations.'); return; }
     setRes(data);
   }

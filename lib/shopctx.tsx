@@ -1,6 +1,6 @@
 'use client';
 import { createContext, useContext } from 'react';
-import { SHOP_SLUG, shopBase } from './supabase';
+import { SHOP_SLUG, shopBase } from './env';
 
 // Boutique affichée (BKO-STORE ou /b/<slug>) pour les composants côté navigateur.
 const Ctx = createContext<{ slug: string; base: string }>({ slug: SHOP_SLUG, base: '' });

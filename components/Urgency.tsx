@@ -1,4 +1,5 @@
 'use client';
+import { sharp, mob } from '@/lib/img';
 import { useEffect, useRef, useState } from 'react';
 
 // Compte à rebours jusqu'à la vraie fin de la promotion (fixée par le vendeur).
@@ -34,7 +35,9 @@ export function StickyCta({ label }: { label: string }) {
 export function Gallery({ images, name, badge }: { images: string[]; name: string; badge?: string | null }) {
   const [i, setI] = useState(0); const [ratio, setRatio] = useState(1); const [big, setBig] = useState<number | null>(null); const first = useRef<HTMLImageElement>(null);
   const fit = (im: HTMLImageElement | null) => { if (im?.naturalWidth) setRatio(Math.min(1.25, Math.max(0.8, im.naturalWidth / im.naturalHeight))); };
-  useEffect(() => { fit(first.current); }, []);
+  // La première photo d'abord ; les autres se téléchargent juste après, sans la ralentir.
+  const [rest, setRest] = useState(false);
+  useEffect(() => { const f = first.current; fit(f); const go = () => setRest(true); const t = setTimeout(go, 3500); if (f?.complete && f.naturalWidth) go(); else f?.addEventListener('load', go, { once: true }); return () => { clearTimeout(t); f?.removeEventListener('load', go); }; }, []);
   useEffect(() => { if (big === null) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(null); if (e.key === 'ArrowRight') setBig((x) => ((x ?? 0) + 1) % images.length); if (e.key === 'ArrowLeft') setBig((x) => ((x ?? 0) - 1 + images.length) % images.length); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [big, images.length]);
   if (!images?.length) return <div className="pic gal-main">{name.slice(0, 2).toUpperCase()}{badge && <span className="gal-badge">{badge}</span>}</div>;
   const onScroll = (e: any) => { const el = e.currentTarget; setI(Math.round(el.scrollLeft / el.clientWidth)); };
@@ -43,13 +46,13 @@ export function Gallery({ images, name, badge }: { images: string[]; name: strin
     <div className="gal">
       <div className="gal-box">
         <div className="gal-track" id="gal-track" onScroll={onScroll} style={{ aspectRatio: String(ratio) }}>
-          {images.map((u, k) => <button type="button" className="gal-s" key={u} onClick={() => setBig(k)} aria-label={'Agrandir la photo ' + (k + 1)} style={Math.abs(k - i) <= 1 ? ({ ['--u']: 'url("' + u.replace(/["\\]/g, encodeURIComponent) + '")' } as any) : undefined}>
-            <img ref={k ? undefined : first} src={u} alt={k === 0 ? name : ''} loading={k ? 'lazy' : 'eager'} onLoad={k ? undefined : (e) => fit(e.currentTarget)} /></button>)}
+          {images.map((u, k) => <button type="button" className="gal-s" key={u} onClick={() => setBig(k)} aria-label={'Agrandir la photo ' + (k + 1)} style={(k === 0 || rest) && Math.abs(k - i) <= 1 ? ({ ['--u']: 'url("' + mob(u).replace(/["\\]/g, encodeURIComponent) + '")' } as any) : undefined}>
+            <img ref={k ? undefined : first} {...(k === 0 || rest ? sharp(u) : {})} alt={k === 0 ? name : ''} loading={k ? 'lazy' : 'eager'} fetchPriority={k ? 'low' : 'high'} decoding="async" onLoad={k ? undefined : (e) => fit(e.currentTarget)} /></button>)}
         </div>
         {badge && <span className="gal-badge">{badge}</span>}
         {images.length > 1 && <span className="gal-count mono">{i + 1} / {images.length}</span>}
       </div>
-      {images.length > 1 && <div className="thumbs">{images.map((u, k) => <button key={u} type="button" className={'thumb' + (k === i ? ' on' : '')} onClick={() => to(k)} aria-label={'Photo ' + (k + 1)}><img src={u} alt="" loading={k < 6 ? 'eager' : 'lazy'} /></button>)}</div>}
+      {images.length > 1 && <div className="thumbs">{images.map((u, k) => <button key={u} type="button" className={'thumb' + (k === i ? ' on' : '')} onClick={() => to(k)} aria-label={'Photo ' + (k + 1)}><img src={k === 0 || rest ? mob(u) : undefined} alt="" loading={k < 6 ? 'eager' : 'lazy'} /></button>)}</div>}
       {big !== null && <div className="gal-zoom" role="dialog" aria-modal="true" aria-label="Photo en grand" onClick={() => setBig(null)}>
         <img src={images[big]} alt={name} /><button type="button" autoFocus aria-label="Fermer">×</button>
         {images.length > 1 && <span><button type="button" aria-label="Photo précédente" onClick={(e) => { e.stopPropagation(); setBig((big - 1 + images.length) % images.length); }}>‹</button>{big + 1} / {images.length}<button type="button" aria-label="Photo suivante" onClick={(e) => { e.stopPropagation(); setBig((big + 1) % images.length); }}>›</button></span>}</div>}

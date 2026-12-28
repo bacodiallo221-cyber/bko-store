@@ -15,7 +15,7 @@ export const muteAlarm = (ms = 10000) => { (window as any).__zvMute = Date.now()
 export default function OrderAlarm({ onOpen, onNew }: { onOpen?: () => void; onNew?: () => void }) {
   const [o, setO] = useState<NewOrder | null>(null); const [count, setCount] = useState(0); const seen = useRef<Map<number, number>>(new Map()); const quiet = useRef<Set<number>>(new Set()); const fn = useRef({ onOpen, onNew }); fn.current = { onOpen, onNew };
   useEffect(() => {
-    armSound(); pairTelegram(); autoUpdate();
+    armSound(); pairTelegram(); autoUpdate(); navigator.serviceWorker?.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {});
     try { (navigator as any).clearAppBadge?.(); } catch { /* facultatif */ }
     const sound = () => { if (getPref('sndOn', true)) startAlarm(getPref('snd', 'tching'), getPref<number>('times', 2) === 1 ? 1 : 2); };
     const ring = (d: NewOrder) => {

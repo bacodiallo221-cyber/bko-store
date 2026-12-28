@@ -1,4 +1,5 @@
 'use client';
+import { keep, seen as seenMemo } from '@/lib/memo';
 import { I } from '@/lib/icons';
 import { Q, find, km, norm, tier } from '@/lib/places';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,7 +26,7 @@ const hm = (t: string) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-dig
 
 export default function Orders({ shop, toast }: { shop: any; toast: (m: string) => void }) {
   const [phoneOrder, setPhoneOrder] = useState(false);
-  const [orders, setOrders] = useState<any[]>([]); const [loaded, setLoaded] = useState(false);
+  const [orders, setOrders] = useState<any[]>(() => seenMemo('ord' + shop.id) || []); const [loaded, setLoaded] = useState(() => !!seenMemo('ord' + shop.id));
   const [show, setShow] = useState<'todo' | 'done'>('todo'); const [cc, setCc] = useState('');
   const [sheet, setSheet] = useState<any>(null);
   const [banner, setBanner] = useState<any>(null);
@@ -40,10 +41,13 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
     if (error) { toast(errText(error)); return; }
     let data: any[] = last || [];
     if (data.length === 400) { const { data: old } = await q().in('status', ['a_appeler', 'pas_reponse', 'a_rappeler', 'confirmee', 'en_route']).lt('created_at', data[399].created_at).order('created_at').limit(300); data = [...data, ...(old || []).filter((o: any) => !data.some((x) => x.id === o.id)).reverse()]; }
-    setOrders(data || []); setLoaded(true);
+    setOrders(keep('ord' + shop.id, data || [])); setLoaded(true);
     if (shop.closers_on) { const c = await sb().from('shop_members').select('id', { count: 'exact', head: true }).eq('shop_id', shop.id).eq('kind', 'closeur').eq('status', 'active'); setClosers(c.count || 0); } else setClosers(0);
   }, [shop.id, shop.closers_on, toast]);
   const [closers, setClosers] = useState(0);
+  // Commandes écartées des calculs (essais) : lecture à part, sans le script rien ne casse.
+  const [skips, setSkips] = useState<Set<string>>(new Set()); const loadSkips = useCallback(() => { sb().from('order_skips').select('order_id').eq('shop_id', shop.id).order('at', { ascending: false }).limit(1000).then(({ data }: any) => setSkips(new Set((data || []).map((x: any) => x.order_id)))); }, [shop.id]); useEffect(() => { loadSkips(); }, [loadSkips, orders.length]);
+  async function count(o: any) { const { error } = await sb().rpc('orders_count_set', { p_shop: shop.id, p_ids: [o.id], p_on: true }); if (error) return toast(errText(error)); loadSkips(); toast('n° ' + o.number + ' compte de nouveau dans vos chiffres'); }
   // Zones où le livreur est payé selon le quartier (lecture à part : sans le script, rien ne casse).
   const [areaZ, setAreaZ] = useState<Set<string>>(new Set()); const [areaOk, setAreaOk] = useState(false);
   useEffect(() => { sb().from('delivery_zones').select('id, driver_areas').eq('shop_id', shop.id).then(({ data, error }) => { setAreaOk(!error); setAreaZ(new Set((data || []).filter((z: any) => z.driver_areas?.length).map((z: any) => z.id))); }); }, [shop.id]);
@@ -121,6 +125,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
           {!gone && <span>Le client paie {pays ? <b>{num(pays)} F</b> : <b>la livraison 0 F (offerte)</b>} · {c > pays ? <>à votre charge <b>{num(c - pays)} F</b></> : <>reste pour vous <b>{num(pays - c)} F</b></>}</span>}
           {open && areaZ.has(o.zone_id) && o.course_cost == null && <em>Quartier non reconnu : prix de base. Touchez « Changer » pour mettre le bon.</em>}
           {open && areaOk && !areaZ.has(o.zone_id) && <em>Les prix par quartier ne sont pas activés. <a href="#zones" onClick={() => setTimeout(() => location.reload(), 0)}>Les activer</a></em>}</span>; })()}
+        {skips.has(o.id) && <span className="muted oc-skip">Essai : ne compte pas dans vos chiffres. <button type="button" className="linkish" onClick={() => count(o)}>La compter</button></span>}
         {o.closer_discount > 0 && <span className="muted">Réduction donnée par l’équipe : <b>−{num(o.closer_discount)} F</b></span>}
         {o.edit_note && <span className="muted">{I.pencil} {o.edit_note}</span>}
         {o.depot && <span className="muted">{I.bus} {o.bus_company || (o.depot.company !== 'Autre compagnie' ? o.depot.company : (o.landmark || '').split(' · ')[1] || 'Compagnie à confirmer avec le client')}{o.bus_place ? ' · déposé à ' + o.bus_place : ''}{o.bus_ticket && !o.bus_no_receipt ? ' · ticket ' + o.bus_ticket : ''}</span>}
@@ -183,7 +188,7 @@ export default function Orders({ shop, toast }: { shop: any; toast: (m: string) 
       {sheet?.k === 'ship' && <ShipSheet o={sheet.o} shop={shop} onClose={() => setSheet(null)}
         assign={(id: string, name: string) => update(sheet.o, { driver_id: id, status: 'en_route' }, 'Colis confié à ' + name)} />}
       {sheet?.k === 'hand' && <HandSheet list={sheet.list} shop={shop} toast={toast} onClose={() => setSheet(null)} onDone={() => { setSheet(null); load(); }} />}
-      {sheet?.k === 'tests' && <TestOrders shop={shop} orders={orders} first={sheet.ids} onClose={() => setSheet(null)} onDone={(m: string) => { setSheet(null); toast(m); load(); }} />}
+      {sheet?.k === 'tests' && <TestOrders shop={shop} orders={orders} first={sheet.ids} onClose={() => setSheet(null)} onDone={(m: string) => { setSheet(null); toast(m); load(); loadSkips(); }} />}
       {sheet?.k === 'course' && <CourseSheet o={sheet.o} now={course(sheet.o)} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'remise' && <RemiseSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
       {sheet?.k === 'result' && <ResultSheet o={sheet.o} onClose={() => setSheet(null)} update={update} />}
@@ -248,24 +253,29 @@ function Rail({ o }: { o: any }) {
 }
 
 // Commandes test : on les efface complètement, pour ne garder que les vraies ventes dans les chiffres.
-function TestOrders({ shop, orders, first, onClose, onDone }: { shop: any; orders: any[]; first: string[] | null; onClose: () => void; onDone: (m: string) => void }) {
+export function TestOrders({ shop, orders, first, who, onClose, onDone }: { shop: any; orders: any[]; first: string[] | null; who?: string; onClose: () => void; onDone: (m: string) => void }) {
+  const [force, setForce] = useState(false); const already = (o: any) => !!(o.driver_paid_at || o.closer_paid_at);
   const mine = [shop.whatsapp, shop.phone2, shop.phone3, ...(shop.boss_phones || [])].map((x: any) => String(x || '').replace(/\D/g, '').slice(-8)).filter((x: string) => x.length === 8);
   const looks = (o: any) => /\btest/i.test(o.customer_name || '') || mine.includes(String(o.customer_phone || '').replace(/\D/g, '').slice(-8));
   const [sel, setSel] = useState<string[]>(() => first || orders.filter(looks).map((o) => o.id)); const [sure, setSure] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const list = first ? orders.filter((o) => first.includes(o.id)) : orders.slice().sort((a, b) => Number(sel.includes(b.id)) - Number(sel.includes(a.id)) || b.number - a.number).slice(0, 60);
+  const list = first ? orders.filter((o) => first.includes(o.id)) : orders.slice().sort((a, b) => Number(sel.includes(b.id)) - Number(sel.includes(a.id)) || b.number - a.number).slice(0, 200);
   const [order] = useState(() => list.map((o) => o.id)); const shown = order.map((id) => orders.find((o) => o.id === id)).filter(Boolean); const n = sel.length;
   async function go() {
-    setBusy(true); setErr(''); const { data, error } = await sb().rpc('delete_test_orders', { p_shop: shop.id, p_ids: sel });
+    setBusy(true); setErr(''); const { data, error } = await sb().rpc('delete_test_orders', { p_shop: shop.id, p_ids: sel, ...(force ? { p_paid: true } : {}) });
     if (error) { setBusy(false); setSure(false); return setErr(/delete_test_orders/.test(error.message) ? 'Lancez d’abord le petit script Supabase.' : errText(error)); }
     const sk = data.skipped || []; if (!data.deleted) { setBusy(false); setSure(false); return setErr('Rien n’a été supprimé : le livreur ou le closeur a déjà été payé pour ' + sk.map((x: any) => 'n° ' + x.number).join(', ') + '.'); }
     onDone(data.deleted + ' commande' + (data.deleted > 1 ? 's' : '') + ' test supprimée' + (data.deleted > 1 ? 's' : '') + (data.stock ? ', ' + data.stock + ' pièce' + (data.stock > 1 ? 's' : '') + ' remise' + (data.stock > 1 ? 's' : '') + ' en stock' : '') + (sk.length ? '. Gardée' + (sk.length > 1 ? 's' : '') + ' car déjà payée' + (sk.length > 1 ? 's' : '') + ' : ' + sk.map((x: any) => 'n° ' + x.number).join(', ') : ''));
   }
-  return <Sheet title={first ? 'Supprimer cette commande test' : 'Supprimer des commandes test'} onClose={onClose}>
+  async function skip() { setBusy(true); setErr(''); const { error } = await sb().rpc('orders_count_set', { p_shop: shop.id, p_ids: sel, p_on: false }); if (error) { setBusy(false); return setErr(/orders_count_set/.test(error.message) ? 'Lancez d’abord le script Supabase.' : errText(error)); } onDone(n + ' commande' + (n > 1 ? 's' : '') + ' gardée' + (n > 1 ? 's' : '') + ', hors de vos chiffres'); }
+  return <Sheet title={who ? 'Remettre à zéro : ' + who : first ? 'Supprimer cette commande test' : 'Supprimer des commandes test'} onClose={onClose}>
     <p className="muted" style={{ marginTop: 0 }}>Elle disparaît des commandes, des clients, des bénéfices et de la paie. Le stock revient. Pour un vrai client qui renonce, utilisez « Annuler » : la commande reste notée.</p>
-    {!shown.length ? <p className="empty">Aucune commande.</p> : <div className="ts-l">{shown.map((o: any) => <label key={o.id} className={sel.includes(o.id) ? 'on' : ''}><input type="checkbox" checked={sel.includes(o.id)} disabled={busy} onChange={(e) => { setSure(false); setSel(e.target.checked ? [...sel, o.id].slice(0, 100) : sel.filter((x) => x !== o.id)); }} /><span><b>n° {o.number} · {o.customer_name}</b><small>{showPhone(o.customer_phone)} · {when(o.created_at)} · {fmt(total(o), o.currency)} · {stLabel(o)}</small></span></label>)}</div>}
+    {!first && shown.length > 1 && <button type="button" className="btn sm" disabled={busy} onClick={() => { setSure(false); setSel(n >= shown.length ? [] : shown.map((o: any) => o.id)); }}>{n >= shown.length ? 'Tout décocher' : 'Tout cocher (' + shown.length + ')'}</button>}
+    {!shown.length ? <p className="empty">Aucune commande.</p> : <div className="ts-l">{shown.map((o: any) => <label key={o.id} className={sel.includes(o.id) ? 'on' : ''}><input type="checkbox" checked={sel.includes(o.id)} disabled={busy} onChange={(e) => { setSure(false); setSel(e.target.checked ? [...sel, o.id].slice(0, 500) : sel.filter((x) => x !== o.id)); }} /><span><b>n° {o.number} · {o.customer_name}</b><small>{showPhone(o.customer_phone)} · {when(o.created_at)} · {fmt(total(o), o.currency)} · {stLabel(o)}</small></span></label>)}</div>}
+    {orders.some((o) => sel.includes(o.id) && already(o)) && <label className="check"><input type="checkbox" checked={force} onChange={(e) => { setForce(e.target.checked); setSure(false); }} /><span>Effacer aussi celles déjà marquées « payé » (seulement si c’était un essai)</span></label>}
     {err && <p className="err" role="alert">{err}</p>}
     {!sure ? <button type="button" className="btn danger wide" disabled={!n} onClick={() => setSure(true)}>{n ? 'Supprimer ' + n + ' commande' + (n > 1 ? 's' : '') : 'Cochez les commandes test'}</button>
       : <div className="ts-ok"><b>Supprimer définitivement ? Impossible de revenir en arrière.</b><div className="oc-2"><button type="button" className="btn danger" disabled={busy} onClick={go}>{busy ? 'Suppression…' : 'Oui, supprimer'}</button><button type="button" className="btn" disabled={busy} onClick={() => setSure(false)}>Non</button></div></div>}
+    {n > 0 && !sure && <button type="button" className="btn wide" style={{ marginTop: 8 }} disabled={busy} onClick={skip}>Garder, mais ne plus compter</button>}
   </Sheet>;
 }
 

@@ -2,32 +2,37 @@
 import { I } from '@/lib/icons';
 import Boundary from './Boundary';
 import { useCallback, useEffect, useState } from 'react';
+import lazy from 'next/dynamic';
 import Link from 'next/link';
 import InstallBar from '@/components/InstallBar';
-import Owner from './Owner';
-import Markets from './Markets';
 import { RequestAccess, Suspended, type Access } from './Access';
 import { sb, SHOP_SLUG, shopBase, authProviders } from '@/lib/supabase';
 import { errText, num } from '@/lib/format';
 import Orders from './Orders';
-import Products from './Products';
-import Zones from './Zones';
-import Team from './Team';
-import Settings from './Settings';
-import Invoices from './Invoices';
-import DashboardView from './Dashboard';
-import Clients from './Clients';
-import Cap from '@/components/admin/Cap';
 import Cockpit from './Cockpit';
-import ClientFile from './ClientFile';
 import Backup from './Backup';
-import Studio from './Studio';
-import Veille from './Veille';
-import Finance from './Finance';
-import Ads from './Ads';
 import { playSound, getPref } from '@/lib/sounds';
 import OrderAlarm, { orderAlarm } from '@/components/OrderAlarm';
 import { ZelvoLogo, ThemeButton } from '../Brand';
+
+// Chaque page du menu se télécharge quand on en a besoin ; les plus utilisées sont préparées en silence.
+const Wait = () => <p className="muted" style={{ marginTop: 24 }}>Chargement…</p>;
+const PAGES: Record<string, () => Promise<any>> = { Owner: () => import('./Owner'), Markets: () => import('./Markets'), Products: () => import('./Products'), Zones: () => import('./Zones'), Team: () => import('./Team'), Settings: () => import('./Settings'), Invoices: () => import('./Invoices'), Clients: () => import('./Clients'), ClientFile: () => import('./ClientFile'), Studio: () => import('./Studio'), Veille: () => import('./Veille'), Finance: () => import('./Finance'), Ads: () => import('./Ads'), Dashboard: () => import('./Dashboard'), Cap: () => import('./Cap') };
+const Owner: any = lazy(() => import('./Owner'), { loading: Wait, ssr: false });
+const Markets: any = lazy(() => import('./Markets'), { loading: Wait, ssr: false });
+const Products: any = lazy(() => import('./Products'), { loading: Wait, ssr: false });
+const Zones: any = lazy(() => import('./Zones'), { loading: Wait, ssr: false });
+const Team: any = lazy(() => import('./Team'), { loading: Wait, ssr: false });
+const Settings: any = lazy(() => import('./Settings'), { loading: Wait, ssr: false });
+const Invoices: any = lazy(() => import('./Invoices'), { loading: Wait, ssr: false });
+const Clients: any = lazy(() => import('./Clients'), { loading: Wait, ssr: false });
+const ClientFile: any = lazy(() => import('./ClientFile'), { loading: Wait, ssr: false });
+const Studio: any = lazy(() => import('./Studio'), { loading: Wait, ssr: false });
+const Veille: any = lazy(() => import('./Veille'), { loading: Wait, ssr: false });
+const Finance: any = lazy(() => import('./Finance'), { loading: Wait, ssr: false });
+const Ads: any = lazy(() => import('./Ads'), { loading: Wait, ssr: false });
+const DashboardView: any = lazy(() => import('./Dashboard'), { loading: Wait, ssr: false });
+const Cap: any = lazy(() => import('./Cap'), { loading: Wait, ssr: false });
 
 export default function Admin() {
   const [session, setSession] = useState<any>(undefined);
@@ -214,18 +219,28 @@ function Dashboard({ session }: { session: any }) {
   const setTab = useCallback((t: string) => { setTabRaw(t); setSheet(false); try { history.replaceState(null, '', '#' + t); } catch {} window.scrollTo({ top: 0 }); }, []);
   useEffect(() => { const h = location.hash.slice(1); if (h && (TITLES[h] || h === 'home')) setTabRaw(h); }, []);
 
-  const [access, setAccess] = useState<Access>(null); const [ownerN, setOwnerN] = useState(0);
+  const [weak, setWeak] = useState(false); const [slow, setSlow] = useState(false); const [access, setAccess] = useState<Access>(null); const [ownerN, setOwnerN] = useState(0);
+  // Dernière fiche de la boutique gardée sur ce téléphone : l'écran s'ouvre tout de suite, puis se met à jour.
+  const keep = () => { try { const x = JSON.parse(localStorage.getItem('zs-shop') || 'null'); return x?.uid === session?.user?.id ? x.shop : null; } catch { return null; } };
+  const drop = () => { try { localStorage.removeItem('zs-shop'); } catch {} };
+  useEffect(() => { const k = keep(); if (k) setShop((v: any) => v || k); const t = setTimeout(() => { for (const n of ['Products', 'Clients', 'Team']) PAGES[n]().catch(() => {}); }, 5000); return () => clearTimeout(t); }, []); // eslint-disable-line
   const loadShop = useCallback(async () => {
-    const { data: acc } = await sb().rpc('my_access');
+    // Tout part en même temps (au lieu de trois attentes à la suite).
+    const known = keep()?.id; const uid = session?.user?.id;
+    const [{ data: acc, error: e1 }, { data: mem, error: e2 }, first] = await Promise.all([sb().rpc('my_access'), sb().rpc('my_memberships'), known ? sb().from('shops').select('*').eq('id', known).maybeSingle() : Promise.resolve({ data: null })]) as any[];
+    // Réseau coupé : ce n'est pas une boutique absente. On garde l'écran ouvert ou on le dit, puis on réessaie tout seul.
+    if (e2 || (e1 && !mem?.length)) { setWeak(true); return; }
     setAccess(acc || null);
-    if (acc?.suspended) { setShop(null); return; }
-    const { data: mem } = await sb().rpc('my_memberships');
+    if (acc?.suspended) { setWeak(false); drop(); setShop(null); return; }
     const admin = (mem || []).find((m: any) => m.role === 'owner' || m.role === 'manager');
-    if (!admin) { setShop(null); return; }
-    const { data } = await sb().from('shops').select('*').eq('id', admin.shop_id).single();
-    setShop(data || null);
-  }, []);
+    if (!admin) { setWeak(false); drop(); setShop(null); return; }
+    const data = first?.data?.id === admin.shop_id ? first.data : (await sb().from('shops').select('*').eq('id', admin.shop_id).single()).data;
+    if (!data) { setWeak(true); return; }
+    setWeak(false); setShop(data); if (data && uid) try { localStorage.setItem('zs-shop', JSON.stringify({ uid, shop: Object.fromEntries(Object.entries(data).filter(([k]) => !/token|secret|key/i.test(k))) })); } catch {}
+  }, [session?.user?.id]);
   useEffect(() => { loadShop(); }, [loadShop]);
+  useEffect(() => { if (!weak) return; const go = () => { loadShop(); }; const t = setInterval(go, 6000); window.addEventListener('online', go); return () => { clearInterval(t); window.removeEventListener('online', go); }; }, [weak, loadShop]);
+  useEffect(() => { if (shop !== undefined) return; const t = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(t); }, [shop]);
   useEffect(() => { if (!access?.owner) return; sb().rpc('platform_overview').then(({ data }: any) => setOwnerN((data?.requests || []).filter((r: any) => r.status === 'pending').length)); }, [access?.owner]);
 
   // Nombre de commandes à appeler (pastille rouge du menu)
@@ -278,6 +293,7 @@ function Dashboard({ session }: { session: any }) {
     return () => { sb().removeChannel(ch); };
   }, [shop]);
 
+  if (shop === undefined && (weak || slow)) return <main className="wrap" style={{ maxWidth: 440 }}><div className="panel" style={{ marginTop: 40 }} role="status"><h1 style={{ fontSize: 22, marginTop: 0 }}>Connexion internet faible</h1><p className="muted">Vous êtes toujours connecté. Votre boutique s’ouvrira toute seule dès que le réseau revient.</p><button type="button" className="btn primary wide" onClick={() => loadShop()}>Réessayer</button></div></main>;
   if (shop === undefined) return <main className="wrap"><p className="muted" style={{ marginTop: 40 }}>Chargement…</p></main>;
   if (shop === null) {
     if (access?.suspended) return <Suspended a={access.suspended} />;
@@ -295,7 +311,7 @@ function Dashboard({ session }: { session: any }) {
         <nav>{nav.map(([g, items]) => <div key={g || 'main'}>{g && <div className="zs-sec">{g}</div>}{items.map(item)}</div>)}</nav>
         <div className="zs-foot">
           <Link href={shopBase(shop.slug) || '/'} target="_blank" className="zs-shop"><Ico k="shop" />Voir la boutique</Link>
-          <div className="zs-row"><ThemeButton /><button type="button" className="btn sm" onClick={() => sb().auth.signOut()}>Quitter</button><span className="zs-z"><ZelvoLogo size={20} /></span></div>
+          <div className="zs-row"><ThemeButton /><button type="button" className="btn sm" onClick={() => { drop(); sb().auth.signOut(); }}>Quitter</button><span className="zs-z"><ZelvoLogo size={20} /></span></div>
         </div>
       </aside>
       <main className="zs-main">

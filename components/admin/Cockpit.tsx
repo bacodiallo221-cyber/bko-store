@@ -1,4 +1,5 @@
 'use client';
+import { keep, seen } from '@/lib/memo';
 import { CapCard } from './Cap';
 import { DayReport } from './Daily';
 import { I } from '@/lib/icons';
@@ -81,7 +82,7 @@ function Curve({ days, prev }: { days: any[]; prev: any[] }) {
 
 export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast: (m: string) => void; onGo: (t: string) => void; pulse: number }) {
   const [per, setPer] = useState(() => { try { return localStorage.getItem('zelvo-per') || '7d'; } catch { return '7d'; } });
-  const [d, setD] = useState<any>(null); const [pv, setPv] = useState<any>(null); const [ch, setCh] = useState<any>(null); const [mo, setMo] = useState<any>(null); const [ck, setCk] = useState<any>(null);
+  const [m0] = useState<any>(() => seen('cp' + shop.id + per) || {}); const [d, setD] = useState<any>(m0.d || null); const [pv, setPv] = useState<any>(m0.pv || null); const [ch, setCh] = useState<any>(m0.ch || null); const [mo, setMo] = useState<any>(m0.mo || null); const [ck, setCk] = useState<any>(m0.ck || null);
   const [rep, setRep] = useState(false); const [goal, setGoal] = useState(0); const [editGoal, setEditGoal] = useState(false); const [dark, setDark] = useState(false);
   useEffect(() => { try { setGoal(Number(localStorage.getItem('zelvo-goal-' + shop.id)) || 0); } catch {} }, [shop.id]);
   useEffect(() => { const f = () => setDark(document.documentElement.getAttribute('data-theme') === 'dark' || (!document.documentElement.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches)); f(); const o = new MutationObserver(f); o.observe(document.documentElement, { attributes: true }); return () => o.disconnect(); }, []);
@@ -96,12 +97,13 @@ export default function Cockpit({ shop, toast, onGo, pulse }: { shop: any; toast
     if (r1.error) return toast(errText(r1.error));
     setD(r1.data); setPv(r2.data); setCh(len < 7 ? { cur: r3.data, prev: r4.data } : { cur: r1.data, prev: r2.data }); setMo(per === 'month' ? r1.data : r5.data);
     if (!r6.error) setCk(r6.data);
+    keep('cp' + shop.id + per, { d: r1.data, pv: r2.data, ch: len < 7 ? { cur: r3.data, prev: r4.data } : { cur: r1.data, prev: r2.data }, mo: per === 'month' ? r1.data : r5.data, ck: r6.data });
   }, [per, shop.id, toast]);
   useEffect(() => { load(); }, [load, pulse]);
-  useEffect(() => { const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) load(); }, 60000); return () => clearInterval(t); }, [load]);
 
-  const k = useMemo(() => d && ({ net: profit(d), conf: pc(d.confirmed, d.orders), liv: pc(d.delivered, d.confirmed), basket: d.delivered ? Math.round(d.revenue / d.delivered) : 0, cpl: d.delivered ? Math.round(d.ads / d.delivered) : 0 }), [d]);
-  const kp = useMemo(() => pv && ({ net: profit(pv), conf: pc(pv.confirmed, pv.orders), liv: pc(pv.delivered, pv.confirmed), basket: pv.delivered ? Math.round(pv.revenue / pv.delivered) : 0, cpl: pv.delivered ? Math.round(pv.ads / pv.delivered) : 0 }), [pv]);
+  const k = useMemo(() => d && ({ net: profit(d), conf: pc(d.confirmed, d.orders), liv: pc(d.delivered, d.delivered + d.refused), basket: d.delivered ? Math.round(d.revenue / d.delivered) : 0, cpl: d.delivered ? Math.round(d.ads / d.delivered) : 0 }), [d]);
+  const kp = useMemo(() => pv && ({ net: profit(pv), conf: pc(pv.confirmed, pv.orders), liv: pc(pv.delivered, pv.delivered + pv.refused), basket: pv.delivered ? Math.round(pv.revenue / pv.delivered) : 0, cpl: pv.delivered ? Math.round(pv.ads / pv.delivered) : 0 }), [pv]);
   const label = PER.find((p) => p[0] === per)!;
   const hour = new Date().getHours();
   const today = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });

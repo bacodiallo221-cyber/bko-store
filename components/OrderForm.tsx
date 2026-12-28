@@ -1,10 +1,11 @@
 'use client';
+import { mob } from '@/lib/img';
 import { I } from '@/lib/icons';
 import { useShop } from '@/lib/shopctx';
 import PayNotice from './PayNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { sb } from '@/lib/supabase';
+import { pub } from '@/lib/env';
 import { mlPhone, fmtPhone, waLink, showPhone, intlDigits } from '@/lib/phone';
 import { fmt, num, errText } from '@/lib/format';
 import { feeAt } from '@/lib/fees';
@@ -144,7 +145,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     const t = setTimeout(() => {
       const k = ph.digits + '|' + name.trim() + '|' + (qty);
       if (k === leadKey.current) return; leadKey.current = k;
-      sb().rpc('save_lead', { p_slug: SLUG, p_product: product.id, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: (typeof quart === 'string' && quart.trim()) || (typeof city === 'string' && city.trim()) || null }).then(() => {}, () => {});
+      pub('save_lead', { p_slug: SLUG, p_product: product.id, p_name: name.trim(), p_phone: ph.digits, p_qty: qty, p_place: (typeof quart === 'string' && quart.trim()) || (typeof city === 'string' && city.trim()) || null }).then(() => {}, () => {});
     }, 2500);
     return () => clearTimeout(t);
   }, [phone, name]);
@@ -162,7 +163,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     const zoneId = mode === 'bus' ? (busZone || otherCity || busZones[0])?.id : (distZone?.id || legacyId);
     const where = mode === 'bus' ? (town?.name || city.trim()) + (via ? ' · ' + via : '') : (quart.trim() || 'Position partagée');
     setBusy(true);
-    const { data, error } = await sb().rpc('place_order', {
+    const { data, error } = await pub('place_order', {
       p_slug: SLUG, p_product: product.id, p_quantity: qty, p_option: opt, p_name: name.trim(), p_phone: ph.digits,
       p_zone: zoneId, p_landmark: where, p_optin: true, p_ready: true,
       p_lat: mode === 'bko' && gps ? gps[0] : null, p_lng: mode === 'bko' && gps ? gps[1] : null,
@@ -182,14 +183,14 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
     setDown(false);
     try { fetch('/api/push-order', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ slug: SLUG, number: data.number }) }).catch(() => {}); } catch { /* alerte facultative */ }
     let dataX = data;
-    try { if (sessionStorage.getItem('zv-exit') === '1') { const r = await sb().rpc('apply_exit_offer', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (Number(r.data) > 0) { dataX = { ...dataX, total: dataX.total - Number(r.data) }; sessionStorage.removeItem('zv-exit'); } } } catch { /* facultatif */ }
-    if (bump && data.upsell) { const r = await sb().rpc('add_upsell', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (!r.error && r.data) { dataX = { ...dataX, total: r.data.total, upsell: null, bumped: data.upsell.name }; setUpsellState('added'); } }
+    try { if (sessionStorage.getItem('zv-exit') === '1') { const r = await pub('apply_exit_offer', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (Number(r.data) > 0) { dataX = { ...dataX, total: dataX.total - Number(r.data) }; sessionStorage.removeItem('zv-exit'); } } } catch { /* facultatif */ }
+    if (bump && data.upsell) { const r = await pub('add_upsell', { p_slug: SLUG, p_number: data.number, p_phone: ph.digits }); if (!r.error && r.data) { dataX = { ...dataX, total: r.data.total, upsell: null, bumped: data.upsell.name }; setUpsellState('added'); } }
     setDone({ ...dataX, at: Date.now(), phone: ph.digits, items: [qty + ' × ' + product.name + (product.options?.length > 1 ? ' (' + opt + ')' : ''), ...(dataX.bumped ? ['1 × ' + dataX.bumped] : [])] });
     try { const w = window as any; const eid = SLUG + '-' + data.number; w.fbq?.('track', 'Purchase', { value: dataX.total, currency: 'XOF', content_ids: [product.id], content_type: 'product', num_items: qty }, { eventID: eid }); w.ttq?.track?.('CompletePayment', { value: dataX.total, currency: 'XOF', content_id: product.id, content_type: 'product', quantity: qty }, { event_id: eid }); } catch {}
   }
 
   async function addUpsell() {
-    const { data, error } = await sb().rpc('add_upsell', { p_slug: SLUG, p_number: done.number, p_phone: done.phone });
+    const { data, error } = await pub('add_upsell', { p_slug: SLUG, p_number: done.number, p_phone: done.phone });
     if (error) { setUpsellState('no'); return; }
     setDone({ ...done, total: data.total, items: [...done.items, '1 × ' + done.upsell.name] }); setUpsellState('added');
   }
@@ -256,7 +257,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <div className="ck-offers">{packs.map((k: any) => (
             <button type="button" key={k.quantity} className={'ck-of' + (qty === k.quantity ? ' on' : '')} onClick={() => { setQty(k.quantity); setQtyText(''); }}>
               {k.highlight && <span className="ck-rib">Meilleure offre</span>}
-              {product.images?.[0] ? <span className="of-pic" aria-hidden="true"><img src={product.images[0]} alt="" loading="lazy" /><i>×{k.quantity}</i></span> : <span className="rd" />}
+              {product.images?.[0] ? <span className="of-pic" aria-hidden="true"><img src={mob(product.images[0])} alt="" loading="lazy" /><i>×{k.quantity}</i></span> : <span className="rd" />}
               <span className="of-tx"><b>{k.quantity} pièce{k.quantity > 1 ? 's' : ''}</b>
                 <small className={k.free_shipping ? '' : 'n'}>{k.free_shipping ? <><span className="of-l">{I.gift} Livraison offerte</span>{saveOf(k) > 0 && <span className="of-l">Vous gagnez {num(saveOf(k))} F</span>}</> : (flat ? (feeAt(product.client_fees, k.quantity, flat.fee) ? '+ ' + num(feeAt(product.client_fees, k.quantity, flat.fee)) + ' F de livraison' : (I.gift + ' Livraison offerte à ') + (shop.city_label || 'Bamako')) : '+ livraison selon le lieu')}</small></span>
               <span className="p">{num(k.bundle_price)}{(product.compare_price || k.quantity > 1) && <s>{num((product.compare_price || product.price) * k.quantity)}</s>}</span>
@@ -366,7 +367,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
               <button type="button" className="link" onClick={() => go(1)}>{I.pencil} Modifier mes informations</button></div>
             {loyalty > 0 && <div className="ln loy"><span>{I.gift} Déjà client ? −{loyalty} % appliqués automatiquement si votre numéro a déjà commandé</span></div>}
             {product.bump && <label className={'ck-bump' + (bump ? ' on' : '')}><input type="checkbox" checked={bump} onChange={(e) => setBump(e.target.checked)} />
-              {product.bump.image && <img src={product.bump.image} alt="" />}<span><b>Ajouter {product.bump.name}</b><small>{product.bump.regular > product.bump.price && <s>{num(product.bump.regular)} F</s>} {num(product.bump.price)} F seulement avec cette commande · même colis</small></span></label>}
+              {product.bump.image && <img src={mob(product.bump.image)} alt="" />}<span><b>Ajouter {product.bump.name}</b><small>{product.bump.regular > product.bump.price && <s>{num(product.bump.regular)} F</s>} {num(product.bump.price)} F seulement avec cette commande · même colis</small></span></label>}
             {exitOff > 0 && <div className="ln loy"><span>{I.gift} Offre de bienvenue</span><b>−{fmt(exitOff)}</b></div>}
             <div className="tot"><span>{busAfter ? 'Produits, + frais d’envoi' : mode === 'bus' ? 'Total à payer après la preuve d’envoi' : 'Total à payer à la livraison'}</span><b>{fmt(total + (bump && product.bump ? product.bump.price : 0) - exitOff)}</b></div>
           </div>

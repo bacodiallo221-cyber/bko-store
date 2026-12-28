@@ -36,25 +36,52 @@ export const when = (t: string) => {
 };
 
 // Envoi d'un fichier dans le dossier de la boutique (photos, GIF, vidéos courtes).
-// Photos allégées avant l'envoi (1 600 px max, WebP ou JPEG) : la page s'ouvre vite même en 3G et consomme peu de données.
-export async function shrink(file: File): Promise<File> {
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 250_000 || typeof document === 'undefined') return file;
-  try {
-    const bmp: any = typeof createImageBitmap === 'function' ? await createImageBitmap(file) : await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(file); });
-    const w0 = bmp.width, h0 = bmp.height; const k = Math.min(1, 1600 / Math.max(w0, h0));
-    const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
-    const g = c.getContext('2d'); if (!g) return file; g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, c.width, c.height);
-    const enc = (t: string, q: number) => new Promise<Blob | null>((r) => c.toBlob(r, t, q));
-    let b = await enc('image/webp', 0.82); if (!b || b.type !== 'image/webp') b = await enc('image/jpeg', 0.85);
-    if (!b || b.size >= file.size) return file;
-    const ext = b.type === 'image/webp' ? '.webp' : '.jpg';
-    return new File([b], file.name.replace(/\.[^.]+$/, '') + ext, { type: b.type });
-  } catch { return file; }
+// Photos : la netteté d'abord. Moins de 2 048 px et de 900 Ko : le fichier part tel quel, sans aucune retouche.
+type Pic = { im: any; w: number; h: number };
+async function readPic(file: Blob): Promise<Pic> {
+  const im: any = typeof createImageBitmap === 'function' ? await createImageBitmap(file) : await new Promise((res, rej) => { const x = new Image(); x.onload = () => res(x); x.onerror = rej; x.src = URL.createObjectURL(file); });
+  return { im, w: im.width, h: im.height };
+}
+async function encode(p: Pic, max: number, q: number): Promise<Blob | null> {
+  const k = Math.min(1, max / Math.max(p.w, p.h)); const c = document.createElement('canvas'); c.width = Math.round(p.w * k); c.height = Math.round(p.h * k);
+  const g = c.getContext('2d'); if (!g) return null; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(p.im, 0, 0, c.width, c.height);
+  const enc = (t: string, x: number) => new Promise<Blob | null>((r) => c.toBlob(r, t, x)); const b = await enc('image/webp', q); if (b && b.type === 'image/webp') return b;
+  g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); return enc('image/jpeg', Math.min(0.95, q + 0.02)); // iPhone : pas de WebP à l'écriture
+}
+const isPhoto = (f: Blob) => /^image\/(jpeg|png|webp)$/.test(f.type) && typeof document !== 'undefined';
+const named = (b: Blob, name: string) => new File([b], name.replace(/\.[^.]+$/, '') + (b.type === 'image/webp' ? '.webp' : '.jpg'), { type: b.type });
+export async function shrink(file: File, max = 2048, over = 900_000): Promise<File> {
+  if (!isPhoto(file)) return file;
+  try { const p = await readPic(file); if (Math.max(p.w, p.h) <= max && file.size <= over) return file; const b = await encode(p, max, 0.92); return b && (b.size < file.size || Math.max(p.w, p.h) > max) ? named(b, file.name) : file; } catch { return file; }
 }
 export async function uploadFile(sb: any, shopId: string, file0: File, folder = 'media') {
-  const file = await shrink(file0);
-  const path = shopId + '/' + folder + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '-' + file.name.replace(/[^a-zA-Z0-9.]/g, '_').slice(-40);
-  const { error } = await sb.storage.from('produits').upload(path, file, { upsert: false, contentType: file.type });
-  if (error) throw error;
-  return sb.storage.from('produits').getPublicUrl(path).data.publicUrl as string;
+  const base = shopId + '/' + folder + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '-'; const st = sb.storage.from('produits');
+  const put = async (path: string, f: Blob) => { const { error } = await st.upload(path, f, { upsert: false, contentType: f.type, cacheControl: '31536000' }); if (error) throw error; return st.getPublicUrl(path).data.publicUrl as string; };
+  const clean = (n: string) => n.replace(/[^a-zA-Z0-9.]/g, '_').slice(-40);
+  // Grande photo : une version très nette et une version à la taille d'un téléphone.
+  if (isPhoto(file0) && folder !== 'recus') {
+    try {
+      const p = await readPic(file0);
+      if (Math.max(p.w, p.h) > 1400) {
+        const hd = await encode(p, 2048, 0.92), m = await encode(p, 1320, 0.9);
+        if (hd && m && hd.type === m.type) { const ext = hd.type === 'image/webp' ? '.webp' : '.jpg'; const n = base + clean(file0.name.replace(/\.[^.]+$/, '')); await put(n + '-hd-m' + ext, m); return await put(n + '-hd' + ext, hd); }
+      }
+    } catch { /* sinon : envoi simple ci-dessous */ }
+  }
+  const file = await shrink(file0); return put(base + clean(file.name), file);
+}
+// Photos déjà en ligne, trop lourdes : même netteté à l'écran, mais avec une copie prévue pour le téléphone. L'originale reste dans le stockage.
+export async function preparePhotos(sb: any, shop: any, list: any[], step: (t: string) => void) {
+  const re = /https?:\/\/[^"'\s)]+\/object\/public\/produits\/[^"'\s)]+\.(?:jpe?g|png|webp)/gi; const done = new Map<string, string>(); let n = 0, small = 0;
+  const one = async (u: string) => {
+    if (done.has(u) || /-hd(-m)?\.\w+$/.test(u)) return; done.set(u, u);
+    try { const b = await fetch(u).then((r) => (r.ok ? r.blob() : null)); if (!b) return; const p = await readPic(b); const side = Math.max(p.w, p.h); if (side < 1000) small++; if (side <= 1400) return;
+      const v = await uploadFile(sb, shop.id, new File([b], (u.split('/').pop() || 'photo.jpg').slice(-30), { type: b.type }), 'produits'); if (/-hd\./.test(v)) { done.set(u, v); n++; step(n + ' photo' + (n > 1 ? 's' : '') + ' prête' + (n > 1 ? 's' : '') + '…'); } } catch { /* photo illisible : on la laisse telle quelle */ }
+  };
+  for (const p of list) {
+    const raw = JSON.stringify({ images: p.images || [], blocks: p.blocks || [] }); for (const u of Array.from(new Set(raw.match(re) || []))) await one(u);
+    const next = raw.replace(re, (u) => done.get(u) || u); if (next === raw) continue;
+    const { error } = await sb.from('products').update(JSON.parse(next)).eq('id', p.id).eq('shop_id', shop.id); if (error) throw error;
+  }
+  return { n, small };
 }

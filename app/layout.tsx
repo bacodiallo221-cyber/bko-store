@@ -3,6 +3,7 @@ import './globals.css';
 import './luxe.css';
 import type { Metadata, Viewport } from 'next';
 import { ShopProvider } from '@/lib/shopctx';
+import { SB_URL } from '@/lib/env';
 import { currentSlug, getStore, siteUrl } from '@/lib/store';
 
 // Titre, description et aperçu de lien (WhatsApp, Facebook) au nom de la boutique ouverte.
@@ -27,6 +28,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="fr" suppressHydrationWarning>
       <head>
+        <link rel="preconnect" href={SB_URL} crossOrigin="" /><link rel="preconnect" href={SB_URL} />
         <link rel="preload" href="/icones.woff2" as="font" type="font/woff2" crossOrigin="" />
         <link rel="preload" href="/titre.woff2" as="font" type="font/woff2" crossOrigin="" />
         <link rel="preload" href="/texte.woff2" as="font" type="font/woff2" crossOrigin="" />

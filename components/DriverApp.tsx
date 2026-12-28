@@ -39,25 +39,39 @@ const hm = (t: string) => new Date(t).toLocaleString('fr-FR', { weekday: 'short'
 const first = (n: string) => (n || '').trim().split(/\s+/)[0];
 const maps = (q: string) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
 
+// Fiche du membre gardée sur son téléphone (jamais les commandes ni les clients) : l'app s'ouvre sans attendre le réseau.
+const remembered = (uid?: string): Me | null => { try { const x = JSON.parse(localStorage.getItem('lv-me') || 'null'); return x && x.uid === uid && x.me?.contract_ok !== false ? x.me : null; } catch { return null; } };
+const forget = () => { try { localStorage.removeItem('lv-me'); localStorage.removeItem('lv-pos'); } catch {} };
+let early: { at: number; p: Promise<any[]> } | null = null;
+
 export default function DriverApp() {
   const [state, setState] = useState<'load' | 'login' | 'owner' | 'app' | 'slow'>('load');
   const [me, setMe] = useState<Me | null>(null);
   const boot = useCallback(async () => {
     const { data: { session } } = await sb().auth.getSession();
-    if (!session) return setState('login');
+    if (!session) { forget(); return setState('login'); }
+    // Écran immédiat avec sa dernière fiche (sans données de clients), et les listes partent en même temps que la vérification.
+    const mem = remembered(session.user?.id); if (mem) { setMe((v) => v || mem); setState((v) => (v === 'load' ? 'app' : v)); }
+    if (mem?.kind !== 'closeur') early = { at: Date.now(), p: Promise.all([sb().rpc('driver_calls'), sb().rpc('driver_deliveries'), sb().rpc('driver_delegations'), sb().rpc('driver_errands_list')]) };
     // Réseau lent à l'ouverture : on réessaie, on ne redemande jamais le code pour ça.
+    // Rien après 8 secondes : on le dit, pendant que l'app continue d'essayer toute seule.
+    const late = setTimeout(() => setState((v) => (v === 'load' ? 'slow' : v)), 8000);
     let data: any = null, error: any = null;
     for (let i = 0; i < 4; i++) { const r = await sb().rpc('driver_me'); data = r.data; error = r.error; if (data || !error) break; await new Promise((ok) => setTimeout(ok, 1200 * (i + 1))); }
-    if (data) { setMe(data); setState('app'); return; }
-    if (error) return setState('slow');
+    clearTimeout(late);
+    if (data) { setMe(data); setState('app'); try { localStorage.setItem('lv-me', JSON.stringify({ uid: session.user?.id, me: data })); } catch {} return; }
+    if (error) { if (!mem) setState('slow'); return; }
+    forget();
     setState(session.user?.is_anonymous ? 'login' : 'owner');
   }, []);
   useEffect(() => { boot(); }, [boot]);
-  if (state === 'load') return <div className="lv lv-center"><i className="lv-spin" /></div>;
-  if (state === 'slow') return <div className="lv lv-center"><div className="lv-card lv-narrow"><h1>Connexion internet faible</h1><p className="lv-mute">Vous êtes toujours connecté. Vérifiez le réseau, puis réessayez.</p><button type="button" className="lv-btn ink" onClick={() => { setState('load'); boot(); }}>Réessayer</button></div></div>;
+  // Réseau revenu : l'app se rouvre toute seule.
+  useEffect(() => { if (state !== 'slow') return; const go = () => { boot(); }; const t = setInterval(go, 10000); window.addEventListener('online', go); return () => { clearInterval(t); window.removeEventListener('online', go); }; }, [state, boot]);
+  if (state === 'load') return <div className="lv lv-center" role="status" aria-label="Ouverture en cours"><i className="lv-spin" /></div>;
+  if (state === 'slow') return <div className="lv lv-center"><div className="lv-card lv-narrow"><h1>Connexion internet faible</h1><p className="lv-mute">Vous êtes toujours connecté. L’application réessaie toute seule.</p><button type="button" className="lv-btn ink" onClick={() => { setState('load'); boot(); }}>Réessayer</button></div></div>;
   if (state === 'owner') return <div className="lv lv-center"><div className="lv-card lv-narrow"><h1>Espace livreur</h1><p className="lv-mute">Ce téléphone est connecté comme vendeur. Ouvrez cette page sur le téléphone du livreur.</p><a className="lv-btn ink" href="/admin">Aller à l’espace vendeur</a><button type="button" className="lv-btn ghost" onClick={async () => { await sb().auth.signOut(); setState('login'); }}>Se déconnecter et entrer comme livreur</button></div></div>;
   if (state === 'login') return <Login onDone={boot} />;
-  const out = async () => { await sb().auth.signOut(); setMe(null); setState('login'); };
+  const out = async () => { forget(); await sb().auth.signOut(); setMe(null); setState('login'); };
   // Contrat d'engagement : à accepter avant tout (première ouverture, ou après une modification par la boutique).
   if (me!.contract_ok === false) return <ContractGate me={me!} onDone={boot} onOut={out} />;
   const app = me!.kind === 'closeur' ? <CloserHome me={me!} onOut={out} /> : <Home me={me!} onOut={out} />;
@@ -160,12 +174,14 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
   const say = (m: string) => { setToast(m); setTimeout(() => setToast(''), 2600); };
   const seen = useRef<Set<string> | null>(null);
   const [cp, setCp] = useState<Record<string, { call_pay: number; counted: boolean }>>({});
-  const [mine, setMine] = useState<any[]>([]); const paid = !(me.cash_mode || me.kind === 'agence') && me.home !== false;
+  const [net, setNet] = useState(false); const [paye, setPaye] = useState<Paye | null>(null); const [mine, setMine] = useState<any[]>([]); const paid = !(me.cash_mode || me.kind === 'agence') && me.home !== false;
   const [px, setPx] = useState<{ base: number; areas: any[] } | null>(null);
   useEffect(() => { if (paid) sb().rpc('driver_prices').then(({ data }: any) => setPx(data || null), () => {}); }, [paid]);
   const load = useCallback(async () => {
     sb().rpc('driver_my_stock').then(({ data }: any) => setMine(data || []));
-    const [a, b, g, e] = await Promise.all([sb().rpc('driver_calls'), sb().rpc('driver_deliveries'), sb().rpc('driver_delegations'), sb().rpc('driver_errands_list')]);
+    const go = early && Date.now() - early.at < 8000 ? early.p : Promise.all([sb().rpc('driver_calls'), sb().rpc('driver_deliveries'), sb().rpc('driver_delegations'), sb().rpc('driver_errands_list')]); early = null;
+    const pay = sb().rpc('driver_gains', { p_from: day(0), p_to: day(0) }); const [a, b, g, e] = await go;
+    pay.then(({ data }: any) => data && setPaye(data), () => {});
     if (!e.error) setErrs(e.data || []);
     if (!a.error) {
       // Nouvelle commande à appeler : son + vibration (le livreur-closeur doit rappeler vite).
@@ -181,7 +197,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       if (ids.length) { const r = await sb().rpc('driver_call_pay', { p_orders: ids }); if (!r.error) setCp(Object.fromEntries((r.data || []).map((x: any) => [x.order_id, x]))); }
     }
     if (!g.error) setDg(Object.fromEntries((g.data || []).map((x: any) => [x.order_id, x])));
-    if (a.error || b.error) say(msg(b.error || a.error));
+    setNet(!!(a.error && b.error)); if (a.error || b.error) say(msg(b.error || a.error));
   }, []);
   useEffect(() => { load(); const t = setInterval(load, 30000); const f = () => document.visibilityState === 'visible' && load(); const g = () => load(); document.addEventListener('visibilitychange', f); window.addEventListener('zelvo-refresh', g); return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); window.removeEventListener('zelvo-refresh', g); }; }, [load]);
   useEffect(() => { if (me.accent) document.documentElement.style.setProperty('--lv-acc', me.accent); }, [me.accent]);
@@ -190,12 +206,11 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
   const active = (dels || []).filter(open);
   const done = (dels || []).filter((d) => !open(d));
   const will = active.reduce((a, d) => a + (d.course || 0) + (cp[d.order_id]?.call_pay || 0), 0);
-  const toGive = done.filter((d) => d.status === 'livree' && !d.by_bus).reduce((a, d) => a + d.amount_due, 0);
+  const toGive = paye ? paye.cash : done.filter((d) => d.status === 'livree' && !d.by_bus).reduce((a, d) => a + d.amount_due, 0);
   const isToday = (t: string | null) => !!t && new Date(t).toDateString() === new Date().toDateString();
   const todayDone = done.filter((d) => isToday(d.closed_at));
   const errDone = errs.filter((x) => x.status === 'fait' && isToday(x.done_at));
-  const gains = todayDone.reduce((a, d) => a + (d.earning || 0), 0) + errDone.reduce((a, x) => a + x.fee, 0);
-  const refunds = todayDone.reduce((a, d) => a + (d.by_bus ? d.bus_fee_paid || 0 : 0), 0);
+  const auj = (paye?.days || [])[0]; const gains = auj ? auj.livraison + auj.commission + auj.autre : todayDone.reduce((a, d) => a + (d.earning || 0), 0) + errDone.reduce((a, x) => a + x.fee, 0);
   const missing = (dels || []).filter((d) => d.by_bus && d.handed && (d.bus_fee_paid == null || !d.has_receipt));
   const dueCalls = (calls || []).filter((c) => !c.scheduled_for || new Date(c.scheduled_for) <= new Date(Date.now() + 30 * 60000));
   useEffect(() => { if (calls && dels && tab === 'appeler' && !calls.length && (active.length || me.closers_on)) setTab('livrer'); }, [calls, dels]); // eslint-disable-line
@@ -215,6 +230,8 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
     setSheet(null); say(r === 'livree' ? 'Livré : ' + num(o.amount_due) + ' F à remettre · vous gagnez ' + num(o.course) + ' F' : r === 'refusee' ? 'Refus noté' : r === 'remis' ? 'Colis remis au car' : 'Noté'); load(); return true;
   }
 
+  // Remise et annulation, au même endroit sur chaque colis pas encore remis.
+  const Duo = ({ d }: { d: Del }) => <div className="lv-acts"><button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'remise', o: { ...d, amount_due: d.by_bus ? d.order_amount ?? d.amount_due : d.amount_due } })}>{I.tag} Remise</button><button type="button" className="lv-btn ghost lv-no2" onClick={() => setSheet({ k: 'cancel2', o: d })}>✕ Annuler</button></div>;
   return (
     <div className="lv">
       <header className="lv-top">
@@ -228,12 +245,13 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       <section className="lv-sum">
         {!(me.closers_on && calls && !calls.length) && <button type="button" className={tab === 'appeler' ? 'on' : ''} onClick={() => setTab('appeler')}><b>{calls ? dueCalls.length : '–'}</b><span>À appeler</span>{calls && calls.length > dueCalls.length && <small>+{calls.length - dueCalls.length} plus tard</small>}</button>}
         <button type="button" className={tab === 'livrer' ? 'on' : ''} onClick={() => setTab('livrer')}><b>{dels ? active.length + errs.filter((x) => x.status === 'a_faire').length : '–'}</b><span>À livrer</span>{errs.some((x) => x.status === 'a_faire') && <small>dont {errs.filter((x) => x.status === 'a_faire').length} course{errs.filter((x) => x.status === 'a_faire').length > 1 ? 's' : ''} d’appro</small>}</button>
-        <button type="button" className={tab === 'fini' ? 'on' : ''} onClick={() => setTab('fini')}>{me.cash_mode || me.kind === 'agence' ? <><b>{done.filter((d) => d.status === 'livree').length}</b><span>Livrés (24 h)</span></> : <><b>{num(gains + refunds)}<small> F</small></b><span>Mes gains du jour</span></>}{toGive > 0 && <small>{num(toGive)} F à remettre</small>}</button>
+        <button type="button" className={tab === 'fini' ? 'on' : ''} onClick={() => setTab('fini')}>{me.cash_mode || me.kind === 'agence' ? <><b>{done.filter((d) => d.status === 'livree').length}</b><span>Livrés (24 h)</span></> : <><b>{num(gains)}<small> F</small></b><span>Gagné aujourd’hui</span></>}{toGive > 0 && <small>{num(toGive)} F à remettre</small>}</button>
       </section>
 
       {me.receipts !== false && missing.length > 0 && <button type="button" className="lv-alert" onClick={() => setSheet({ k: 'receipt', o: missing[0] })}><b>{I.triangleAlert} Reçu du car à ajouter ({missing.length})</b><span>Colis n° {missing.map((m) => m.number).join(', ')} : ajoutez le montant et une photo pour être remboursé. Pas de reçu ? C’est prévu.</span></button>}
 
-      {tab === 'appeler' && (calls === null ? <Skel /> : !calls.length ? <Empty t="Aucun client à appeler" s="Quand la boutique vous confie des appels, ils arrivent ici." /> :
+      {net && calls === null && <div className="lv-card" style={{ textAlign: 'center', marginBottom: 12 }}><h1 style={{ fontSize: 20 }}>Connexion internet faible</h1><p className="lv-mute">Vous êtes toujours connecté. Vérifiez le réseau, puis réessayez.</p><button type="button" className="lv-btn ink" onClick={() => load()}>Réessayer</button></div>}
+      {tab === 'appeler' && (calls === null ? (net ? null : <Skel />) : !calls.length ? <Empty t="Aucun client à appeler" s="Quand la boutique vous confie des appels, ils arrivent ici." /> :
         <div className="lv-list">{calls.map((c) => {
           const later = c.scheduled_for && new Date(c.scheduled_for) > new Date(Date.now() + 30 * 60000);
           const wa = waLink(c.customer_phone, `Bonjour ${first(c.customer_name)}, c’est ${first(me.name)} de ${me.shop}. Je vous contacte pour votre commande n° ${c.number} (${items(c.items)}) de ${num(c.amount)} F${c.by_bus ? ', plus les frais d’envoi. Nous envoyons d’abord le colis et la preuve, puis vous payez par Orange Money ou Wave. Vous confirmez ?' : ', à payer à la livraison. Êtes-vous disponible pour la recevoir ?'}`);
@@ -253,7 +271,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
                 <button type="button" onClick={() => setSheet({ k: 'when', o: { ...c, mode: 'programme' } })}>{I.calendar} Programmer</button>
                 <button type="button" className="bad" onClick={() => setSheet({ k: 'cancel', o: c })}>✕ Annuler</button>
               </div>
-              {me.also_closer && <button type="button" className="lv-ask" onClick={() => setSheet({ k: 'remise', o: c })}>{I.messageCircle} Le client demande une réduction ?</button>}
+              <button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'remise', o: c })}>{I.tag} Faire une remise</button>
             </article>);
         })}</div>)}
 
@@ -280,11 +298,13 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
             {d.status === 'confirmee' ? <>
               <button type="button" className="lv-btn acc big" onClick={() => start(d)}>{d.by_bus ? 'Partir déposer le colis' : 'Partir livrer'}</button>
               <div className="lv-acts">{d.customer_phone && <a className="lv-btn ghost" href={telHref(d.customer_phone)} onClick={() => call(d, 'appel')}>{I.phone} Appeler</a>}<button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'edit', o: d })}>{I.pencil} Modifier la commande</button></div>
+              <Duo d={d} />
             </> : d.by_bus ? <>
               <div className="lv-bus"><b>{d.depot_company === 'Autre compagnie' ? (d.landmark || '').split(' · ')[1] || 'Compagnie à choisir avec le client' : d.depot_company}</b><span>{d.depot_company === 'Autre compagnie' ? d.landmark : d.depot_label}</span>{d.depot_lat && d.depot_lng ? <a className="lv-btn ghost" href={maps(d.depot_lat + ',' + d.depot_lng)} target="_blank" rel="noopener">{I.navigation} Aller à la gare</a> : null}</div>
               <button type="button" className="lv-btn acc big" onClick={() => setSheet({ k: 'ticket', o: d })}>Colis déposé pour l’envoi</button>
               {d.customer_phone && <div className="lv-acts"><a className="lv-btn ghost" href={telHref(d.customer_phone)} onClick={() => call(d, 'appel')}>{I.phone} Appeler le client</a></div>}
               <button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'busfail', o: d })}>Envoi impossible aujourd’hui</button>
+              <Duo d={d} />
               <a className="lv-inv" href={'/livreur/facture/' + d.order_id}>{I.receiptText} Facture</a>
             </> : <>
               <div className="lv-acts">{d.customer_phone && <a className="lv-btn acc" href={telHref(d.customer_phone)} onClick={() => call(d, 'appel')}>{I.phone} Appeler</a>}{d.customer_phone && <a className="lv-btn wa" href={waLink(d.customer_phone, `Bonjour ${first(d.customer_name)}, c’est ${first(me.name)}, livreur de ${me.shop}. Je suis en route avec votre commande n° ${d.number}. ${num(d.amount_due)} F à payer à la livraison. Vous êtes bien à ${d.landmark} ?`) || '#'} target="_blank" rel="noopener" onClick={() => call(d, 'whatsapp')}>WhatsApp</a>}<a className="lv-btn ghost" href={maps(d.landmark + ', ' + d.zone_label + ', ' + d.city + ', Mali')} target="_blank" rel="noopener">{I.navigation} Itinéraire</a>{d.customer_phone && <a className="lv-btn ghost" href={smsLink(d.customer_phone, `Bonjour ${first(d.customer_name)}, c’est ${first(me.name)}, livreur de ${me.shop}. Je suis en route avec votre commande n° ${d.number}. ${num(d.amount_due)} F à payer à la livraison.`) || '#'} onClick={() => call(d, 'whatsapp')}>{I.messageCircle} SMS</a>}</div>
@@ -297,15 +317,17 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
                 <button type="button" className="bad" onClick={() => setSheet({ k: 'refuse', o: d })}>Refusé</button>
               </div>
               <button type="button" className="lv-btn ghost" onClick={() => setSheet({ k: 'edit', o: d })}>{I.mapPin} Le client change de quartier</button>
-              <div className="lv-foot"><a className="lv-inv" href={'/livreur/facture/' + d.order_id}>{I.receiptText} Facture</a><button type="button" className="lv-ask" onClick={() => setSheet({ k: 'remise', o: d })}>{I.messageCircle} Le client demande une réduction ?</button></div>
+              <Duo d={d} />
+              <div className="lv-foot"><a className="lv-inv" href={'/livreur/facture/' + d.order_id}>{I.receiptText} Facture</a></div>
             </>}
           </article>))}</div>)}
 
       {px && px.areas.length > 0 && <button type="button" className="lv-btn ghost" style={{ marginTop: 12 }} onClick={() => setSheet({ k: 'prix', o: null })}>{I.mapPin} Mes prix par quartier</button>}
       {tab === 'fini' && (dels === null ? <Skel /> : <>
-        {!(me.cash_mode || me.kind === 'agence') && <div className="lv-gain"><span>Mes gains aujourd’hui</span><b>{num(gains + refunds)} F</b><small>{todayDone.length} course{todayDone.length > 1 ? 's' : ''} · courses {num(gains)} F{refunds ? ' · frais du car à rembourser ' + num(refunds) + ' F' : ''}</small></div>}
+        {paid && <Gains me={me} tick={paye} />}
         {errDone.length > 0 && <div className="lv-list" style={{ marginBottom: 10 }}>{errDone.map((x) => <article key={x.id} className="lv-item small"><div className="lv-ih"><span className="lv-pill vio">{I.shoppingCart} Appro</span><b className="lv-amt">+{num(x.fee)} F</b></div><h3>{x.title}</h3><p className="lv-earn">Payé au vendeur : <b>{num(x.spent || 0)} F</b> · avance {num(x.advance)} F · {x.fee + (x.spent || 0) - x.advance >= 0 ? 'la boutique vous doit ' + num(x.fee + (x.spent || 0) - x.advance) + ' F' : 'à rendre : ' + num(x.advance - x.fee - (x.spent || 0)) + ' F'}</p></article>)}</div>}
-        <div className="lv-cash"><span>Argent à remettre {me.home === false ? 'au closeur' : 'à la boutique'}</span><b>{num(toGive)} F</b><small>{done.filter((d) => d.status === 'livree' && !d.by_bus).length} colis livrés ces dernières 24 h</small></div>
+        <div className="lv-cash"><span>Argent à remettre {me.home === false ? 'au closeur' : 'à la boutique'}</span><b>{num(toGive)} F</b><small>{paye ? (paye.cash_n ? paye.cash_n + ' colis livré' + (paye.cash_n > 1 ? 's' : '') + ', argent pas encore remis' : 'Tout est remis') : ''}</small></div>
+        {done.length > 0 && <h2 className="lv-h2">Colis terminés, dernières 24 h</h2>}
         {!done.length ? <Empty t="Rien de terminé pour l’instant" s="Vos livraisons des dernières 24 heures s’affichent ici." /> :
           <div className="lv-list">{done.map((d) => (
             <article key={d.order_id} className="lv-item small">
@@ -325,6 +347,7 @@ function Home({ me, onOut }: { me: Me; onOut: () => void }) {
       {sheet?.k === 'edit' && <Sheet title={'Modifier · n° ' + sheet.o.number} onClose={() => setSheet(null)}><EditOrder id={sheet.o.order_id} big="lv-btn acc big" onDone={(m) => { setSheet(null); say(m); load(); }} /></Sheet>}
       {sheet?.k === 'when' && <WhenSheet o={sheet.o} onClose={() => setSheet(null)} onOk={(when) => result(sheet.o, sheet.o.mode, { when })} />}
       {sheet?.k === 'cancel' && <CancelSheet o={sheet.o} onClose={() => setSheet(null)} onOk={(reason, note) => result(sheet.o, 'annule', { reason, note })} />}
+      {sheet?.k === 'cancel2' && <CancelSheet o={sheet.o} hint={sheet.o.by_bus ? 'À utiliser avant d’envoyer le colis. Il revient dans le stock : gardez-le ou rapportez-le à la boutique.' : 'À utiliser si le client change d’avis avant votre arrivée. S’il refuse devant vous, touchez plutôt « Refusé » : vous gardez la moitié de la course.'} onClose={() => setSheet(null)} onOk={async (reason, note) => { const { error } = await sb().rpc('driver_cancel', { p_order: sheet.o.order_id, p_reason: reason, p_note: note || null }); if (error) return say(msg(error)); setSheet(null); say('Commande annulée. La boutique le voit.'); load(); }} />}
       {sheet?.k === 'paid' && <Confirm title={'Livré à ' + first(sheet.o.customer_name)} text={'Vous avez encaissé ' + num(sheet.o.amount_due) + ' F ? Cet argent sera à remettre à la boutique.'} ok="Oui, livré et encaissé" onClose={() => setSheet(null)} onOk={() => report(sheet.o, 'livree')} />}
       {sheet?.k === 'refuse' && <Confirm title="Refusé à la porte" text={'Le client ' + first(sheet.o.customer_name) + ' refuse le colis. Rapportez-le à la boutique.'} ok="Confirmer le refus" danger onClose={() => setSheet(null)} onOk={() => report(sheet.o, 'refusee')} />}
       {sheet?.k === 'ticket' && <TicketSheet o={sheet.o} me={me} px={px} onClose={() => setSheet(null)} onOk={async (t, fee, url, who, co, place) => { const o = sheet.o; if (who) { const { error } = await sb().rpc('driver_no_receipt', { p_order: o.order_id, p_contact: who }); if (error) return say(msg(error)); } const r = await sb().rpc('driver_bus_sent', { p_order: o.order_id, p_company: co, p_place: place, p_ticket: t, p_fee: fee, p_receipt: url }); if (r.error) return say(msg(r.error)); say('Envoi noté : votre course est de ' + num((r.data as any).course) + ' F'); await load(); setSheet(o.customer_phone ? { k: 'tell', o: { ...o, depot_company: co, ticket: who ? '' : t, who, fee, url, course: (r.data as any).course, pay: (r.data as any).total } } : null); }} />}
@@ -358,10 +381,11 @@ function WhenSheet({ o, onClose, onOk }: { o: any; onClose: () => void; onOk: (i
     <button type="button" className="lv-btn acc big" onClick={() => onOk(new Date(v).toISOString())}>Enregistrer</button>
   </Sheet>;
 }
-function CancelSheet({ o, onClose, onOk }: { o: any; onClose: () => void; onOk: (r: string, n: string) => void }) {
+function CancelSheet({ o, hint, onClose, onOk }: { o: any; hint?: string; onClose: () => void; onOk: (r: string, n: string) => void }) {
   const R: [string, string][] = [['trop_cher', 'Trop cher'], ['change_avis', 'A changé d’avis'], ['pas_dispo', 'Pas disponible'], ['faux_numero', 'Faux numéro'], ['doublon', 'Commande en double'], ['autre', 'Autre']];
   const [r, setR] = useState(''); const [n, setN] = useState('');
   return <Sheet title={'Annuler la commande #' + o.number} onClose={onClose}>
+    {hint && <p className="lv-msg lv-rule" style={{ marginTop: 0 }}>{hint}</p>}
     <div className="lv-chips">{R.map(([k, l]) => <button key={k} type="button" className={r === k ? 'on' : ''} onClick={() => setR(k)}>{l}</button>)}</div>
     <label className="lv-f"><span>Précision (facultatif)</span><input id="lv-note" maxLength={200} value={n} onChange={(e) => setN(e.target.value)} placeholder="Ex. trouve moins cher au marché" /></label>
     <button type="button" className="lv-btn bad big" disabled={!r} onClick={() => onOk(r, n)}>Annuler la commande</button>
@@ -472,9 +496,35 @@ function Skel() { return <div className="lv-list"><div className="lv-skel" /><di
 function Empty({ t, s }: { t: string; s: string }) { return <div className="lv-empty"><b>{t}</b><span>{s}</span></div>; }
 
 // Demande de réduction. Livreur-closeur : les montants autorisés par la boutique sur ce produit. Sinon : phrases prêtes, puis appel au responsable.
+// Gains du livreur : chaque jour séparé, livraisons et commissions jamais mélangées.
+type Jour = { day: string; livraison: number; colis: number; commission: number; appels: number; autre: number; rembourser: number; paye: boolean; list: { n: number | null; name: string; place: string; liv: number; com: number; autre: number; car: number; st: string; paye: boolean }[] };
+type Paye = { days: Jour[]; cash: number; cash_n: number; unpaid: number };
+const day = (back: number) => new Date(Date.now() - back * 864e5).toISOString().slice(0, 10);
+const dayName = (d: string) => (d === day(0) ? 'Aujourd’hui' : d === day(1) ? 'Hier' : new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
+function Gains({ me, tick }: { me: Me; tick: any }) {
+  const [per, setPer] = useState<'auj' | 'hier' | '7j' | 'mois'>('auj'); const [d, setD] = useState<Paye | null>(tick); const [open, setOpen] = useState(''); const [err, setErr] = useState('');
+  useEffect(() => { let on = true; const r = { auj: [day(0), day(0)], hier: [day(1), day(1)], '7j': [day(6), day(0)], mois: [day(0).slice(0, 8) + '01', day(0)] }[per];
+    sb().rpc('driver_gains', { p_from: r[0], p_to: r[1] }).then(({ data, error }: any) => { if (!on) return; if (error) return setErr(msg(error)); setErr(''); setD(data); }); return () => { on = false; }; }, [per, tick]);
+  const days = d?.days || []; const sum = (k: 'livraison' | 'commission' | 'autre' | 'rembourser' | 'colis' | 'appels') => days.reduce((a, x) => a + x[k], 0); const tot = sum('livraison') + sum('commission') + sum('autre');
+  return <section className="gn">
+    <div className="gn-p" role="radiogroup" aria-label="Période">{([['auj', 'Aujourd’hui'], ['hier', 'Hier'], ['7j', '7 jours'], ['mois', 'Ce mois']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={per === k} className={per === k ? 'on' : ''} onClick={() => { setPer(k); setD(null); setOpen(''); }}>{l}</button>)}</div>
+    {err ? <p className="lv-err" role="alert">{err}</p> : !d ? <Skel /> : <>
+      <div className="gn-t"><span>Total gagné</span><b>{num(tot)} F</b></div>
+      <div className="gn-2"><div><span>{I.bike} Livraisons</span><b>{num(sum('livraison'))} F</b><small>{sum('colis')} colis</small></div>{(me.also_closer || sum('commission') > 0) && <div><span>{I.phone} Commissions</span><b>{num(sum('commission'))} F</b><small>{sum('appels')} commande{sum('appels') > 1 ? 's' : ''} confirmée{sum('appels') > 1 ? 's' : ''}</small></div>}</div>
+      {sum('autre') !== 0 && <p className="gn-l"><span>Autres (gare fermée, courses au marché)</span><b>{num(sum('autre'))} F</b></p>}
+      {sum('rembourser') !== 0 && <p className="gn-l"><span>À vous rembourser (frais avancés)</span><b>{num(sum('rembourser'))} F</b></p>}
+      {d.unpaid > 0 && <p className="gn-l"><span>Reste à vous payer, tous les jours compris</span><b>{num(d.unpaid)} F</b></p>}
+      {days.filter((x) => x.list.length).map((x) => { const one = per === 'auj' || per === 'hier'; const o = one || open === x.day; return <div key={x.day} className="gn-d">
+        {!one && <button type="button" aria-expanded={o} onClick={() => setOpen(o ? '' : x.day)}><span><b>{dayName(x.day)}</b><small>Livraisons {num(x.livraison)}{'\u00a0'}F · commissions {num(x.commission)}{'\u00a0'}F{x.paye ? ' · payé' : ''}</small></span><b>{num(x.livraison + x.commission + x.autre)} F</b></button>}
+        {o && <ul>{x.list.map((r, i) => <li key={i}><span><b>{r.n ? 'n° ' + r.n + ' · ' : ''}{r.name}</b><small>{[r.place, r.st, r.paye ? 'payé' : ''].filter(Boolean).join(' · ')}</small></span><span>{r.liv > 0 && <i>Livraison {num(r.liv)} F</i>}{r.com > 0 && <i>Commission {num(r.com)} F</i>}{r.autre !== 0 && <i>Autre {num(r.autre)} F</i>}{r.car !== 0 && <i>À rembourser {num(r.car)} F</i>}{!r.liv && !r.com && !r.autre && !r.car && <i>0 F</i>}</span></li>)}</ul>}
+      </div>; })}
+      {!days.some((x) => x.list.length) && <p className="lv-mute" style={{ textAlign: 'center' }}>Aucun gain sur cette période.</p>}
+    </>}
+  </section>;
+}
 function DiscountSheet({ o, me, onClose, onRefresh, onDone }: { o: any; me: Me; onClose: () => void; onRefresh: () => void; onDone: (total: number, v: number) => void }) {
   const boss = (me.boss_phones || [])[0] || me.shop_phone || ''; const r = useRoom(o.order_id); const can = !!r && (r.max > 0 || r.now > 0); const due = o.amount_due ?? o.amount;
-  return <Sheet title={'Réduction demandée · n° ' + o.number} onClose={onClose}>
+  return <Sheet title={'Remise · n° ' + o.number} onClose={onClose}>
     {!r ? <p className="lv-mute">Calcul…</p> : <>
     <p className="lv-mute" style={{ margin: '0 0 6px' }}>D’abord, dites-lui calmement :</p>
     <ul className="lv-say">
@@ -483,7 +533,7 @@ function DiscountSheet({ o, me, onClose, onRefresh, onDone }: { o: any; me: Me; 
       {!can && <li>« En recommandant chez {me.shop}, vous avez la remise client fidèle sur vos prochaines commandes. »</li>}
     </ul>
     {can ? <><p style={{ margin: '14px 0 6px', fontWeight: 700 }}>Il insiste ? Vous pouvez baisser</p><DiscountPick id={o.order_id} r={r} onDone={onDone} /></>
-      : <p className="lv-msg lv-rule"><b>Vous ne baissez pas le prix vous-même.</b> Le montant à remettre à la boutique reste {num(due)} F : une réduction non validée sort de votre poche.</p>}
+      : <p className="lv-msg lv-rule"><b>La boutique n’a pas encore autorisé de remise sur ce produit.</b> Le montant à remettre reste {num(due)} F : une remise non validée sort de votre poche.</p>}
     <p className="lv-mute" style={{ margin: '10px 0 6px' }}>{can ? 'Il veut plus ? Seul le responsable peut décider.' : 'Il insiste ? Appelez le responsable : lui seul accorde une remise.'}</p>
     {boss && <a className={'lv-btn big ' + (can ? 'ghost' : 'acc')} href={telHref(boss)}>{I.phone} Appeler le responsable</a>}
     <button type="button" className="lv-btn ghost" onClick={onRefresh}>Actualiser le montant</button></>}
@@ -814,14 +864,15 @@ function getPos(): Promise<GeolocationPosition> {
 
 // Bloque l'application tant que la position n'est pas partagée, puis l'envoie toutes les 2 minutes (application ouverte).
 function LocGate({ children, onOut }: { children: React.ReactNode; onOut: () => void }) {
-  const [st, setSt] = useState<'wait' | 'ok' | 'denied' | 'failed'>('wait');
+  const [st, setSt] = useState<'wait' | 'ok' | 'denied' | 'failed'>(() => { try { return Date.now() - Number(localStorage.getItem('lv-pos') || 0) < 12 * 3600e3 ? 'ok' : 'wait'; } catch { return 'wait'; } });
+  // Position déjà partagée dans les 12 dernières heures : l'app s'ouvre, la nouvelle position arrive pendant ce temps.
   const ios = useMemo(() => typeof navigator !== 'undefined' && /iphone|ipad/i.test(navigator.userAgent), []);
   const send = useCallback(async () => {
     try {
       const p = await getPos();
-      await sb().rpc('staff_presence', { p_lat: p.coords.latitude, p_lng: p.coords.longitude, p_acc: Math.round(p.coords.accuracy || 0) });
-      setSt('ok');
-    } catch (e) { setSt(e === 'denied' ? 'denied' : 'failed'); }
+      setSt('ok'); try { localStorage.setItem('lv-pos', String(Date.now())); } catch {}
+      sb().rpc('staff_presence', { p_lat: p.coords.latitude, p_lng: p.coords.longitude, p_acc: Math.round(p.coords.accuracy || 0) }).then(() => {}, () => {});
+    } catch (e) { try { localStorage.removeItem('lv-pos'); } catch {} setSt(e === 'denied' ? 'denied' : 'failed'); }
   }, []);
   useEffect(() => {
     send(); const t = setInterval(send, 120000);

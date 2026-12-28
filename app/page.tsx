@@ -1,3 +1,4 @@
+import { mob } from '@/lib/img';
 import { productPath } from '@/lib/seo';
 import Pixels from '@/components/Pixels';
 import { base } from '@/lib/store';
@@ -7,6 +8,8 @@ import { fmt } from '@/lib/format';
 import { catIcon } from '@/lib/categories';
 import { Header, Footer, FloatWa, NotReady, WaIcon } from '@/components/Shell';
 import Consent from '@/components/Consent';
+import Fresh from '@/components/Fresh';
+import { SHOP_SLUG } from '@/lib/env';
 import { HeroSlider, Promises, FilterGrid, RecentToast, Reveal } from '@/components/Showcase';
 import EventPoster from '@/components/EventPoster';
 import { mlPhone, waLink } from '@/lib/phone';
@@ -34,6 +37,7 @@ export default async function Home() {
     <main className="wrap">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, '\\u003c') }} />
       <Header shop={shop} categories={categories} active="home" />
+      <Fresh slug={shop.slug || SHOP_SLUG} sig={store.sig} />
       <Consent /><Pixels meta={shop.pixel_meta} tiktok={shop.pixel_tiktok} />
       <HeroSlider items={featured} shop={shop} />
       <Promises shop={shop} />
@@ -51,7 +55,7 @@ export default async function Home() {
             const off = p.compare_price ? Math.round((1 - p.price / p.compare_price) * 100) : 0;
             return (
               <Link key={p.id} href={B + productPath(p)} className="z-nc">
-                {p.images?.[0] ? <img src={p.images[0]} alt="" loading="lazy" /> : <span className="z-ph">{p.name.slice(0, 2).toUpperCase()}</span>}
+                {p.images?.[0] ? <img src={mob(p.images[0])} alt="" loading="lazy" /> : <span className="z-ph">{p.name.slice(0, 2).toUpperCase()}</span>}
                 <span className="c">{off >= 5 ? <span className="z-tag">−{off} %</span> : <span className="z-tag k">Nouveau</span>}<b className="n">{p.name}</b>
                   <span className="pr"><b>{fmt(p.price, p.cur)}</b><span className="go">Voir</span></span></span>
               </Link>);
