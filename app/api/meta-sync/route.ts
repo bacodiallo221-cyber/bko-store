@@ -8,7 +8,9 @@ import { createClient } from '@supabase/supabase-js';
 export const dynamic = 'force-dynamic';
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://felosvhunbxazyqlgcex.supabase.co';
 const KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_B6ENo619L-sPaBFgXOqbag_LsGFNqLu';
-const GRAPH = 'https://graph.facebook.com/v23.0';
+// Version de l'API Meta : v23.0 a expiré le 9 juin 2026 (Marketing API), v25.0 expire le 23 février 2027.
+// v27.0 = version actuelle (4 nov. 2026). Changeable sans toucher au code : variable Netlify META_GRAPH_VERSION (ex. v28.0).
+const GRAPH = 'https://graph.facebook.com/' + (process.env.META_GRAPH_VERSION || 'v27.0');
 
 // Pagination Meta, avec réduction automatique de la taille des pages si Meta demande « moins de données ».
 async function graphAll(url: string, limit = 25, max = 60) {

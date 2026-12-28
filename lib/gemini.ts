@@ -1,3 +1,5 @@
+// Retirés (28/12/2026) : gemini-2.5-flash (redirigé vers 3.5 Flash-Lite depuis le 1/12/2026) et gemini-2.5-flash-image (arrêt le 15/03/2027).
+// Prix : 3.6 Flash et 3.8 Flash doublent le 1/01/2027 ; 3.5 Flash-Lite (1er choix) ne change pas.
 // Appel à Gemini avec choix automatique du modèle.
 // Google retire régulièrement des modèles (« no longer available to new users ») : on essaie la liste dans l'ordre
 // et on retient le premier qui répond, pour ne plus jamais casser la veille ou le Studio quand un modèle disparaît.
@@ -5,8 +7,8 @@
 // Offre gratuite : la recherche Google n'est pas incluse pour les modèles 3.x (erreur de quota) ; 2.5 Flash-Lite la garde avec un petit quota.
 const BASE = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com/v1beta/models/';
 const list = (env: string | undefined, def: string[]) => Array.from(new Set([...(env || '').split(',').map((x) => x.trim()).filter(Boolean), ...def]));
-export const TEXT_MODELS = list(process.env.GEMINI_TEXT_MODEL, ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-flash']);
-export const IMAGE_MODELS = list(process.env.GEMINI_IMAGE_MODEL, ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image', 'gemini-2.5-flash-image']);
+export const TEXT_MODELS = list(process.env.GEMINI_TEXT_MODEL, ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash-lite']);
+export const IMAGE_MODELS = list(process.env.GEMINI_IMAGE_MODEL, ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image']);
 const good: Record<string, string> = {}; // dernier modèle qui a marché, par famille
 
 // Erreur qui veut dire « ce modèle n'existe pas / plus pour vous » : on passe au suivant.
@@ -18,8 +20,8 @@ export const gone = (status: number, msg: string) => status === 404 || /no longe
 // pour que la veille et le Studio n'y voient aucune différence (texte, images, sources web citées).
 // ---------------------------------------------------------------------------------------------
 const OR_URL = process.env.OPENROUTER_BASE || 'https://openrouter.ai/api/v1/chat/completions';
-export const OR_TEXT_MODELS = list(process.env.OR_TEXT_MODEL, ['google/gemini-3.5-flash-lite', 'google/gemini-3.6-flash', 'google/gemini-2.5-flash-lite', 'google/gemini-2.5-flash']);
-export const OR_IMAGE_MODELS = list(process.env.OR_IMAGE_MODEL, ['google/gemini-3.1-flash-lite-image', 'google/gemini-3.1-flash-image-preview', 'google/gemini-2.5-flash-image']);
+export const OR_TEXT_MODELS = list(process.env.OR_TEXT_MODEL, ['google/gemini-3.5-flash-lite', 'google/gemini-3.6-flash', 'google/gemini-2.5-flash-lite']);
+export const OR_IMAGE_MODELS = list(process.env.OR_IMAGE_MODEL, ['google/gemini-3.1-flash-lite-image', 'google/gemini-3.1-flash-image-preview']);
 export const isOpenRouter = (key: string) => /^sk-or-/.test(String(key || '').trim());
 
 export function toOpenRouter(kind: 'text' | 'image', body: any) {

@@ -1,5 +1,6 @@
 'use client';
 // Leviers de conversion HONNÊTES pour la page de vente : uniquement des informations vraies.
+import { prochaineLivraison } from '@/lib/livraison';
 import { I } from '@/lib/icons';
 import { useEffect, useRef, useState } from 'react';
 import { sb } from '@/lib/supabase';
@@ -46,18 +47,18 @@ export function DeliveryEta({ promise, city, cutoff }: { promise?: string | null
   </div>;
 }
 
-// Heure de Bamako = GMT. Avant l'heure limite : livré aujourd'hui. Après : livré demain. Tout repart seul chaque jour.
+// Heure de Bamako = GMT. Avant l'heure limite : livré aujourd'hui. Après : livré demain, ou lundi si demain est un dimanche. Tout repart seul chaque jour.
 function useJour(cutoff: number) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   if (now === null) return null;
-  const c = new Date(now); c.setUTCHours(cutoff, 0, 0, 0); const today = now < c.getTime(); if (!today) c.setUTCDate(c.getUTCDate() + 1);
-  return { today, s: Math.max(0, Math.floor((c.getTime() - now) / 1000)) };
+  const { days, date, quand } = prochaineLivraison(now, cutoff); const c = new Date(date); c.setUTCHours(cutoff, 0, 0, 0);
+  return { today: days === 0, date, quand, s: Math.max(0, Math.floor((c.getTime() - now) / 1000)) };
 }
 // « Livré dès aujourd'hui » ou « Livré dès demain », juste à toute heure. Avant le chargement : une phrase toujours vraie.
 export function LivreQuand({ cutoff }: { cutoff: number }) {
   const j = useJour(cutoff);
-  return <>{!j ? 'Livré le jour même' : j.today ? 'Livré dès aujourd’hui' : 'Livré dès demain avant ' + cutoff + ' h'}</>;
+  return <>{!j ? 'Livré le jour même' : j.today ? 'Livré dès aujourd’hui' : 'Livré dès ' + j.quand + ' avant ' + cutoff + ' h'}</>;
 }
 // Bandeau court : la promesse et les chiffres qui basculent. La place est laissée aux offres.
 export function DayTimer({ cutoff, city }: { cutoff: number; city: string }) {
@@ -65,9 +66,9 @@ export function DayTimer({ cutoff, city }: { cutoff: number; city: string }) {
   if (!j) return <div className="dt" aria-hidden="true" />;
   const z = (n: number) => String(n).padStart(2, '0'); const { today, s } = j;
   // Après l'heure limite, plus de compte à rebours : le client voit la date où il est livré.
-  if (!today) { const d = new Date(Date.now()); d.setUTCDate(d.getUTCDate() + 1); const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('fr-FR', { ...o, timeZone: 'UTC' });
+  if (!today) { const d = j.date; const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('fr-FR', { ...o, timeZone: 'UTC' });
     return <div className="dt nuit">
-      <p className="dt-t">Livré dès demain<br />avant {cutoff} h</p>
+      <p className="dt-t">Livré dès {j.quand}<br />avant {cutoff} h</p>
       <p className="dt-d"><small>{f({ weekday: 'long' })}</small><b>{f({ day: 'numeric' })}</b><small>{f({ month: 'long' })}</small></p>
       <p className="dt-s"><span aria-hidden="true">{I.truck}</span><span>Commandez maintenant, livraison à {city}</span></p>
     </div>; }

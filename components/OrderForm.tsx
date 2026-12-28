@@ -9,7 +9,7 @@ import { mlPhone, fmtPhone, waLink, showPhone, intlDigits } from '@/lib/phone';
 import { fmt, num, errText } from '@/lib/format';
 import { feeAt } from '@/lib/fees';
 import { DayTimer, RollNum } from './Convert';
-import { promesse } from '@/lib/livraison';
+import { promesse, prochaineLivraison } from '@/lib/livraison';
 import { Q, T, HUBS, find, km, tier, norm } from '@/lib/places';
 
 type Pt = { name: string; lat: number; lng: number };
@@ -194,7 +194,7 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
   // ---------- Succès ----------
   if (done) {
     // Heure de Bamako (GMT) : après l'heure limite (Réglages, 17 h par défaut), l'appel et la livraison se font le lendemain.
-    const cut = Number(shop.cutoff_hour) || 17; const late = new Date(done.at || Date.now()).getUTCHours() >= cut;
+    const cut = Number(shop.cutoff_hour) || 17; const pro = prochaineLivraison(new Date(done.at || Date.now()).getTime(), cut); const late = pro.days > 0; const Quand = pro.quand.replace(/^./, (c) => c.toUpperCase());
     return (
       <div className="ck ck-done" role="status" ref={top}>
         <div className="cv-confetti" aria-hidden="true">{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ ['--x' as any]: ((i * 37) % 100) + '%', ['--d' as any]: (i % 6) * 0.12 + 's', ['--r' as any]: (i * 47) % 360 + 'deg' }} />)}</div>
@@ -215,11 +215,11 @@ export default function OrderForm({ product, zones, shop }: { product: any; zone
           <div className="tot"><span>{done.bus_fee_after ? 'Produits · + frais du car après l’envoi' : 'À payer à la livraison'}</span><b>{fmt(done.total)}</b></div>
         </div>
         <ol className="ty-steps" aria-label="La suite">
-          <li><i>1</i><span><b>{late ? 'On vous appelle demain matin pour confirmer' : 'On vous appelle aujourd’hui pour confirmer'}</b><em>{shopPhone ? <>Depuis le <b className="mono">{showPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
-          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part demain, après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + (done.bus_fee_after ? 'Nous vous envoyons la preuve d’envoi : les frais du car se paient au retrait.' : 'Nous vous envoyons le ticket et le reçu du car.') : late ? 'Demain avant ' + cut + ' h, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
+          <li><i>1</i><span><b>{late ? 'On vous appelle ' + pro.quand + ' matin pour confirmer' : 'On vous appelle aujourd’hui pour confirmer'}</b><em>{shopPhone ? <>Depuis le <b className="mono">{showPhone(shopPhone)}</b>. Pensez à décrocher.</> : 'Pensez à décrocher.'}</em></span></li>
+          <li><i>2</i><span><b>{mode === 'bus' ? 'Votre colis part en car' : 'Le livreur vous apporte le colis'}</b><em>{mode === 'bus' ? (late ? 'Il part ' + pro.quand + ', après notre appel. ' : 'Il part aujourd’hui, après notre appel. ') + (done.bus_fee_after ? 'Nous vous envoyons la preuve d’envoi : les frais du car se paient au retrait.' : 'Nous vous envoyons le ticket et le reçu du car.') : late ? Quand + ' avant ' + cut + ' h, au lieu indiqué, après notre appel.' : 'Aujourd’hui, au lieu indiqué, juste après notre appel.'}</em></span></li>
           <li><i>3</i><span><b>Vous payez à la réception</b><em>Après avoir vu le colis.</em></span></li>
         </ol>
-        <p className="ty-hours">{I.clock} Avant {cut} h : appel et livraison le jour même. Après {cut} h : appel et livraison le lendemain, avant {cut} h.</p>
+        <p className="ty-hours">{I.clock} Avant {cut} h : appel et livraison le jour même. Après {cut} h : appel et livraison le lendemain, avant {cut} h. Pas de livraison le dimanche.</p>
         {shopPhone && shop.save_contact_on !== false && (!shop.country || shop.country === 'ML') && <SaveContact shop={shop} phone={shopPhone} />}
         <PayNotice p={{ orange: shop.pay_orange, wave: shop.pay_wave, boss: shop.boss_phones }} compact />
         <Link className="btn primary wide" href={B + '/suivi?n=' + done.number}>Suivre ma commande</Link>
